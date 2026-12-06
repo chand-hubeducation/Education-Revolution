@@ -1,0 +1,1098 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ERI Virtual Science Laboratory — Dashboard</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="1eb2f525bfa9445d===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'success': '#15803D',
+        'on-success': '#FFFFFF',
+        'success-container': '#DCFCE7',
+        'on-success-container': '#14532D',
+        'warning': '#B45309',
+        'on-warning': '#FFFFFF',
+        'warning-container': '#FEF3C7',
+        'on-warning-container': '#78350F',
+        'light-primary': '#0F294A',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#D5E3FF',
+        'light-on-primary-container': '#001B3B',
+        'light-secondary': '#1D4ED8',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#DCE1FF',
+        'light-on-secondary-container': '#001551',
+        'light-tertiary': '#5A00C6',
+        'light-on-tertiary': '#FFFFFF',
+        'light-tertiary-container': '#EADDFF',
+        'light-on-tertiary-container': '#25005A',
+        'light-error': '#BA1A1A',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FFDAD6',
+        'light-on-error-container': '#93000A',
+        'light-background': '#F5F7FA',
+        'light-on-background': '#1B1B1E',
+        'light-surface': '#FAF9FC',
+        'light-surface-dim': '#DBD9DD',
+        'light-surface-bright': '#FFFFFF',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#F5F3F6',
+        'light-surface-container': '#EFEDF1',
+        'light-surface-container-high': '#E9E7EB',
+        'light-surface-container-highest': '#E3E2E5',
+        'light-on-surface': '#1B1B1E',
+        'light-surface-variant': '#E0E2EB',
+        'light-on-surface-variant': '#44474E',
+        'light-outline': '#74777F',
+        'light-outline-variant': '#C4C6CF',
+        'light-inverse-surface': '#2F3033',
+        'light-inverse-on-surface': '#F2F0F3',
+        'light-inverse-primary': '#B0C8F1',
+        'dark-primary': '#B0C8F1',
+        'dark-on-primary': '#183152',
+        'dark-primary-container': '#0F294A',
+        'dark-on-primary-container': '#D5E3FF',
+        'dark-secondary': '#B7C4FF',
+        'dark-on-secondary': '#002682',
+        'dark-secondary-container': '#0039B5',
+        'dark-on-secondary-container': '#DCE1FF',
+        'dark-tertiary': '#D2BBFF',
+        'dark-on-tertiary': '#3F008E',
+        'dark-tertiary-container': '#35007B',
+        'dark-on-tertiary-container': '#EADDFF',
+        'dark-error': '#FFB4AB',
+        'dark-on-error': '#690005',
+        'dark-error-container': '#93000A',
+        'dark-on-error-container': '#FFDAD6',
+        'dark-background': '#121316',
+        'dark-on-background': '#E3E2E5',
+        'dark-surface': '#121316',
+        'dark-surface-dim': '#121316',
+        'dark-surface-bright': '#38393C',
+        'dark-surface-container-lowest': '#0D0E11',
+        'dark-surface-container-low': '#1B1B1E',
+        'dark-surface-container': '#1F2022',
+        'dark-surface-container-high': '#292A2D',
+        'dark-surface-container-highest': '#343537',
+        'dark-on-surface': '#E3E2E5',
+        'dark-surface-variant': '#44474E',
+        'dark-on-surface-variant': '#C4C6CF',
+        'dark-outline': '#8E9199',
+        'dark-outline-variant': '#44474E',
+        'dark-inverse-surface': '#E3E2E5',
+        'dark-inverse-on-surface': '#2F3033',
+        'dark-inverse-primary': '#485F83',
+      },
+      borderRadius: {
+        'sm': '4px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '48px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Alata"', 'sans-serif'],
+        'headline': ['"Alata"', 'sans-serif'],
+        'title': ['"Instrument Sans"', 'sans-serif'],
+        'body': ['"Instrument Sans"', 'sans-serif'],
+        'label': ['"Instrument Sans"', 'sans-serif'],
+        'mono': ['"Spline Sans Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['48px', { lineHeight: '56px', letterSpacing: '-0.5px', fontWeight: '400' }],
+        'display-lg-mobile': ['32px', { lineHeight: '40px', letterSpacing: '-0.25px', fontWeight: '400' }],
+        'display-md': ['36px', { lineHeight: '44px', letterSpacing: '-0.25px', fontWeight: '400' }],
+        'display-md-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.15px', fontWeight: '400' }],
+        'headline-lg': ['28px', { lineHeight: '36px', letterSpacing: '0px', fontWeight: '400' }],
+        'headline-md': ['22px', { lineHeight: '28px', letterSpacing: '0px', fontWeight: '400' }],
+        'title-lg': ['18px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '600' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.3px', fontWeight: '600' }],
+        'mono-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '220ms',
+        'surface-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Alata&amp;family=Instrument+Sans:wght@400;500;600;700&amp;family=Spline+Sans+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>.material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }</style>
+</head>
+<body class="bg-light-background text-light-on-background font-body min-h-screen flex">
+
+  <!-- Persistent Virtual Science Lab Sidebar -->
+  <aside class="w-64 shrink-0 bg-light-primary text-light-on-primary min-h-screen hidden lg:flex flex-col justify-between border-r border-light-outline-variant/20">
+    <div class="p-gutter-md flex flex-col gap-gutter-lg">
+      <a href="../public-homepage/PublicHomepage.html" class="flex items-center gap-gutter-sm px-2 py-1">
+        <img src="https://lh3.googleusercontent.com/aida/ALJJyrDyJKIXWDBe4hg9ef5LKlZljXyQShGspqdCfUXmHkcjeRzmnvHlekj6CrzhNybpJHy7wwBftBZT7c5veF8rTvuPZSO-1KmRC4QRYcyJXH8NA8UTvvYxBHjhrImo6nPs4o2Znak-WuW89giQ3j-_uKVHFzPgT9XBbgLkdHRb2yvj11DS_myUPdTAr2Zc_DQsYnQY7F03Jvw9DAMT2OVbEu-F_QkiZ05U0gxdP-zn-kouVS7A5TdR38lTVJi4" alt="Education Revolution Institute Logo" class="w-10 h-10 rounded-md object-contain bg-light-surface-container-lowest p-0.5 shrink-0" data-stitch-original-src="005c5df2143fceb0===../../uploads/whatsapp-image-2026-07-04-at-11-12-27-am-404e62.jpg">
+        <div>
+          <span data-design-text-token="label-lg" class="font-headline text-label-lg block leading-tight">ERI SCIENCE LAB</span>
+          <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-primary-container block">CLASSES 4–12 VIRTUAL</span>
+        </div>
+      </a>
+
+      <nav class="flex flex-col gap-1" aria-label="Virtual Science Lab navigation">
+        <a href="VirtualScienceLabDashboard.html" class="flex items-center gap-gutter-sm px-3 py-2 rounded bg-light-secondary text-light-on-secondary font-label text-label-md">
+          <span class="material-symbols-outlined text-title-md">science</span><span data-design-text-token="label-md">Lab Dashboard</span>
+        </a>
+        <a href="PhysicsVirtualLab.html" class="flex items-center gap-gutter-sm px-3 py-2 rounded text-light-primary-container hover:bg-light-on-primary/10 font-label text-label-md">
+          <span class="material-symbols-outlined text-title-md">bolt</span><span data-design-text-token="label-md">Physics Lab</span>
+        </a>
+        <a href="ChemistryVirtualLab.html" class="flex items-center gap-gutter-sm px-3 py-2 rounded text-light-primary-container hover:bg-light-on-primary/10 font-label text-label-md">
+          <span class="material-symbols-outlined text-title-md">biotech</span><span data-design-text-token="label-md">Chemistry Lab</span>
+        </a>
+        <a href="BiologyVirtualLab.html" class="flex items-center gap-gutter-sm px-3 py-2 rounded text-light-primary-container hover:bg-light-on-primary/10 font-label text-label-md">
+          <span class="material-symbols-outlined text-title-md">genetics</span><span data-design-text-token="label-md">Biology Lab</span>
+        </a>
+        <a href="SimulationPlayer.html" class="flex items-center gap-gutter-sm px-3 py-2 rounded text-light-primary-container hover:bg-light-on-primary/10 font-label text-label-md">
+          <span class="material-symbols-outlined text-title-md">view_in_ar</span><span data-design-text-token="label-md">3D Simulation Player</span>
+        </a>
+      </nav>
+
+      <div class="pt-gutter-md border-t border-light-on-primary/15 flex flex-col gap-1">
+        <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-primary-container px-3 mb-1">CONNECTED PORTALS</span>
+        <a href="../student-portal/StudentPortal.html" class="flex items-center gap-gutter-sm px-3 py-2 rounded text-light-primary-container hover:bg-light-on-primary/10 font-label text-label-md">
+          <span class="material-symbols-outlined text-title-md">school</span><span data-design-text-token="label-md">Student Portal</span>
+        </a>
+        <a href="../international-student-dashboard/InternationalStudentDashboard.html" class="flex items-center gap-gutter-sm px-3 py-2 rounded text-light-primary-container hover:bg-light-on-primary/10 font-label text-label-md">
+          <span class="material-symbols-outlined text-title-md">public</span><span data-design-text-token="label-md">International Portal</span>
+        </a>
+        <a href="../virtual-live-classroom/VirtualLiveClassroom.html" class="flex items-center gap-gutter-sm px-3 py-2 rounded text-light-primary-container hover:bg-light-on-primary/10 font-label text-label-md">
+          <span class="material-symbols-outlined text-title-md">cast_for_education</span><span data-design-text-token="label-md">Live Classroom</span>
+        </a>
+        <a href="#admin-control-panel" class="flex items-center gap-gutter-sm px-3 py-2 rounded text-light-primary-container hover:bg-light-on-primary/10 font-label text-label-md">
+          <span class="material-symbols-outlined text-title-md">admin_panel_settings</span><span data-design-text-token="label-md">Admin Control Panel</span>
+        </a>
+      </div>
+    </div>
+
+    <div class="p-gutter-md border-t border-light-on-primary/15">
+      <div class="rounded-md bg-light-on-primary/10 p-gutter-sm flex items-center gap-gutter-sm">
+        <span class="material-symbols-outlined text-light-primary-container">verified</span>
+        <div>
+          <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-primary block">CBSE • ICSE • IGCSE</span>
+          <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-primary-container block">A-Level Aligned</span>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <div class="flex-1 flex flex-col min-w-0">
+    <!-- Top Header -->
+    <header class="bg-light-surface-container-lowest border-b border-light-outline-variant/60 px-gutter-lg py-gutter-md flex flex-wrap items-center justify-between gap-gutter-md">
+      <div>
+        <div class="flex items-center gap-gutter-sm">
+          <h1 data-design-text-token="headline-md" class="font-headline text-headline-md text-light-primary">ERI Virtual Science Laboratory</h1>
+          <span class="px-2.5 py-0.5 rounded-full bg-light-tertiary-container text-light-on-tertiary-container font-label text-label-sm" data-design-text-token="label-sm">2D &amp; 3D Interactive</span>
+        </div>
+        <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Explore • Experiment • Understand • Learn — Unified Lab &amp; Administrative Control Panel</p>
+      </div>
+      <div class="flex items-center gap-gutter-sm">
+        <a href="#admin-control-panel" class="inline-flex items-center justify-center gap-gutter-xs px-gutter-md py-2.5 rounded border border-light-outline-variant text-light-primary hover:bg-light-surface-container font-label text-label-md transition-colors duration-state-change">
+          <span class="material-symbols-outlined text-title-md" aria-hidden="true">admin_panel_settings</span>
+          <span>Admin Control Panel</span>
+        </a>
+        <a href="SimulationPlayer.html" data-component-id="button-with-icon" data-component-type="button" data-component-variant="with-icon" class="inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-2.5 rounded bg-light-primary text-light-on-primary hover:bg-light-secondary transition-colors duration-state-change shadow-sm cursor-pointer">
+          <span class="material-symbols-outlined text-[18px]" aria-hidden="true">play_arrow</span>
+          <span data-design-text-token="label-lg" class="font-label text-label-lg">Launch 3D Player</span>
+        </a>
+      </div>
+    </header>
+
+    <main class="p-gutter-lg max-w-7xl w-full mx-auto flex flex-col gap-gutter-lg">
+
+      <!-- Curriculum Mapping Hierarchy Banner -->
+      <section class="bg-light-surface-container-lowest rounded-lg p-gutter-md border border-light-outline-variant/60 shadow-sm flex flex-wrap items-center justify-between gap-gutter-md">
+        <div class="flex items-center gap-gutter-sm">
+          <span class="material-symbols-outlined text-light-secondary">account_tree</span>
+          <span data-design-text-token="label-md" class="font-label text-label-md text-light-primary">Curriculum Architecture:</span>
+        </div>
+        <div class="flex flex-wrap items-center gap-gutter-xs">
+          <span class="px-2.5 py-1 rounded bg-light-primary-container text-light-on-primary-container font-label text-label-sm" data-design-text-token="label-sm">Class (4–12)</span>
+          <span class="material-symbols-outlined text-[16px] text-light-on-surface-variant">chevron_right</span>
+          <span class="px-2.5 py-1 rounded bg-light-secondary-container text-light-on-secondary-container font-label text-label-sm" data-design-text-token="label-sm">Subject</span>
+          <span class="material-symbols-outlined text-[16px] text-light-on-surface-variant">chevron_right</span>
+          <span class="px-2.5 py-1 rounded bg-light-surface-container text-light-on-surface font-label text-label-sm" data-design-text-token="label-sm">Chapter &amp; Topic</span>
+          <span class="material-symbols-outlined text-[16px] text-light-on-surface-variant">chevron_right</span>
+          <span class="px-2.5 py-1 rounded bg-light-tertiary-container text-light-on-tertiary-container font-label text-label-sm" data-design-text-token="label-sm">Simulation &amp; Experiment</span>
+          <span class="material-symbols-outlined text-[16px] text-light-on-surface-variant">chevron_right</span>
+          <span class="px-2.5 py-1 rounded bg-success-container text-on-success-container font-label text-label-sm" data-design-text-token="label-sm">Assessment</span>
+        </div>
+      </section>
+
+      <!-- Three Major Science Lab Categories -->
+      <section class="grid grid-cols-1 md:grid-cols-3 gap-gutter-md items-stretch">
+        <a href="PhysicsVirtualLab.html" class="bg-light-surface-container-lowest rounded-lg p-gutter-lg border border-light-outline-variant/60 shadow-sm hover:border-light-secondary transition-colors duration-state-change flex flex-col justify-between gap-gutter-md">
+          <div class="flex items-start justify-between gap-gutter-sm">
+            <div class="w-12 h-12 rounded-md bg-light-secondary-container text-light-on-secondary-container flex items-center justify-center shrink-0">
+              <span class="material-symbols-outlined text-[24px]">bolt</span>
+            </div>
+            <span class="px-2.5 py-0.5 rounded-full bg-success-container text-on-success-container font-label text-label-sm" data-design-text-token="label-sm">4 Live + Planned</span>
+          </div>
+          <div>
+            <h2 data-design-text-token="title-lg" class="font-title text-title-lg text-light-primary">PHYSICS LAB</h2>
+            <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant mt-1">Mechanics, Newton&#39;s Laws, Pendulum, Circuits, Magnetism, Optics &amp; Sound Waves.</p>
+          </div>
+          <div class="pt-gutter-sm border-t border-light-outline-variant/40 flex items-center justify-between">
+            <span data-design-text-token="label-md" class="font-label text-label-md text-light-secondary">Open Physics Lab</span>
+            <span class="material-symbols-outlined text-light-secondary text-[18px]">arrow_forward</span>
+          </div>
+        </a>
+
+        <a href="ChemistryVirtualLab.html" class="bg-light-surface-container-lowest rounded-lg p-gutter-lg border border-light-outline-variant/60 shadow-sm hover:border-light-tertiary transition-colors duration-state-change flex flex-col justify-between gap-gutter-md">
+          <div class="flex items-start justify-between gap-gutter-sm">
+            <div class="w-12 h-12 rounded-md bg-light-tertiary-container text-light-on-tertiary-container flex items-center justify-center shrink-0">
+              <span class="material-symbols-outlined text-[24px]">biotech</span>
+            </div>
+            <span class="px-2.5 py-0.5 rounded-full bg-success-container text-on-success-container font-label text-label-sm" data-design-text-token="label-sm">4 Live + Planned</span>
+          </div>
+          <div>
+            <h2 data-design-text-token="title-lg" class="font-title text-title-lg text-light-primary">CHEMISTRY LAB</h2>
+            <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant mt-1">Atomic Models, Gold Foil Experiment, 3D Molecules (H2O, CO2, CH4), pH Scale &amp; Bonding.</p>
+          </div>
+          <div class="pt-gutter-sm border-t border-light-outline-variant/40 flex items-center justify-between">
+            <span data-design-text-token="label-md" class="font-label text-label-md text-light-tertiary">Open Chemistry Lab</span>
+            <span class="material-symbols-outlined text-light-tertiary text-[18px]">arrow_forward</span>
+          </div>
+        </a>
+
+        <a href="BiologyVirtualLab.html" class="bg-light-surface-container-lowest rounded-lg p-gutter-lg border border-light-outline-variant/60 shadow-sm hover:border-success transition-colors duration-state-change flex flex-col justify-between gap-gutter-md">
+          <div class="flex items-start justify-between gap-gutter-sm">
+            <div class="w-12 h-12 rounded-md bg-success-container text-on-success-container flex items-center justify-center shrink-0">
+              <span class="material-symbols-outlined text-[24px]">genetics</span>
+            </div>
+            <span class="px-2.5 py-0.5 rounded-full bg-success-container text-on-success-container font-label text-label-sm" data-design-text-token="label-sm">4 Live + Planned</span>
+          </div>
+          <div>
+            <h2 data-design-text-token="title-lg" class="font-title text-title-lg text-light-primary">BIOLOGY LAB</h2>
+            <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant mt-1">3D Cell Organelles, Tissues, Human Organ Systems, DNA Replication &amp; Class 11–12 Genetics.</p>
+          </div>
+          <div class="pt-gutter-sm border-t border-light-outline-variant/40 flex items-center justify-between">
+            <span data-design-text-token="label-md" class="font-label text-label-md text-success">Open Biology Lab</span>
+            <span class="material-symbols-outlined text-success text-[18px]">arrow_forward</span>
+          </div>
+        </a>
+      </section>
+
+      <!-- Class 4 to 12 & Multi-Criteria Filter Bar -->
+      <section class="bg-light-surface-container-lowest rounded-lg p-gutter-lg border border-light-outline-variant/60 shadow-sm flex flex-col gap-gutter-md">
+        <div class="flex flex-wrap items-center justify-between gap-gutter-md">
+          <h2 data-design-text-token="title-lg" class="font-title text-title-lg text-light-primary">Simulation Catalog (Classes 4–12)</h2>
+          <span id="catalog-count" data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-secondary tabular-nums">Showing 12 simulations</span>
+        </div>
+
+        <!-- Class Filter Pills -->
+        <div class="flex flex-wrap items-center gap-gutter-xs" role="group" aria-label="Filter by Class">
+          <button type="button" data-class-filter="all" class="class-pill px-3 py-1.5 rounded-full bg-light-primary text-light-on-primary font-label text-label-sm cursor-pointer">All Classes</button>
+          <button type="button" data-class-filter="4" class="class-pill px-3 py-1.5 rounded-full bg-light-surface-container text-light-on-surface hover:bg-light-primary-container font-label text-label-sm cursor-pointer">Class 4</button>
+          <button type="button" data-class-filter="5" class="class-pill px-3 py-1.5 rounded-full bg-light-surface-container text-light-on-surface hover:bg-light-primary-container font-label text-label-sm cursor-pointer">Class 5</button>
+          <button type="button" data-class-filter="6" class="class-pill px-3 py-1.5 rounded-full bg-light-surface-container text-light-on-surface hover:bg-light-primary-container font-label text-label-sm cursor-pointer">Class 6</button>
+          <button type="button" data-class-filter="7" class="class-pill px-3 py-1.5 rounded-full bg-light-surface-container text-light-on-surface hover:bg-light-primary-container font-label text-label-sm cursor-pointer">Class 7</button>
+          <button type="button" data-class-filter="8" class="class-pill px-3 py-1.5 rounded-full bg-light-surface-container text-light-on-surface hover:bg-light-primary-container font-label text-label-sm cursor-pointer">Class 8</button>
+          <button type="button" data-class-filter="9" class="class-pill px-3 py-1.5 rounded-full bg-light-surface-container text-light-on-surface hover:bg-light-primary-container font-label text-label-sm cursor-pointer">Class 9</button>
+          <button type="button" data-class-filter="10" class="class-pill px-3 py-1.5 rounded-full bg-light-surface-container text-light-on-surface hover:bg-light-primary-container font-label text-label-sm cursor-pointer">Class 10</button>
+          <button type="button" data-class-filter="11" class="class-pill px-3 py-1.5 rounded-full bg-light-surface-container text-light-on-surface hover:bg-light-primary-container font-label text-label-sm cursor-pointer">Class 11</button>
+          <button type="button" data-class-filter="12" class="class-pill px-3 py-1.5 rounded-full bg-light-surface-container text-light-on-surface hover:bg-light-primary-container font-label text-label-sm cursor-pointer">Class 12</button>
+        </div>
+
+        <!-- Secondary Filters -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-gutter-sm">
+          <select id="filter-subject" aria-label="Filter by Subject" class="rounded border-light-outline-variant bg-light-surface text-body-md py-2">
+            <option value="all">All Subjects</option>
+            <option value="Physics">Physics</option>
+            <option value="Chemistry">Chemistry</option>
+            <option value="Biology">Biology</option>
+          </select>
+          <select id="filter-curriculum" aria-label="Filter by Curriculum" class="rounded border-light-outline-variant bg-light-surface text-body-md py-2">
+            <option value="all">All Curricula</option>
+            <option value="CBSE">CBSE</option>
+            <option value="ICSE">ICSE</option>
+            <option value="IGCSE">IGCSE</option>
+            <option value="A-Level">A-Level</option>
+          </select>
+          <select id="filter-difficulty" aria-label="Filter by Difficulty" class="rounded border-light-outline-variant bg-light-surface text-body-md py-2">
+            <option value="all">All Difficulty Levels</option>
+            <option value="Foundation">Foundation</option>
+            <option value="Intermediate">Intermediate</option>
+            <option value="Advanced">Advanced</option>
+          </select>
+          <select id="filter-type" aria-label="Filter by Simulation Type" class="rounded border-light-outline-variant bg-light-surface text-body-md py-2">
+            <option value="all">All Modes (2D / 3D / Planned)</option>
+            <option value="3D">3D Interactive</option>
+            <option value="2D">2D Interactive</option>
+            <option value="Planned">Planned / Coming Soon</option>
+          </select>
+          <input id="filter-search" type="search" placeholder="Search chapter or topic..." aria-label="Search chapter or topic" class="rounded border-light-outline-variant bg-light-surface text-body-md py-2">
+        </div>
+      </section>
+
+      <!-- Simulation Cards Grid -->
+      <section id="simulation-grid" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-gutter-md items-stretch">
+
+        <!-- Card 1: Newton's Second Law (Live) -->
+        <article class="sim-card bg-light-surface-container-lowest rounded-lg border border-light-outline-variant/60 shadow-sm overflow-hidden flex flex-col justify-between" data-subject="Physics" data-classes="8,9,10,11" data-curriculum="CBSE,ICSE,IGCSE" data-difficulty="Intermediate" data-type="2D" data-search="newton force acceleration mechanics motion">
+          <div>
+            <div class="h-36 bg-light-primary-container/40 relative flex items-center justify-center p-gutter-md border-b border-light-outline-variant/40">
+              <img src="https://lh3.googleusercontent.com/aida/ALJJyrD8mcsfuswjnTLYBsf645JxXiGFkJKYxIiVEltxg99zVSsINb9p5YjA2sbqpmd5DPew68FZCguw2LoZSAQnYB6P6blTIgT7JVp6-5K6wTmXuonyDw-CCmCoU6cUhjpG2H4GWliASxerDDW3IirHd3eHSedu1Fuky3k8eFfbxo_p31ghEDMKZd6pifxtizjO7b5rfRMFpL2oyCG7ddSUfPcc7DV21aBIT4Kjs5GVeSmFVRLw" alt="Physics Mechanics Simulation Preview" class="w-full h-full object-cover rounded" data-stitch-original-src="3cdde54f608ca781===../../images/smart_lab.jpg">
+              <span class="absolute top-3 left-3 px-2.5 py-0.5 rounded-full bg-light-secondary text-light-on-secondary font-label text-label-sm" data-design-text-token="label-sm">2D Interactive</span>
+              <span class="absolute top-3 right-3 px-2.5 py-0.5 rounded-full bg-success-container text-on-success-container font-label text-label-sm" data-design-text-token="label-sm">Live</span>
+            </div>
+            <div class="p-gutter-md flex flex-col gap-gutter-sm">
+              <div class="flex items-center justify-between gap-gutter-xs">
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-secondary">PHYSICS • CLASS 9–11</span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant tabular-nums">15 min</span>
+              </div>
+              <h3 data-design-text-token="title-md" class="font-title text-title-md text-light-primary">Newton&#39;s Second Law (F = ma)</h3>
+              <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Chapter: Force &amp; Laws of Motion. Adjust force and mass sliders to observe real-time acceleration graphs.</p>
+              <div class="pt-gutter-xs border-t border-light-outline-variant/40">
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface">Objective:</span>
+                <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Verify proportional acceleration vs force and inverse mass relation.</span>
+              </div>
+            </div>
+          </div>
+          <div class="p-gutter-md pt-0 flex items-center justify-between gap-gutter-sm">
+            <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">CBSE • ICSE • IGCSE</span>
+            <a href="PhysicsVirtualLab.html" class="px-gutter-md py-2 rounded bg-light-secondary text-light-on-secondary hover:bg-light-primary font-label text-label-md transition-colors duration-state-change">Start Simulation</a>
+          </div>
+        </article>
+
+        <!-- Card 2: Simple Pendulum (Live) -->
+        <article class="sim-card bg-light-surface-container-lowest rounded-lg border border-light-outline-variant/60 shadow-sm overflow-hidden flex flex-col justify-between" data-subject="Physics" data-classes="7,8,9,11" data-curriculum="CBSE,ICSE,IGCSE" data-difficulty="Foundation" data-type="2D" data-search="pendulum oscillation time period frequency mechanics">
+          <div>
+            <div class="h-36 bg-light-surface-container-low relative flex items-center justify-center p-gutter-md border-b border-light-outline-variant/40">
+              <svg viewBox="0 0 240 110" class="w-full h-full" aria-hidden="true">
+                <line x1="40" y1="15" x2="200" y2="15" stroke="#0F294A" stroke-width="4" stroke-linecap="round"></line>
+                <line x1="120" y1="15" x2="165" y2="85" stroke="#1D4ED8" stroke-width="2.5"></line>
+                <circle cx="165" cy="85" r="12" fill="#1D4ED8"></circle>
+                <path d="M 75 85 Q 120 105 165 85" fill="none" stroke="#5A00C6" stroke-width="1.5" stroke-dasharray="4 3"></path>
+              </svg>
+              <span class="absolute top-3 left-3 px-2.5 py-0.5 rounded-full bg-light-secondary text-light-on-secondary font-label text-label-sm" data-design-text-token="label-sm">2D Interactive</span>
+              <span class="absolute top-3 right-3 px-2.5 py-0.5 rounded-full bg-success-container text-on-success-container font-label text-label-sm" data-design-text-token="label-sm">Live</span>
+            </div>
+            <div class="p-gutter-md flex flex-col gap-gutter-sm">
+              <div class="flex items-center justify-between gap-gutter-xs">
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-secondary">PHYSICS • CLASS 7–11</span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant tabular-nums">12 min</span>
+              </div>
+              <h3 data-design-text-token="title-md" class="font-title text-title-md text-light-primary">Simple Pendulum &amp; Oscillation</h3>
+              <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Chapter: Motion &amp; Time. Modify string length and release angle to compute period and frequency.</p>
+              <div class="pt-gutter-xs border-t border-light-outline-variant/40">
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface">Objective:</span>
+                <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Measure how string length governs oscillation period T = 2π√(L/g).</span>
+              </div>
+            </div>
+          </div>
+          <div class="p-gutter-md pt-0 flex items-center justify-between gap-gutter-sm">
+            <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">CBSE • ICSE</span>
+            <a href="PhysicsVirtualLab.html" class="px-gutter-md py-2 rounded bg-light-secondary text-light-on-secondary hover:bg-light-primary font-label text-label-md transition-colors duration-state-change">Start Simulation</a>
+          </div>
+        </article>
+
+        <!-- Card 3: Electric Circuit & Ohm's Law (Live) -->
+        <article class="sim-card bg-light-surface-container-lowest rounded-lg border border-light-outline-variant/60 shadow-sm overflow-hidden flex flex-col justify-between" data-subject="Physics" data-classes="6,7,8,10,12" data-curriculum="CBSE,ICSE,IGCSE,A-Level" data-difficulty="Intermediate" data-type="2D" data-search="electricity circuit ohm law resistance battery bulb">
+          <div>
+            <div class="h-36 bg-light-surface-container-low relative flex items-center justify-center p-gutter-md border-b border-light-outline-variant/40">
+              <svg viewBox="0 0 240 110" class="w-full h-full" aria-hidden="true">
+                <rect x="45" y="25" width="150" height="60" rx="6" fill="none" stroke="#0F294A" stroke-width="2.5"></rect>
+                <rect x="35" y="42" width="20" height="26" rx="3" fill="#1D4ED8"></rect>
+                <circle cx="195" cy="55" r="14" fill="#FEF3C7" stroke="#B45309" stroke-width="2"></circle>
+                <rect x="100" y="17" width="40" height="16" rx="3" fill="#EADDFF" stroke="#5A00C6" stroke-width="2"></rect>
+              </svg>
+              <span class="absolute top-3 left-3 px-2.5 py-0.5 rounded-full bg-light-secondary text-light-on-secondary font-label text-label-sm" data-design-text-token="label-sm">2D Interactive</span>
+              <span class="absolute top-3 right-3 px-2.5 py-0.5 rounded-full bg-success-container text-on-success-container font-label text-label-sm" data-design-text-token="label-sm">Live</span>
+            </div>
+            <div class="p-gutter-md flex flex-col gap-gutter-sm">
+              <div class="flex items-center justify-between gap-gutter-xs">
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-secondary">PHYSICS • CLASS 6–12</span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant tabular-nums">18 min</span>
+              </div>
+              <h3 data-design-text-token="title-md" class="font-title text-title-md text-light-primary">Electric Circuit &amp; Ohm&#39;s Law</h3>
+              <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Chapter: Electricity. Toggle switch, vary voltage and resistance, and read live current &amp; bulb glow.</p>
+              <div class="pt-gutter-xs border-t border-light-outline-variant/40">
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface">Objective:</span>
+                <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Demonstrate V = IR across closed and open DC circuits.</span>
+              </div>
+            </div>
+          </div>
+          <div class="p-gutter-md pt-0 flex items-center justify-between gap-gutter-sm">
+            <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">CBSE • IGCSE • A-Level</span>
+            <a href="PhysicsVirtualLab.html" class="px-gutter-md py-2 rounded bg-light-secondary text-light-on-secondary hover:bg-light-primary font-label text-label-md transition-colors duration-state-change">Start Simulation</a>
+          </div>
+        </article>
+
+        <!-- Card 4: 3D Molecular Visualization (Live) -->
+        <article class="sim-card bg-light-surface-container-lowest rounded-lg border border-light-outline-variant/60 shadow-sm overflow-hidden flex flex-col justify-between" data-subject="Chemistry" data-classes="9,10,11,12" data-curriculum="CBSE,ICSE,IGCSE,A-Level" data-difficulty="Intermediate" data-type="3D" data-search="molecule h2o co2 ch4 nh3 bonding covalent 3d">
+          <div>
+            <div class="h-36 bg-light-tertiary-container/30 relative flex items-center justify-center p-gutter-md border-b border-light-outline-variant/40">
+              <svg viewBox="0 0 240 110" class="w-full h-full" aria-hidden="true">
+                <line x1="120" y1="45" x2="80" y2="75" stroke="#0F294A" stroke-width="5"></line>
+                <line x1="120" y1="45" x2="160" y2="75" stroke="#0F294A" stroke-width="5"></line>
+                <circle cx="120" cy="45" r="20" fill="#BA1A1A"></circle>
+                <circle cx="80" cy="75" r="12" fill="#1D4ED8"></circle>
+                <circle cx="160" cy="75" r="12" fill="#1D4ED8"></circle>
+              </svg>
+              <span class="absolute top-3 left-3 px-2.5 py-0.5 rounded-full bg-light-tertiary text-light-on-tertiary font-label text-label-sm" data-design-text-token="label-sm">3D Interactive</span>
+              <span class="absolute top-3 right-3 px-2.5 py-0.5 rounded-full bg-success-container text-on-success-container font-label text-label-sm" data-design-text-token="label-sm">Live</span>
+            </div>
+            <div class="p-gutter-md flex flex-col gap-gutter-sm">
+              <div class="flex items-center justify-between gap-gutter-xs">
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-tertiary">CHEMISTRY • CLASS 9–12</span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant tabular-nums">20 min</span>
+              </div>
+              <h3 data-design-text-token="title-md" class="font-title text-title-md text-light-primary">3D Molecular Geometry (H₂O, CO₂, CH₄)</h3>
+              <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Chapter: Chemical Bonding. Rotate 3D molecules, inspect bond angles, and compare single/double/triple bonds.</p>
+              <div class="pt-gutter-xs border-t border-light-outline-variant/40">
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface">Objective:</span>
+                <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Visualize VSEPR shapes, bond angles, and covalent electron sharing.</span>
+              </div>
+            </div>
+          </div>
+          <div class="p-gutter-md pt-0 flex items-center justify-between gap-gutter-sm">
+            <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">All Curricula</span>
+            <a href="ChemistryVirtualLab.html" class="px-gutter-md py-2 rounded bg-light-secondary text-light-on-secondary hover:bg-light-primary font-label text-label-md transition-colors duration-state-change">Start Simulation</a>
+          </div>
+        </article>
+
+        <!-- Card 5: Bohr & Rutherford Atomic Models (Live) -->
+        <article class="sim-card bg-light-surface-container-lowest rounded-lg border border-light-outline-variant/60 shadow-sm overflow-hidden flex flex-col justify-between" data-subject="Chemistry" data-classes="8,9,10,11" data-curriculum="CBSE,ICSE,IGCSE" data-difficulty="Intermediate" data-type="3D" data-search="atom bohr rutherford gold foil alpha scattering shells">
+          <div>
+            <div class="h-36 bg-light-surface-container-low relative flex items-center justify-center p-gutter-md border-b border-light-outline-variant/40">
+              <svg viewBox="0 0 240 110" class="w-full h-full" aria-hidden="true">
+                <circle cx="120" cy="55" r="10" fill="#0F294A"></circle>
+                <circle cx="120" cy="55" r="26" fill="none" stroke="#1D4ED8" stroke-width="1.5" stroke-dasharray="4 2"></circle>
+                <circle cx="120" cy="55" r="42" fill="none" stroke="#5A00C6" stroke-width="1.5"></circle>
+                <circle cx="146" cy="55" r="4" fill="#1D4ED8"></circle>
+                <circle cx="120" cy="13" r="4" fill="#5A00C6"></circle>
+              </svg>
+              <span class="absolute top-3 left-3 px-2.5 py-0.5 rounded-full bg-light-tertiary text-light-on-tertiary font-label text-label-sm" data-design-text-token="label-sm">3D Interactive</span>
+              <span class="absolute top-3 right-3 px-2.5 py-0.5 rounded-full bg-success-container text-on-success-container font-label text-label-sm" data-design-text-token="label-sm">Live</span>
+            </div>
+            <div class="p-gutter-md flex flex-col gap-gutter-sm">
+              <div class="flex items-center justify-between gap-gutter-xs">
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-tertiary">CHEMISTRY • CLASS 8–11</span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant tabular-nums">15 min</span>
+              </div>
+              <h3 data-design-text-token="title-md" class="font-title text-title-md text-light-primary">Atomic Structure &amp; Gold Foil Lab</h3>
+              <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Chapter: Structure of the Atom. Build Bohr shells and fire alpha particles at gold foil nuclei.</p>
+              <div class="pt-gutter-xs border-t border-light-outline-variant/40">
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface">Objective:</span>
+                <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Compare Thomson, Rutherford, and Bohr models with shell configurations.</span>
+              </div>
+            </div>
+          </div>
+          <div class="p-gutter-md pt-0 flex items-center justify-between gap-gutter-sm">
+            <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">CBSE • ICSE • IGCSE</span>
+            <a href="ChemistryVirtualLab.html" class="px-gutter-md py-2 rounded bg-light-secondary text-light-on-secondary hover:bg-light-primary font-label text-label-md transition-colors duration-state-change">Start Simulation</a>
+          </div>
+        </article>
+
+        <!-- Card 6: pH Scale & Neutralization (Live) -->
+        <article class="sim-card bg-light-surface-container-lowest rounded-lg border border-light-outline-variant/60 shadow-sm overflow-hidden flex flex-col justify-between" data-subject="Chemistry" data-classes="7,8,9,10" data-curriculum="CBSE,ICSE,IGCSE" data-difficulty="Foundation" data-type="2D" data-search="acids bases salts ph scale litmus indicator">
+          <div>
+            <div class="h-36 bg-light-surface-container-low relative flex items-center justify-center p-gutter-md border-b border-light-outline-variant/40">
+              <div class="w-48 h-8 rounded-full flex overflow-hidden border border-light-outline-variant">
+                <div class="flex-1 bg-light-error"></div>
+                <div class="flex-1 bg-warning"></div>
+                <div class="flex-1 bg-success"></div>
+                <div class="flex-1 bg-light-secondary"></div>
+                <div class="flex-1 bg-light-tertiary"></div>
+              </div>
+              <span class="absolute top-3 left-3 px-2.5 py-0.5 rounded-full bg-light-secondary text-light-on-secondary font-label text-label-sm" data-design-text-token="label-sm">2D Interactive</span>
+              <span class="absolute top-3 right-3 px-2.5 py-0.5 rounded-full bg-success-container text-on-success-container font-label text-label-sm" data-design-text-token="label-sm">Live</span>
+            </div>
+            <div class="p-gutter-md flex flex-col gap-gutter-sm">
+              <div class="flex items-center justify-between gap-gutter-xs">
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-tertiary">CHEMISTRY • CLASS 7–10</span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant tabular-nums">10 min</span>
+              </div>
+              <h3 data-design-text-token="title-md" class="font-title text-title-md text-light-primary">Acids, Bases &amp; pH Indicator</h3>
+              <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Chapter: Acids, Bases and Salts. Test solutions from pH 0 to 14 with Universal Indicator &amp; Litmus.</p>
+              <div class="pt-gutter-xs border-t border-light-outline-variant/40">
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface">Objective:</span>
+                <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Identify H+ / OH- concentration and neutralization equivalence point.</span>
+              </div>
+            </div>
+          </div>
+          <div class="p-gutter-md pt-0 flex items-center justify-between gap-gutter-sm">
+            <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">CBSE • ICSE • IGCSE</span>
+            <a href="ChemistryVirtualLab.html" class="px-gutter-md py-2 rounded bg-light-secondary text-light-on-secondary hover:bg-light-primary font-label text-label-md transition-colors duration-state-change">Start Simulation</a>
+          </div>
+        </article>
+
+        <!-- Card 7: 3D Cell Biology & Organelles (Live) -->
+        <article class="sim-card bg-light-surface-container-lowest rounded-lg border border-light-outline-variant/60 shadow-sm overflow-hidden flex flex-col justify-between" data-subject="Biology" data-classes="5,6,8,9,11" data-curriculum="CBSE,ICSE,IGCSE,A-Level" data-difficulty="Intermediate" data-type="3D" data-search="cell biology plant animal prokaryotic eukaryotic mitochondria organelle">
+          <div>
+            <div class="h-36 bg-success-container/30 relative flex items-center justify-center p-gutter-md border-b border-light-outline-variant/40">
+              <img src="https://lh3.googleusercontent.com/aida/ALJJyrAeNVBCq23FRK1dViC-zsGeNgPz1g0vUBxQQ6iWKgkqagCjA4R7QX2Dlw3y-4om1UXZJMPlje7duikPgWjGzPkNBdfG9gvIDjylLPC422dxf7ibrK_PNgeZ18SNE01FMmRKc32Pv6qXlgxnfmrgMiLXmpEtFT8oAHlTEaIWgYRIpeWg6a95H-cMvZKAGORrpsuiQImJ4uahyfRFiLfwIJmSVb7EjE59zQdzJY3Ltf8EEnvQbyuvYco7EuuldhM" alt="3D Cell Biology Simulation Preview" class="w-full h-full object-cover rounded" data-stitch-original-src="981199a517d78f9b===../../images/whiteboard_biology.jpg">
+              <span class="absolute top-3 left-3 px-2.5 py-0.5 rounded-full bg-light-tertiary text-light-on-tertiary font-label text-label-sm" data-design-text-token="label-sm">3D Interactive</span>
+              <span class="absolute top-3 right-3 px-2.5 py-0.5 rounded-full bg-success-container text-on-success-container font-label text-label-sm" data-design-text-token="label-sm">Live</span>
+            </div>
+            <div class="p-gutter-md flex flex-col gap-gutter-sm">
+              <div class="flex items-center justify-between gap-gutter-xs">
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-success">BIOLOGY • CLASS 5–11</span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant tabular-nums">18 min</span>
+              </div>
+              <h3 data-design-text-token="title-md" class="font-title text-title-md text-light-primary">3D Cell Structure &amp; Organelles</h3>
+              <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Chapter: Fundamental Unit of Life. Inspect Plant, Animal &amp; Prokaryotic cells with interactive organelle zoom.</p>
+              <div class="pt-gutter-xs border-t border-light-outline-variant/40">
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface">Objective:</span>
+                <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Differentiate mitochondria, Golgi body, chloroplast, and nucleus roles.</span>
+              </div>
+            </div>
+          </div>
+          <div class="p-gutter-md pt-0 flex items-center justify-between gap-gutter-sm">
+            <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">All Curricula</span>
+            <a href="BiologyVirtualLab.html" class="px-gutter-md py-2 rounded bg-light-secondary text-light-on-secondary hover:bg-light-primary font-label text-label-md transition-colors duration-state-change">Start Simulation</a>
+          </div>
+        </article>
+
+        <!-- Card 8: Human Organ Systems (Live) -->
+        <article class="sim-card bg-light-surface-container-lowest rounded-lg border border-light-outline-variant/60 shadow-sm overflow-hidden flex flex-col justify-between" data-subject="Biology" data-classes="4,5,6,7,10,11" data-curriculum="CBSE,ICSE,IGCSE" data-difficulty="Foundation" data-type="3D" data-search="human organ systems digestive respiratory circulatory heart">
+          <div>
+            <div class="h-36 bg-light-surface-container-low relative flex items-center justify-center p-gutter-md border-b border-light-outline-variant/40">
+              <svg viewBox="0 0 240 110" class="w-full h-full" aria-hidden="true">
+                <circle cx="120" cy="55" r="34" fill="#FFDAD6" stroke="#BA1A1A" stroke-width="2"></circle>
+                <path d="M 105 55 Q 120 35 135 55 Q 120 75 105 55 Z" fill="#BA1A1A"></path>
+                <path d="M 80 55 L 105 55 M 135 55 L 160 55" stroke="#1D4ED8" stroke-width="3"></path>
+              </svg>
+              <span class="absolute top-3 left-3 px-2.5 py-0.5 rounded-full bg-light-tertiary text-light-on-tertiary font-label text-label-sm" data-design-text-token="label-sm">3D Interactive</span>
+              <span class="absolute top-3 right-3 px-2.5 py-0.5 rounded-full bg-success-container text-on-success-container font-label text-label-sm" data-design-text-token="label-sm">Live</span>
+            </div>
+            <div class="p-gutter-md flex flex-col gap-gutter-sm">
+              <div class="flex items-center justify-between gap-gutter-xs">
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-success">BIOLOGY • CLASS 4–11</span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant tabular-nums">16 min</span>
+              </div>
+              <h3 data-design-text-token="title-md" class="font-title text-title-md text-light-primary">Human Physiological Systems</h3>
+              <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Chapter: Life Processes. Animate Circulatory heart pumping, Respiratory alveoli &amp; Digestive pathway.</p>
+              <div class="pt-gutter-xs border-t border-light-outline-variant/40">
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface">Objective:</span>
+                <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Trace oxygenated vs deoxygenated blood and gas exchange rates.</span>
+              </div>
+            </div>
+          </div>
+          <div class="p-gutter-md pt-0 flex items-center justify-between gap-gutter-sm">
+            <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">CBSE • ICSE • IGCSE</span>
+            <a href="BiologyVirtualLab.html" class="px-gutter-md py-2 rounded bg-light-secondary text-light-on-secondary hover:bg-light-primary font-label text-label-md transition-colors duration-state-change">Start Simulation</a>
+          </div>
+        </article>
+
+        <!-- Card 9: DNA Replication & Genetics (Live) -->
+        <article class="sim-card bg-light-surface-container-lowest rounded-lg border border-light-outline-variant/60 shadow-sm overflow-hidden flex flex-col justify-between" data-subject="Biology" data-classes="11,12" data-curriculum="CBSE,IGCSE,A-Level" data-difficulty="Advanced" data-type="3D" data-search="dna replication transcription translation genetics mitosis meiosis class 12">
+          <div>
+            <div class="h-36 bg-light-surface-container-low relative flex items-center justify-center p-gutter-md border-b border-light-outline-variant/40">
+              <svg viewBox="0 0 240 110" class="w-full h-full" aria-hidden="true">
+                <path d="M 40 35 Q 80 80 120 35 T 200 35" fill="none" stroke="#1D4ED8" stroke-width="3"></path>
+                <path d="M 40 75 Q 80 30 120 75 T 200 75" fill="none" stroke="#5A00C6" stroke-width="3"></path>
+                <line x1="80" y1="52" x2="80" y2="58" stroke="#0F294A" stroke-width="2"></line>
+                <line x1="120" y1="35" x2="120" y2="75" stroke="#0F294A" stroke-width="2"></line>
+                <line x1="160" y1="52" x2="160" y2="58" stroke="#0F294A" stroke-width="2"></line>
+              </svg>
+              <span class="absolute top-3 left-3 px-2.5 py-0.5 rounded-full bg-light-tertiary text-light-on-tertiary font-label text-label-sm" data-design-text-token="label-sm">3D Interactive</span>
+              <span class="absolute top-3 right-3 px-2.5 py-0.5 rounded-full bg-success-container text-on-success-container font-label text-label-sm" data-design-text-token="label-sm">Live</span>
+            </div>
+            <div class="p-gutter-md flex flex-col gap-gutter-sm">
+              <div class="flex items-center justify-between gap-gutter-xs">
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-success">BIOLOGY • CLASS 11–12</span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant tabular-nums">22 min</span>
+              </div>
+              <h3 data-design-text-token="title-md" class="font-title text-title-md text-light-primary">DNA Replication &amp; Central Dogma</h3>
+              <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Chapter: Molecular Basis of Inheritance. Step through Helicase unwinding, DNA Polymerase &amp; mRNA translation.</p>
+              <div class="pt-gutter-xs border-t border-light-outline-variant/40">
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface">Objective:</span>
+                <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Model semi-conservative replication and base-pair complementarity (A-T, G-C).</span>
+              </div>
+            </div>
+          </div>
+          <div class="p-gutter-md pt-0 flex items-center justify-between gap-gutter-sm">
+            <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">CBSE • A-Level</span>
+            <a href="BiologyVirtualLab.html" class="px-gutter-md py-2 rounded bg-light-secondary text-light-on-secondary hover:bg-light-primary font-label text-label-md transition-colors duration-state-change">Start Simulation</a>
+          </div>
+        </article>
+
+        <!-- Card 10: Right-Hand Thumb Rule (Live) -->
+        <article class="sim-card bg-light-surface-container-lowest rounded-lg border border-light-outline-variant/60 shadow-sm overflow-hidden flex flex-col justify-between" data-subject="Physics" data-classes="10,12" data-curriculum="CBSE,ICSE,IGCSE,A-Level" data-difficulty="Intermediate" data-type="3D" data-search="magnetism right hand thumb rule magnetic field solenoid">
+          <div>
+            <div class="h-36 bg-light-surface-container-low relative flex items-center justify-center p-gutter-md border-b border-light-outline-variant/40">
+              <svg viewBox="0 0 240 110" class="w-full h-full" aria-hidden="true">
+                <line x1="120" y1="15" x2="120" y2="95" stroke="#0F294A" stroke-width="5"></line>
+                <ellipse cx="120" cy="55" rx="52" ry="20" fill="none" stroke="#1D4ED8" stroke-width="2"></ellipse>
+                <ellipse cx="120" cy="55" rx="34" ry="13" fill="none" stroke="#5A00C6" stroke-width="2" stroke-dasharray="4 2"></ellipse>
+              </svg>
+              <span class="absolute top-3 left-3 px-2.5 py-0.5 rounded-full bg-light-tertiary text-light-on-tertiary font-label text-label-sm" data-design-text-token="label-sm">3D Interactive</span>
+              <span class="absolute top-3 right-3 px-2.5 py-0.5 rounded-full bg-success-container text-on-success-container font-label text-label-sm" data-design-text-token="label-sm">Live</span>
+            </div>
+            <div class="p-gutter-md flex flex-col gap-gutter-sm">
+              <div class="flex items-center justify-between gap-gutter-xs">
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-secondary">PHYSICS • CLASS 10–12</span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant tabular-nums">14 min</span>
+              </div>
+              <h3 data-design-text-token="title-md" class="font-title text-title-md text-light-primary">Right-Hand Thumb Rule &amp; Field</h3>
+              <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Chapter: Magnetic Effects of Current. Flip current direction and observe 3D concentric field lines.</p>
+              <div class="pt-gutter-xs border-t border-light-outline-variant/40">
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface">Objective:</span>
+                <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Determine clockwise vs anticlockwise magnetic field orientation.</span>
+              </div>
+            </div>
+          </div>
+          <div class="p-gutter-md pt-0 flex items-center justify-between gap-gutter-sm">
+            <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">All Curricula</span>
+            <a href="PhysicsVirtualLab.html" class="px-gutter-md py-2 rounded bg-light-secondary text-light-on-secondary hover:bg-light-primary font-label text-label-md transition-colors duration-state-change">Start Simulation</a>
+          </div>
+        </article>
+
+        <!-- Card 11: Ray Optics Bench (Planned) -->
+        <article class="sim-card bg-light-surface-container-lowest rounded-lg border border-light-outline-variant/60 shadow-sm overflow-hidden flex flex-col justify-between" data-subject="Physics" data-classes="7,8,10,12" data-curriculum="CBSE,ICSE,IGCSE" data-difficulty="Intermediate" data-type="Planned" data-search="optics mirror lens ray diagram reflection refraction">
+          <div>
+            <div class="h-36 bg-light-surface-container relative flex items-center justify-center p-gutter-md border-b border-light-outline-variant/40">
+              <span class="material-symbols-outlined text-[42px] text-light-outline">flare</span>
+              <span class="absolute top-3 left-3 px-2.5 py-0.5 rounded-full bg-warning-container text-on-warning-container font-label text-label-sm" data-design-text-token="label-sm">Planned</span>
+            </div>
+            <div class="p-gutter-md flex flex-col gap-gutter-sm">
+              <div class="flex items-center justify-between gap-gutter-xs">
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-secondary">PHYSICS • CLASS 7–12</span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant tabular-nums">15 min</span>
+              </div>
+              <h3 data-design-text-token="title-md" class="font-title text-title-md text-light-primary">Ray Optics &amp; Lens Bench</h3>
+              <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Chapter: Light — Reflection &amp; Refraction. Interactive ray tracing for concave/convex mirrors and lenses.</p>
+              <div class="pt-gutter-xs border-t border-light-outline-variant/40">
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface">Status:</span>
+                <span data-design-text-token="body-sm" class="font-body text-body-sm text-warning">Scheduled for Q1 2027 release.</span>
+              </div>
+            </div>
+          </div>
+          <div class="p-gutter-md pt-0 flex items-center justify-between gap-gutter-sm">
+            <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">Coming Soon</span>
+            <span class="px-gutter-md py-2 rounded bg-light-surface-container text-light-on-surface-variant font-label text-label-md">In Development</span>
+          </div>
+        </article>
+
+        <!-- Card 12: PCR & Gel Electrophoresis (Planned) -->
+        <article class="sim-card bg-light-surface-container-lowest rounded-lg border border-light-outline-variant/60 shadow-sm overflow-hidden flex flex-col justify-between" data-subject="Biology" data-classes="12" data-curriculum="CBSE,A-Level" data-difficulty="Advanced" data-type="Planned" data-search="pcr gel electrophoresis biotechnology class 12">
+          <div>
+            <div class="h-36 bg-light-surface-container relative flex items-center justify-center p-gutter-md border-b border-light-outline-variant/40">
+              <span class="material-symbols-outlined text-[42px] text-light-outline">science</span>
+              <span class="absolute top-3 left-3 px-2.5 py-0.5 rounded-full bg-warning-container text-on-warning-container font-label text-label-sm" data-design-text-token="label-sm">Planned</span>
+            </div>
+            <div class="p-gutter-md flex flex-col gap-gutter-sm">
+              <div class="flex items-center justify-between gap-gutter-xs">
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-success">BIOLOGY • CLASS 12</span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant tabular-nums">20 min</span>
+              </div>
+              <h3 data-design-text-token="title-md" class="font-title text-title-md text-light-primary">PCR &amp; Gel Electrophoresis</h3>
+              <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Chapter: Biotechnology Principles. Thermal cycling denaturation, annealing, and DNA fragment separation.</p>
+              <div class="pt-gutter-xs border-t border-light-outline-variant/40">
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface">Status:</span>
+                <span data-design-text-token="body-sm" class="font-body text-body-sm text-warning">Scheduled for Q1 2027 release.</span>
+              </div>
+            </div>
+          </div>
+          <div class="p-gutter-md pt-0 flex items-center justify-between gap-gutter-sm">
+            <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">Coming Soon</span>
+            <span class="px-gutter-md py-2 rounded bg-light-surface-container text-light-on-surface-variant font-label text-label-md">In Development</span>
+          </div>
+        </article>
+
+      </section>
+
+      <!-- UNIFIED ADMINISTRATIVE CONTROL PANEL (Merged from Admin Science Lab Management) -->
+      <section id="admin-control-panel" aria-label="Unified Lab Administration and Control Panel" class="pt-gutter-lg border-t-2 border-light-primary/20 flex flex-col gap-gutter-lg">
+        <div class="flex flex-wrap items-center justify-between gap-gutter-md">
+          <div class="flex items-center gap-gutter-sm">
+            <span class="w-10 h-10 rounded-lg bg-light-primary text-light-on-primary flex items-center justify-center shrink-0">
+              <span class="material-symbols-outlined text-title-lg">admin_panel_settings</span>
+            </span>
+            <div>
+              <h2 data-design-text-token="headline-md" class="font-headline text-headline-md text-light-primary">Unified Lab Administration &amp; Control Panel</h2>
+              <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Hardware/software status, user access control, experiment scheduling, and utilization analytics across Physics, Chemistry &amp; Biology</p>
+            </div>
+          </div>
+          <button type="button" id="btn-add-sim" class="inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-2.5 rounded bg-light-primary text-light-on-primary hover:bg-light-secondary transition-colors duration-state-change shadow-sm cursor-pointer">
+            <span class="material-symbols-outlined text-title-md" aria-hidden="true">add</span>
+            <span data-design-text-token="label-lg" class="font-label text-label-lg">Add Simulation</span>
+          </button>
+        </div>
+
+        <!-- Admin KPI Strip -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-gutter-md items-stretch">
+          <article class="bg-light-surface-container-lowest rounded-lg p-gutter-lg border border-light-outline-variant/60 shadow-sm">
+            <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface-variant">Published Simulations</span>
+            <p data-design-text-token="display-md" class="font-display text-display-md text-light-primary tabular-nums mt-1">12</p>
+            <p data-design-text-token="body-sm" class="font-body text-body-sm text-success">Physics (4) • Chemistry (4) • Biology (4)</p>
+          </article>
+          <article class="bg-light-surface-container-lowest rounded-lg p-gutter-lg border border-light-outline-variant/60 shadow-sm">
+            <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface-variant">Active Lab Sessions</span>
+            <p data-design-text-token="display-md" class="font-display text-display-md text-light-secondary tabular-nums mt-1">1,042</p>
+            <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Classes 4–12 • Domestic &amp; Intl</p>
+          </article>
+          <article class="bg-light-surface-container-lowest rounded-lg p-gutter-lg border border-light-outline-variant/60 shadow-sm">
+            <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface-variant">Assessment Completion</span>
+            <p data-design-text-token="display-md" class="font-display text-display-md text-light-tertiary tabular-nums mt-1">88.4%</p>
+            <p data-design-text-token="body-sm" class="font-body text-body-sm text-success">Avg quiz score: 8.6 / 10</p>
+          </article>
+          <article class="bg-light-surface-container-lowest rounded-lg p-gutter-lg border border-light-outline-variant/60 shadow-sm">
+            <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface-variant">Hardware &amp; Engine Uptime</span>
+            <p data-design-text-token="display-md" class="font-display text-display-md text-success tabular-nums mt-1">99.4%</p>
+            <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">42 / 44 Lab Workstations Online</p>
+          </article>
+        </div>
+
+        <!-- Collapsible Add Simulation Form -->
+        <div id="add-sim-panel" class="hidden bg-light-surface-container-lowest rounded-lg p-gutter-lg border border-light-secondary/50 shadow-sm flex flex-col gap-gutter-md">
+          <div class="flex items-center justify-between">
+            <h3 data-design-text-token="title-lg" class="font-title text-title-lg text-light-primary">Register New Virtual Simulation</h3>
+            <button type="button" id="btn-close-sim" class="text-light-on-surface-variant hover:text-light-primary font-label text-label-sm cursor-pointer">Close</button>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-gutter-md">
+            <input type="text" placeholder="Simulation Title" class="rounded border-light-outline-variant bg-light-surface text-body-md py-2">
+            <select aria-label="Subject" class="rounded border-light-outline-variant bg-light-surface text-body-md py-2">
+              <option>Physics</option><option>Chemistry</option><option>Biology</option>
+            </select>
+            <select aria-label="Class" class="rounded border-light-outline-variant bg-light-surface text-body-md py-2">
+              <option>Class 4–6</option><option>Class 7–8</option><option>Class 9–10</option><option>Class 11–12</option>
+            </select>
+            <select aria-label="Curriculum" class="rounded border-light-outline-variant bg-light-surface text-body-md py-2">
+              <option>CBSE</option><option>ICSE</option><option>IGCSE</option><option>A-Level</option>
+            </select>
+          </div>
+          <div class="flex justify-end">
+            <button type="button" id="btn-save-sim" class="px-gutter-lg py-2 rounded bg-light-secondary text-light-on-secondary font-label text-label-md cursor-pointer">Save &amp; Publish</button>
+          </div>
+        </div>
+
+        <!-- Dedicated Discipline Management Sections: Physics, Chemistry & Biology -->
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-gutter-md items-stretch">
+          <!-- Physics Lab Management -->
+          <article class="bg-light-surface-container-lowest rounded-lg p-gutter-lg border border-light-secondary/40 shadow-sm flex flex-col gap-gutter-sm">
+            <div class="flex items-center justify-between gap-2 border-b border-light-outline-variant/40 pb-gutter-xs">
+              <div class="flex items-center gap-2 min-w-0">
+                <span class="material-symbols-outlined text-title-lg text-light-secondary shrink-0">bolt</span>
+                <h3 data-design-text-token="title-md" class="font-title text-title-md text-light-primary truncate">Physics Lab</h3>
+              </div>
+              <span class="px-2 py-0.5 rounded-full bg-success-container text-on-success-container font-label text-label-sm whitespace-nowrap shrink-0">Online</span>
+            </div>
+            <div class="flex flex-col gap-1.5 font-body text-body-sm">
+              <div class="flex items-center justify-between gap-2"><span class="text-light-on-surface-variant">Hardware / Engine</span><span class="font-mono text-light-primary text-right">WebGL Rig v4.2 (16/16)</span></div>
+              <div class="flex items-center justify-between gap-2"><span class="text-light-on-surface-variant">Lab Utilization</span><span class="font-mono text-light-secondary tabular-nums text-right">86% (412 sessions)</span></div>
+              <div class="flex items-center justify-between gap-2"><span class="text-light-on-surface-variant">Next Scheduled</span><span class="text-light-primary text-right">Ohm&#39;s Law • 04:00 PM</span></div>
+            </div>
+            <div class="pt-gutter-xs border-t border-light-outline-variant/40 flex items-center justify-between">
+              <span class="font-label text-label-sm text-light-on-surface-variant">Student Access</span>
+              <button type="button" class="access-toggle px-3 py-1 rounded-full bg-success-container text-on-success-container font-label text-label-sm cursor-pointer">Enabled</button>
+            </div>
+          </article>
+
+          <!-- Chemistry Lab Management -->
+          <article class="bg-light-surface-container-lowest rounded-lg p-gutter-lg border border-light-tertiary/40 shadow-sm flex flex-col gap-gutter-sm">
+            <div class="flex items-center justify-between gap-2 border-b border-light-outline-variant/40 pb-gutter-xs">
+              <div class="flex items-center gap-2 min-w-0">
+                <span class="material-symbols-outlined text-title-lg text-light-tertiary shrink-0">biotech</span>
+                <h3 data-design-text-token="title-md" class="font-title text-title-md text-light-primary truncate">Chemistry Lab</h3>
+              </div>
+              <span class="px-2 py-0.5 rounded-full bg-success-container text-on-success-container font-label text-label-sm whitespace-nowrap shrink-0">Online</span>
+            </div>
+            <div class="flex flex-col gap-1.5 font-body text-body-sm">
+              <div class="flex items-center justify-between gap-2"><span class="text-light-on-surface-variant">Hardware / Engine</span><span class="font-mono text-light-primary text-right">3D Mol GPU (14/14)</span></div>
+              <div class="flex items-center justify-between gap-2"><span class="text-light-on-surface-variant">Lab Utilization</span><span class="font-mono text-light-tertiary tabular-nums text-right">79% (356 sessions)</span></div>
+              <div class="flex items-center justify-between gap-2"><span class="text-light-on-surface-variant">Next Scheduled</span><span class="text-light-primary text-right">VSEPR Bonding • 05:15 PM</span></div>
+            </div>
+            <div class="pt-gutter-xs border-t border-light-outline-variant/40 flex items-center justify-between">
+              <span class="font-label text-label-sm text-light-on-surface-variant">Student Access</span>
+              <button type="button" class="access-toggle px-3 py-1 rounded-full bg-success-container text-on-success-container font-label text-label-sm cursor-pointer">Enabled</button>
+            </div>
+          </article>
+
+          <!-- Biology Lab Management -->
+          <article class="bg-light-surface-container-lowest rounded-lg p-gutter-lg border border-success/40 shadow-sm flex flex-col gap-gutter-sm">
+            <div class="flex items-center justify-between gap-2 border-b border-light-outline-variant/40 pb-gutter-xs">
+              <div class="flex items-center gap-2 min-w-0">
+                <span class="material-symbols-outlined text-title-lg text-success shrink-0">genetics</span>
+                <h3 data-design-text-token="title-md" class="font-title text-title-md text-light-primary truncate">Biology Lab</h3>
+              </div>
+              <span class="px-2 py-0.5 rounded-full bg-warning-container text-on-warning-container font-label text-label-sm whitespace-nowrap shrink-0">2 Maint</span>
+            </div>
+            <div class="flex flex-col gap-1.5 font-body text-body-sm">
+              <div class="flex items-center justify-between gap-2"><span class="text-light-on-surface-variant">Hardware / Engine</span><span class="font-mono text-light-primary text-right">BioMesh 3D (12/14)</span></div>
+              <div class="flex items-center justify-between gap-2"><span class="text-light-on-surface-variant">Lab Utilization</span><span class="font-mono text-success tabular-nums text-right">91% (274 sessions)</span></div>
+              <div class="flex items-center justify-between gap-2"><span class="text-light-on-surface-variant">Next Scheduled</span><span class="text-light-primary text-right">DNA Replication • 06:30 PM</span></div>
+            </div>
+            <div class="pt-gutter-xs border-t border-light-outline-variant/40 flex items-center justify-between">
+              <span class="font-label text-label-sm text-light-on-surface-variant">Student Access</span>
+              <button type="button" class="access-toggle px-3 py-1 rounded-full bg-success-container text-on-success-container font-label text-label-sm cursor-pointer">Enabled</button>
+            </div>
+          </article>
+        </div>
+
+        <!-- Lab Utilization Analytics & Experiment Scheduling -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-gutter-md items-start">
+          <!-- Utilization & Hardware/Software Analytics -->
+          <div class="lg:col-span-6 bg-light-surface-container-lowest rounded-lg p-gutter-lg border border-light-outline-variant/60 shadow-sm flex flex-col gap-gutter-md">
+            <div class="flex items-center justify-between border-b border-light-outline-variant/40 pb-gutter-xs">
+              <h3 data-design-text-token="title-md" class="font-title text-title-md text-light-primary">Lab Utilization Analytics</h3>
+              <span class="font-label text-label-sm text-light-on-surface-variant">Weekly Capacity</span>
+            </div>
+            <div class="flex flex-col gap-gutter-sm">
+              <div class="flex flex-col gap-1">
+                <div class="flex justify-between font-label text-label-sm"><span>Physics Virtual Lab</span><span class="font-mono text-light-secondary tabular-nums">86% • 412 sessions</span></div>
+                <div class="w-full h-2.5 rounded-full bg-light-surface-container overflow-hidden"><div class="h-full bg-light-secondary" style="width: 86%"></div></div>
+              </div>
+              <div class="flex flex-col gap-1">
+                <div class="flex justify-between font-label text-label-sm"><span>Chemistry Virtual Lab</span><span class="font-mono text-light-tertiary tabular-nums">79% • 356 sessions</span></div>
+                <div class="w-full h-2.5 rounded-full bg-light-surface-container overflow-hidden"><div class="h-full bg-light-tertiary" style="width: 79%"></div></div>
+              </div>
+              <div class="flex flex-col gap-1">
+                <div class="flex justify-between font-label text-label-sm"><span>Biology Virtual Lab</span><span class="font-mono text-success tabular-nums">91% • 274 sessions</span></div>
+                <div class="w-full h-2.5 rounded-full bg-light-surface-container overflow-hidden"><div class="h-full bg-success" style="width: 91%"></div></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Experiment Scheduling -->
+          <div class="lg:col-span-6 bg-light-surface-container-lowest rounded-lg p-gutter-lg border border-light-outline-variant/60 shadow-sm flex flex-col gap-gutter-md">
+            <div class="flex items-center justify-between border-b border-light-outline-variant/40 pb-gutter-xs">
+              <h3 data-design-text-token="title-md" class="font-title text-title-md text-light-primary">Experiment Scheduling &amp; Access</h3>
+              <span class="font-label text-label-sm text-light-secondary">3 Upcoming</span>
+            </div>
+            <div class="flex flex-col gap-2 font-body text-body-sm">
+              <div class="p-2.5 rounded bg-light-surface-container-low flex items-center justify-between gap-2">
+                <div>
+                  <p class="font-medium text-light-primary">Ohm&#39;s Law Circuit Lab • Class 10 CBSE</p>
+                  <p class="text-light-on-surface-variant">Today, 04:00 PM • Allalpatti + Live Stream</p>
+                </div>
+                <span class="px-2 py-0.5 rounded-full bg-light-secondary-container text-light-on-secondary-container font-label text-label-sm">Scheduled</span>
+              </div>
+              <div class="p-2.5 rounded bg-light-surface-container-low flex items-center justify-between gap-2">
+                <div>
+                  <p class="font-medium text-light-primary">3D VSEPR Molecular Geometry • Intl IGCSE</p>
+                  <p class="text-light-on-surface-variant">Today, 05:15 PM • International Portal</p>
+                </div>
+                <span class="px-2 py-0.5 rounded-full bg-light-tertiary-container text-light-on-tertiary-container font-label text-label-sm">Scheduled</span>
+              </div>
+              <div class="p-2.5 rounded bg-light-surface-container-low flex items-center justify-between gap-2">
+                <div>
+                  <p class="font-medium text-light-primary">DNA Replication &amp; Central Dogma • Class 12</p>
+                  <p class="text-light-on-surface-variant">Tomorrow, 09:30 AM • Sobhan Deeh Tola</p>
+                </div>
+                <span class="px-2 py-0.5 rounded-full bg-success-container text-on-success-container font-label text-label-sm">Confirmed</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Simulation Catalog & Batch Assignment Table -->
+        <div data-component-id="table-interactive" data-component-type="table" data-component-variant="interactive" class="bg-light-surface-container-lowest rounded-lg border border-light-outline-variant/60 shadow-sm overflow-hidden">
+          <div class="p-gutter-md border-b border-light-outline-variant/40 flex flex-wrap items-center justify-between gap-gutter-md">
+            <h3 data-design-text-token="title-lg" class="font-title text-title-lg text-light-primary">Simulation Catalog &amp; Batch Assignment</h3>
+            <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Toggle Publish status or assign to domestic &amp; international batches</span>
+          </div>
+
+          <div class="w-full overflow-x-auto">
+            <table class="w-full text-left border-collapse">
+              <thead class="bg-light-surface-container-low border-b border-light-outline-variant/60">
+                <tr>
+                  <th class="px-gutter-md py-3 font-label text-label-md text-light-on-surface-variant">Simulation</th>
+                  <th class="px-gutter-md py-3 font-label text-label-md text-light-on-surface-variant">Subject &amp; Class</th>
+                  <th class="px-gutter-md py-3 font-label text-label-md text-light-on-surface-variant">Curricula</th>
+                  <th class="px-gutter-md py-3 font-label text-label-md text-light-on-surface-variant">Assigned Batches</th>
+                  <th class="px-gutter-md py-3 font-label text-label-md text-light-on-surface-variant">Completion</th>
+                  <th class="px-gutter-md py-3 font-label text-label-md text-light-on-surface-variant">Status</th>
+                  <th class="px-gutter-md py-3 font-label text-label-md text-light-on-surface-variant">Action</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-light-outline-variant/40">
+                <tr class="hover:bg-light-surface-container-low/60">
+                  <td class="px-gutter-md py-3.5 font-body text-body-md font-medium text-light-on-surface">Newton&#39;s Second Law (F = ma)</td>
+                  <td class="px-gutter-md py-3.5 font-body text-body-md text-light-on-surface-variant">Physics • Class 9–11</td>
+                  <td class="px-gutter-md py-3.5 font-body text-body-sm text-light-on-surface">CBSE, ICSE, IGCSE</td>
+                  <td class="px-gutter-md py-3.5 font-body text-body-sm text-light-on-surface-variant">Sobhan Batch A, Intl UAE</td>
+                  <td class="px-gutter-md py-3.5 font-mono text-mono-sm text-light-secondary tabular-nums">92%</td>
+                  <td class="px-gutter-md py-3.5"><span class="status-pill px-2.5 py-0.5 rounded-full bg-success-container text-on-success-container font-label text-label-sm">Published</span></td>
+                  <td class="px-gutter-md py-3.5"><button type="button" class="toggle-pub px-3 py-1 rounded bg-light-surface-container text-light-on-surface font-label text-label-sm cursor-pointer">Unpublish</button></td>
+                </tr>
+                <tr class="hover:bg-light-surface-container-low/60">
+                  <td class="px-gutter-md py-3.5 font-body text-body-md font-medium text-light-on-surface">3D Molecular Geometry (H₂O, CO₂)</td>
+                  <td class="px-gutter-md py-3.5 font-body text-body-md text-light-on-surface-variant">Chemistry • Class 9–12</td>
+                  <td class="px-gutter-md py-3.5 font-body text-body-sm text-light-on-surface">CBSE, IGCSE, A-Level</td>
+                  <td class="px-gutter-md py-3.5 font-body text-body-sm text-light-on-surface-variant">Allalpatti Science, Intl UK</td>
+                  <td class="px-gutter-md py-3.5 font-mono text-mono-sm text-light-secondary tabular-nums">89%</td>
+                  <td class="px-gutter-md py-3.5"><span class="status-pill px-2.5 py-0.5 rounded-full bg-success-container text-on-success-container font-label text-label-sm">Published</span></td>
+                  <td class="px-gutter-md py-3.5"><button type="button" class="toggle-pub px-3 py-1 rounded bg-light-surface-container text-light-on-surface font-label text-label-sm cursor-pointer">Unpublish</button></td>
+                </tr>
+                <tr class="hover:bg-light-surface-container-low/60">
+                  <td class="px-gutter-md py-3.5 font-body text-body-md font-medium text-light-on-surface">3D Cell Structure &amp; Organelles</td>
+                  <td class="px-gutter-md py-3.5 font-body text-body-md text-light-on-surface-variant">Biology • Class 5–11</td>
+                  <td class="px-gutter-md py-3.5 font-body text-body-sm text-light-on-surface">All Curricula</td>
+                  <td class="px-gutter-md py-3.5 font-body text-body-sm text-light-on-surface-variant">Foundation 5–8, Intl SG</td>
+                  <td class="px-gutter-md py-3.5 font-mono text-mono-sm text-light-secondary tabular-nums">94%</td>
+                  <td class="px-gutter-md py-3.5"><span class="status-pill px-2.5 py-0.5 rounded-full bg-success-container text-on-success-container font-label text-label-sm">Published</span></td>
+                  <td class="px-gutter-md py-3.5"><button type="button" class="toggle-pub px-3 py-1 rounded bg-light-surface-container text-light-on-surface font-label text-label-sm cursor-pointer">Unpublish</button></td>
+                </tr>
+                <tr class="hover:bg-light-surface-container-low/60">
+                  <td class="px-gutter-md py-3.5 font-body text-body-md font-medium text-light-on-surface">PCR &amp; Gel Electrophoresis</td>
+                  <td class="px-gutter-md py-3.5 font-body text-body-md text-light-on-surface-variant">Biology • Class 12</td>
+                  <td class="px-gutter-md py-3.5 font-body text-body-sm text-light-on-surface">CBSE, A-Level</td>
+                  <td class="px-gutter-md py-3.5 font-body text-body-sm text-light-on-surface-variant">Unassigned (Planned)</td>
+                  <td class="px-gutter-md py-3.5 font-mono text-mono-sm text-light-on-surface-variant tabular-nums">—</td>
+                  <td class="px-gutter-md py-3.5"><span class="px-2.5 py-0.5 rounded-full bg-warning-container text-on-warning-container font-label text-label-sm">Planned</span></td>
+                  <td class="px-gutter-md py-3.5"><span class="font-label text-label-sm text-light-on-surface-variant">Q1 2027</span></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script>
+    (function () {
+      var activeClass = 'all';
+      var pills = document.querySelectorAll('.class-pill');
+      var cards = document.querySelectorAll('.sim-card');
+      var countEl = document.getElementById('catalog-count');
+      var subjectEl = document.getElementById('filter-subject');
+      var curriculumEl = document.getElementById('filter-curriculum');
+      var difficultyEl = document.getElementById('filter-difficulty');
+      var typeEl = document.getElementById('filter-type');
+      var searchEl = document.getElementById('filter-search');
+
+      function applyFilters() {
+        var sub = subjectEl.value;
+        var cur = curriculumEl.value;
+        var diff = difficultyEl.value;
+        var typ = typeEl.value;
+        var q = searchEl.value.trim().toLowerCase();
+        var visible = 0;
+
+        cards.forEach(function (card) {
+          var classes = (card.getAttribute('data-classes') || '').split(',');
+          var matchClass = activeClass === 'all' || classes.indexOf(activeClass) !== -1;
+          var matchSub = sub === 'all' || card.getAttribute('data-subject') === sub;
+          var matchCur = cur === 'all' || (card.getAttribute('data-curriculum') || '').indexOf(cur) !== -1;
+          var matchDiff = diff === 'all' || card.getAttribute('data-difficulty') === diff;
+          var matchType = typ === 'all' || card.getAttribute('data-type') === typ;
+          var hay = (card.textContent + ' ' + (card.getAttribute('data-search') || '')).toLowerCase();
+          var matchSearch = !q || hay.indexOf(q) !== -1;
+
+          if (matchClass && matchSub && matchCur && matchDiff && matchType && matchSearch) {
+            card.classList.remove('hidden');
+            visible += 1;
+          } else {
+            card.classList.add('hidden');
+          }
+        });
+        countEl.textContent = 'Showing ' + visible + ' simulation' + (visible === 1 ? '' : 's');
+      }
+
+      pills.forEach(function (pill) {
+        pill.addEventListener('click', function () {
+          activeClass = pill.getAttribute('data-class-filter');
+          pills.forEach(function (p) {
+            p.classList.remove('bg-light-primary', 'text-light-on-primary');
+            p.classList.add('bg-light-surface-container', 'text-light-on-surface');
+          });
+          pill.classList.remove('bg-light-surface-container', 'text-light-on-surface');
+          pill.classList.add('bg-light-primary', 'text-light-on-primary');
+          applyFilters();
+        });
+      });
+
+      [subjectEl, curriculumEl, difficultyEl, typeEl].forEach(function (el) {
+        el.addEventListener('change', applyFilters);
+      });
+      searchEl.addEventListener('input', applyFilters);
+
+      var addSimPanel = document.getElementById('add-sim-panel');
+      var btnAddSim = document.getElementById('btn-add-sim');
+      var btnCloseSim = document.getElementById('btn-close-sim');
+      var btnSaveSim = document.getElementById('btn-save-sim');
+
+      if (btnAddSim && addSimPanel) {
+        btnAddSim.addEventListener('click', function () {
+          addSimPanel.classList.toggle('hidden');
+        });
+      }
+      if (btnCloseSim && addSimPanel) {
+        btnCloseSim.addEventListener('click', function () {
+          addSimPanel.classList.add('hidden');
+        });
+      }
+      if (btnSaveSim && addSimPanel) {
+        btnSaveSim.addEventListener('click', function () {
+          addSimPanel.classList.add('hidden');
+        });
+      }
+
+      document.querySelectorAll('.toggle-pub').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          var row = btn.closest('tr');
+          var pill = row ? row.querySelector('.status-pill') : null;
+          if (!pill) return;
+          var isPublished = pill.textContent.trim() === 'Published';
+          if (isPublished) {
+            pill.textContent = 'Draft';
+            pill.className = 'status-pill px-2.5 py-0.5 rounded-full bg-light-surface-container text-light-on-surface-variant font-label text-label-sm';
+            btn.textContent = 'Publish';
+            btn.className = 'toggle-pub px-3 py-1 rounded bg-light-primary text-light-on-primary font-label text-label-sm cursor-pointer';
+          } else {
+            pill.textContent = 'Published';
+            pill.className = 'status-pill px-2.5 py-0.5 rounded-full bg-success-container text-on-success-container font-label text-label-sm';
+            btn.textContent = 'Unpublish';
+            btn.className = 'toggle-pub px-3 py-1 rounded bg-light-surface-container text-light-on-surface font-label text-label-sm cursor-pointer';
+          }
+        });
+      });
+
+      document.querySelectorAll('.access-toggle').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          var isEnabled = btn.textContent.trim() === 'Enabled';
+          if (isEnabled) {
+            btn.textContent = 'Restricted';
+            btn.className = 'access-toggle px-3 py-1 rounded-full bg-warning-container text-on-warning-container font-label text-label-sm cursor-pointer';
+          } else {
+            btn.textContent = 'Enabled';
+            btn.className = 'access-toggle px-3 py-1 rounded-full bg-success-container text-on-success-container font-label text-label-sm cursor-pointer';
+          }
+        });
+      });
+    })();
+  </script>
+
+
+</body></html>

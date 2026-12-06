@@ -1,0 +1,310 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Teacher Portal — Education Revolution Institute</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="1eb2f525bfa9445d===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'success': '#15803D',
+        'on-success': '#FFFFFF',
+        'success-container': '#DCFCE7',
+        'on-success-container': '#14532D',
+        'warning': '#B45309',
+        'on-warning': '#FFFFFF',
+        'warning-container': '#FEF3C7',
+        'on-warning-container': '#78350F',
+        'light-primary': '#0F294A',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#D5E3FF',
+        'light-on-primary-container': '#001B3B',
+        'light-secondary': '#1D4ED8',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#DCE1FF',
+        'light-on-secondary-container': '#001551',
+        'light-tertiary': '#5A00C6',
+        'light-on-tertiary': '#FFFFFF',
+        'light-tertiary-container': '#EADDFF',
+        'light-on-tertiary-container': '#25005A',
+        'light-error': '#BA1A1A',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FFDAD6',
+        'light-on-error-container': '#93000A',
+        'light-background': '#F5F7FA',
+        'light-on-background': '#1B1B1E',
+        'light-surface': '#FAF9FC',
+        'light-surface-dim': '#DBD9DD',
+        'light-surface-bright': '#FFFFFF',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#F5F3F6',
+        'light-surface-container': '#EFEDF1',
+        'light-surface-container-high': '#E9E7EB',
+        'light-surface-container-highest': '#E3E2E5',
+        'light-on-surface': '#1B1B1E',
+        'light-surface-variant': '#E0E2EB',
+        'light-on-surface-variant': '#44474E',
+        'light-outline': '#74777F',
+        'light-outline-variant': '#C4C6CF',
+        'light-inverse-surface': '#2F3033',
+        'light-inverse-on-surface': '#F2F0F3',
+        'light-inverse-primary': '#B0C8F1',
+        'dark-primary': '#B0C8F1',
+        'dark-on-primary': '#183152',
+        'dark-primary-container': '#0F294A',
+        'dark-on-primary-container': '#D5E3FF',
+        'dark-secondary': '#B7C4FF',
+        'dark-on-secondary': '#002682',
+        'dark-secondary-container': '#0039B5',
+        'dark-on-secondary-container': '#DCE1FF',
+        'dark-tertiary': '#D2BBFF',
+        'dark-on-tertiary': '#3F008E',
+        'dark-tertiary-container': '#35007B',
+        'dark-on-tertiary-container': '#EADDFF',
+        'dark-error': '#FFB4AB',
+        'dark-on-error': '#690005',
+        'dark-error-container': '#93000A',
+        'dark-on-error-container': '#FFDAD6',
+        'dark-background': '#121316',
+        'dark-on-background': '#E3E2E5',
+        'dark-surface': '#121316',
+        'dark-surface-dim': '#121316',
+        'dark-surface-bright': '#38393C',
+        'dark-surface-container-lowest': '#0D0E11',
+        'dark-surface-container-low': '#1B1B1E',
+        'dark-surface-container': '#1F2022',
+        'dark-surface-container-high': '#292A2D',
+        'dark-surface-container-highest': '#343537',
+        'dark-on-surface': '#E3E2E5',
+        'dark-surface-variant': '#44474E',
+        'dark-on-surface-variant': '#C4C6CF',
+        'dark-outline': '#8E9199',
+        'dark-outline-variant': '#44474E',
+        'dark-inverse-surface': '#E3E2E5',
+        'dark-inverse-on-surface': '#2F3033',
+        'dark-inverse-primary': '#485F83',
+      },
+      borderRadius: {
+        'sm': '4px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '48px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Alata"', 'sans-serif'],
+        'headline': ['"Alata"', 'sans-serif'],
+        'title': ['"Instrument Sans"', 'sans-serif'],
+        'body': ['"Instrument Sans"', 'sans-serif'],
+        'label': ['"Instrument Sans"', 'sans-serif'],
+        'mono': ['"Spline Sans Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['48px', { lineHeight: '56px', letterSpacing: '-0.5px', fontWeight: '400' }],
+        'display-lg-mobile': ['32px', { lineHeight: '40px', letterSpacing: '-0.25px', fontWeight: '400' }],
+        'display-md': ['36px', { lineHeight: '44px', letterSpacing: '-0.25px', fontWeight: '400' }],
+        'display-md-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.15px', fontWeight: '400' }],
+        'headline-lg': ['28px', { lineHeight: '36px', letterSpacing: '0px', fontWeight: '400' }],
+        'headline-md': ['22px', { lineHeight: '28px', letterSpacing: '0px', fontWeight: '400' }],
+        'title-lg': ['18px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '600' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.3px', fontWeight: '600' }],
+        'mono-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '220ms',
+        'surface-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Alata&amp;family=Instrument+Sans:wght@400;500;600;700&amp;family=Spline+Sans+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>.material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }</style>
+</head>
+<body class="bg-light-background text-light-on-background font-body min-h-screen flex flex-col">
+
+  <!-- Teacher Top Header -->
+  <header class="bg-light-primary text-light-on-primary px-gutter-lg py-gutter-md flex flex-wrap items-center justify-between gap-gutter-md shadow-sm">
+    <div class="flex items-center gap-gutter-md">
+      <a href="../public-homepage/PublicHomepage.html" class="flex items-center gap-gutter-sm">
+        <img src="https://lh3.googleusercontent.com/aida/ALJJyrDyJKIXWDBe4hg9ef5LKlZljXyQShGspqdCfUXmHkcjeRzmnvHlekj6CrzhNybpJHy7wwBftBZT7c5veF8rTvuPZSO-1KmRC4QRYcyJXH8NA8UTvvYxBHjhrImo6nPs4o2Znak-WuW89giQ3j-_uKVHFzPgT9XBbgLkdHRb2yvj11DS_myUPdTAr2Zc_DQsYnQY7F03Jvw9DAMT2OVbEu-F_QkiZ05U0gxdP-zn-kouVS7A5TdR38lTVJi4" alt="Education Revolution Institute Logo" class="w-10 h-10 rounded-md object-contain bg-light-surface-container-lowest p-0.5 shrink-0" data-stitch-original-src="005c5df2143fceb0===../../uploads/whatsapp-image-2026-07-04-at-11-12-27-am-404e62.jpg">
+        <div>
+          <span data-design-text-token="title-md" class="font-headline text-title-md block leading-tight">TEACHER PORTAL</span>
+          <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-primary-container block">EDUCATION REVOLUTION INSTITUTE</span>
+        </div>
+      </a>
+      <nav class="hidden md:flex items-center gap-gutter-md ml-gutter-lg" aria-label="Teacher navigation">
+        <a href="TeacherPortal.html" class="px-3 py-1.5 rounded bg-light-secondary text-light-on-secondary font-label text-label-md">Workspace</a>
+        <a href="StudentEngagementAnalytics.html" class="px-3 py-1.5 rounded text-light-primary-container hover:bg-light-on-primary/10 font-label text-label-md">Engagement Analytics</a>
+        <a href="../virtual-live-classroom/VirtualLiveClassroom.html" class="px-3 py-1.5 rounded text-light-primary-container hover:bg-light-on-primary/10 font-label text-label-md">Live Classroom</a>
+        <a href="../teacher-video-lectures/TeacherVideoManagement.html" class="px-3 py-1.5 rounded text-light-primary-container hover:bg-light-on-primary/10 font-label text-label-md">Video Lecture Management</a>
+        <a href="../study-material-library/StudyMaterialLibrary.html" class="px-3 py-1.5 rounded text-light-primary-container hover:bg-light-on-primary/10 font-label text-label-md">Study Materials</a>
+      </nav>
+    </div>
+
+    <div class="flex items-center gap-gutter-sm">
+      <img src="https://lh3.googleusercontent.com/aida/ALJJyrDsfnVPLaMoK2oRQZJzEEzACEfq3AO8md_o1uSa8BZwByCKlGpKQGN9XGLgf0fzGkicB4k4exOYC2o3rJl36wHCnoxGCzGrXEM59z4r8codaEUxnChAFeeoHLBLMsintvK56o81XhlBRm6JT1mieUOU28gNHhJS8Cvs0my6viMvQyb4lrO0JdzseGzsu7dgpphwCaECyyErSqWzRm1qFOHtQ_yRhg2d-WnGeAETYaSQ27lUMODSrL1e2a5U" alt="Dr. Rajeshwar Mishra" class="w-9 h-9 rounded-full object-cover object-top border border-light-primary-container shrink-0" data-stitch-original-src="f6b4aa269b1a8c20===../../uploads/professional-corporate-portrait-28f8ed.png">
+      <div>
+        <p data-design-text-token="label-md" class="font-label text-label-md">Dr. Rajeshwar Mishra</p>
+        <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-primary-container">Senior Biology Faculty</p>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-7xl mx-auto w-full p-gutter-lg flex flex-col gap-gutter-lg">
+    <!-- Quick Faculty Actions -->
+    <section class="flex flex-wrap items-center justify-between gap-gutter-md">
+      <div>
+        <h1 data-design-text-token="headline-lg" class="font-headline text-headline-lg text-light-primary">Assigned Batches &amp; Daily Teaching</h1>
+        <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant">Classes 11 &amp; 12 Biology • Sobhan Deeh Tola &amp; Allalpatti</p>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-gutter-sm">
+        <a href="../virtual-live-classroom/VirtualLiveClassroom.html" class="inline-flex items-center gap-gutter-xs px-gutter-md py-2.5 rounded bg-light-tertiary text-light-on-tertiary font-label text-label-md shadow-sm">
+          <span class="material-symbols-outlined text-title-md">video_call</span><span>Start Live Class</span>
+        </a>
+        <a href="../study-material-library/StudyMaterialLibrary.html" class="inline-flex items-center gap-gutter-xs px-gutter-md py-2.5 rounded bg-light-secondary text-light-on-secondary font-label text-label-md shadow-sm">
+          <span class="material-symbols-outlined text-title-md">upload_file</span><span>Upload PDF Notes</span>
+        </a>
+        <button type="button" class="inline-flex items-center gap-gutter-xs px-gutter-md py-2.5 rounded bg-light-surface-container-lowest border border-light-outline-variant text-light-primary font-label text-label-md cursor-pointer">
+          <span class="material-symbols-outlined text-title-md">quiz</span><span>Create Online Test</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- Assigned Classes Cards -->
+    <section class="grid grid-cols-1 md:grid-cols-3 gap-gutter-md items-stretch">
+      <article class="bg-light-surface-container-lowest rounded-lg p-gutter-lg border border-light-secondary shadow-sm flex flex-col justify-between gap-gutter-sm">
+        <div class="flex items-center justify-between">
+          <span class="px-2.5 py-0.5 rounded-full bg-light-secondary-container text-light-on-secondary-container font-label text-label-sm">Class 12 • CBSE</span>
+          <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">04:00 PM</span>
+        </div>
+        <h2 data-design-text-token="title-lg" class="font-title text-title-lg text-light-primary">Biology — Human Physiology</h2>
+        <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Allalpatti Branch + Live Stream • 48 Students</p>
+      </article>
+
+      <article class="bg-light-surface-container-lowest rounded-lg p-gutter-lg border border-light-outline-variant/60 shadow-sm flex flex-col justify-between gap-gutter-sm">
+        <div class="flex items-center justify-between">
+          <span class="px-2.5 py-0.5 rounded-full bg-light-primary-container text-light-on-primary-container font-label text-label-sm">Class 11 • CBSE/ICSE</span>
+          <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">05:30 PM</span>
+        </div>
+        <h2 data-design-text-token="title-lg" class="font-title text-title-lg text-light-primary">Biology — Cell Structure</h2>
+        <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Sobhan Deeh Tola • 42 Students</p>
+      </article>
+
+      <article class="bg-light-surface-container-lowest rounded-lg p-gutter-lg border border-light-outline-variant/60 shadow-sm flex flex-col justify-between gap-gutter-sm">
+        <div class="flex items-center justify-between">
+          <span class="px-2.5 py-0.5 rounded-full bg-light-tertiary-container text-light-on-tertiary-container font-label text-label-sm">Special Batch</span>
+          <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">07:00 PM</span>
+        </div>
+        <h2 data-design-text-token="title-lg" class="font-title text-title-lg text-light-primary">NEET Foundation Biology</h2>
+        <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">International Online • 26 Students</p>
+      </article>
+    </section>
+
+    <!-- Attendance Marking & Publish Announcement -->
+    <section class="grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-start">
+      <!-- Quick Attendance Marking -->
+      <div class="lg:col-span-8 bg-light-surface-container-lowest rounded-lg border border-light-outline-variant/60 shadow-sm overflow-hidden">
+        <div class="px-gutter-lg py-gutter-md border-b border-light-outline-variant/40 flex flex-wrap items-center justify-between gap-gutter-sm">
+          <div>
+            <h2 data-design-text-token="title-lg" class="font-title text-title-lg text-light-primary">Mark Attendance — Class 12 Biology (Allalpatti)</h2>
+            <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">30 Nov 2026 • Toggle Present / Absent / Late</p>
+          </div>
+          <button type="button" class="px-gutter-md py-2 rounded bg-light-primary text-light-on-primary font-label text-label-md cursor-pointer">Save Attendance</button>
+        </div>
+
+        <div class="divide-y divide-light-outline-variant/40">
+          <div class="px-gutter-lg py-3 flex items-center justify-between gap-gutter-md">
+            <div>
+              <p data-design-text-token="body-md" class="font-body text-body-md font-medium text-light-on-surface">Ananya Jha</p>
+              <p data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">ERI-2026-0389</p>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <button type="button" class="px-3 py-1 rounded-full bg-success text-on-success font-label text-label-sm cursor-pointer">Present</button>
+              <button type="button" class="px-3 py-1 rounded-full bg-light-surface-container text-light-on-surface-variant font-label text-label-sm cursor-pointer">Absent</button>
+              <button type="button" class="px-3 py-1 rounded-full bg-light-surface-container text-light-on-surface-variant font-label text-label-sm cursor-pointer">Late</button>
+            </div>
+          </div>
+
+          <div class="px-gutter-lg py-3 flex items-center justify-between gap-gutter-md">
+            <div>
+              <p data-design-text-token="body-md" class="font-body text-body-md font-medium text-light-on-surface">Priya Kumari</p>
+              <p data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">ERI-2026-0401</p>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <button type="button" class="px-3 py-1 rounded-full bg-success text-on-success font-label text-label-sm cursor-pointer">Present</button>
+              <button type="button" class="px-3 py-1 rounded-full bg-light-surface-container text-light-on-surface-variant font-label text-label-sm cursor-pointer">Absent</button>
+              <button type="button" class="px-3 py-1 rounded-full bg-light-surface-container text-light-on-surface-variant font-label text-label-sm cursor-pointer">Late</button>
+            </div>
+          </div>
+
+          <div class="px-gutter-lg py-3 flex items-center justify-between gap-gutter-md">
+            <div>
+              <p data-design-text-token="body-md" class="font-body text-body-md font-medium text-light-on-surface">Karan Verma</p>
+              <p data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">ERI-2026-0419</p>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <button type="button" class="px-3 py-1 rounded-full bg-light-surface-container text-light-on-surface-variant font-label text-label-sm cursor-pointer">Present</button>
+              <button type="button" class="px-3 py-1 rounded-full bg-light-surface-container text-light-on-surface-variant font-label text-label-sm cursor-pointer">Absent</button>
+              <button type="button" class="px-3 py-1 rounded-full bg-warning text-on-warning font-label text-label-sm cursor-pointer">Late</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Publish Announcement & Manage Recordings -->
+      <aside class="lg:col-span-4 bg-light-surface-container-lowest rounded-lg p-gutter-lg border border-light-outline-variant/60 shadow-sm flex flex-col gap-gutter-md">
+        <h2 data-design-text-token="title-lg" class="font-title text-title-lg text-light-primary">Publish Class Announcement</h2>
+        <form class="flex flex-col gap-gutter-sm" onsubmit="event.preventDefault();">
+          <select class="w-full px-3 py-2 rounded border border-light-outline-variant bg-light-surface text-body-md">
+            <option>Class 12 Biology (Allalpatti)</option>
+            <option>Class 11 Biology (Sobhan)</option>
+            <option>All Assigned Batches</option>
+          </select>
+          <textarea rows="3" placeholder="e.g. Tomorrow&#39;s practical diagram test covers Human Heart..." class="w-full px-3 py-2 rounded border border-light-outline-variant bg-light-surface text-body-md"></textarea>
+          <button type="submit" class="w-full py-2.5 rounded bg-light-secondary text-light-on-secondary font-label text-label-md cursor-pointer">Publish to Student Portal</button>
+        </form>
+        <div class="pt-gutter-sm border-t border-light-outline-variant/40 flex items-center justify-between">
+          <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">12 Recorded Lectures Published</span>
+          <a href="#" class="font-label text-label-sm text-light-secondary hover:underline">Manage</a>
+        </div>
+      </aside>
+    </section>
+  </main>
+
+
+</body></html>

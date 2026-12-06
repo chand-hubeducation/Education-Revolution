@@ -1,0 +1,601 @@
+{
+  "entities": {
+    "UserAccount": {
+      "title": "UserAccount",
+      "description": "Authenticated user account and RBAC profile.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["admin", "branch_manager", "teacher", "student", "international_student"] },
+        "curriculum": { "type": "string", "enum": ["cbse", "icse", "igcse", "a_level"] },
+        "branchId": { "type": "string", "enum": ["sobhan", "allalpatti", "online-global"] },
+        "batchId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "accountStatus": { "type": "string", "enum": ["active", "suspended"] },
+        "enrollmentStatus": { "type": "string", "enum": ["enrolled", "pending_review", "suspended"] },
+        "timezone": { "type": "string", "enum": ["GST", "GMT", "SGT", "EST", "IST"] },
+        "academicSession": { "type": "string", "maxLength": 32 },
+        "admissionStatus": { "type": "string", "enum": ["New Enquiry", "OTP Verified", "Registration Completed", "Pending Approval", "Admitted", "Rejected", "Inactive"] },
+        "admissionNumber": { "type": "string", "maxLength": 64 },
+        "activationStatus": { "type": "string", "enum": ["pending_activation", "active", "suspended"] },
+        "activatedAt": { "type": "string", "maxLength": 64 },
+        "phoneVerified": { "type": "boolean" },
+        "registrationMethod": { "type": "string", "maxLength": 48 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "role", "curriculum", "branchId", "accountStatus", "enrollmentStatus", "createdAt", "updatedAt"]
+    },
+    "UserPrivateInfo": {
+      "title": "UserPrivateInfo",
+      "description": "Isolated PII subcollection for user email, phone, and guardian details.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "guardianName": { "type": "string", "maxLength": 120 },
+        "address": { "type": "string", "maxLength": 300 },
+        "whatsappOptIn": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "updatedAt"]
+    },
+    "AdminRole": {
+      "title": "AdminRole",
+      "description": "Trusted administrator membership registry.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "branchScope": { "type": "string", "enum": ["all", "sobhan", "allalpatti", "online-global"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "branchScope", "createdAt"]
+    },
+    "TeacherRole": {
+      "title": "TeacherRole",
+      "description": "Trusted faculty membership registry.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "branchId": { "type": "string", "enum": ["sobhan", "allalpatti", "online-global"] },
+        "subject": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "branchId", "subject", "active", "createdAt"]
+    },
+    "Branch": {
+      "title": "Branch",
+      "description": "Institute campus or global online branch.",
+      "type": "object",
+      "properties": {
+        "branchId": { "type": "string", "enum": ["sobhan", "allalpatti", "online-global"] },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "address": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "hoursSummary": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "active": { "type": "boolean" }
+      },
+      "required": ["branchId", "name", "address", "active"]
+    },
+    "StudentProfile": {
+      "title": "StudentProfile",
+      "description": "Student academic & branch enrollment record.",
+      "type": "object",
+      "properties": {
+        "studentId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "rollNo": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "admissionNumber": { "type": "string", "maxLength": 64 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "classLevel": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "batch": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "branch": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "branchId": { "type": "string", "enum": ["sobhan", "allalpatti", "online-global"] },
+        "curriculum": { "type": "string", "enum": ["cbse", "icse", "igcse", "a_level"] },
+        "guardian": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "phone": { "type": "string", "minLength": 6, "maxLength": 32 },
+        "attendance": { "type": "string", "maxLength": 20 },
+        "enrollmentStatus": { "type": "string", "enum": ["enrolled", "pending_review", "suspended"] },
+        "feeStatus": { "type": "string", "enum": ["Paid", "Partial", "Unpaid"] },
+        "feeAmount": { "type": "number" },
+        "feePaid": { "type": "number" },
+        "feeDue": { "type": "number" },
+        "paymentMethod": { "type": "string", "maxLength": 64 },
+        "lastPaidDate": { "type": "string", "maxLength": 40 },
+        "receiptNo": { "type": "string", "maxLength": 40 },
+        "academicSession": { "type": "string", "maxLength": 32 },
+        "admissionStatus": { "type": "string", "enum": ["New Enquiry", "OTP Verified", "Registration Completed", "Pending Approval", "Admitted", "Rejected", "Inactive"] },
+        "activationStatus": { "type": "string", "enum": ["pending_activation", "active", "suspended"] },
+        "activatedAt": { "type": "string", "maxLength": 64 },
+        "phoneVerified": { "type": "boolean" },
+        "registrationMethod": { "type": "string", "maxLength": 48 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["studentId", "uid", "rollNo", "name", "classLevel", "batch", "branchId", "curriculum", "enrollmentStatus", "feeStatus", "feeAmount", "feePaid", "feeDue", "createdAt", "updatedAt"]
+    },
+    "FeatureAccessConfig": {
+      "title": "FeatureAccessConfig",
+      "description": "Central resource access mode configuration.",
+      "type": "object",
+      "properties": {
+        "featureKey": { "type": "string", "enum": ["notes", "tests", "live", "labs", "videos", "recordings"] },
+        "mode": { "type": "string", "enum": ["free", "paid", "locked"] },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["featureKey", "mode", "updatedBy", "updatedAt"]
+    },
+    "AccessGrant": {
+      "title": "AccessGrant",
+      "description": "Granular resource entitlement granted to a student.",
+      "type": "object",
+      "properties": {
+        "grantId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "resourceId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "resourceType": { "type": "string", "enum": ["course", "notes", "video", "test", "assignment", "lab", "module"] },
+        "status": { "type": "string", "enum": ["free", "paid", "locked", "purchased", "admin_granted", "expired"] },
+        "grantedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "expiresAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["grantId", "studentUid", "resourceId", "resourceType", "status", "grantedBy", "updatedAt"]
+    },
+    "PricingPlan": {
+      "title": "PricingPlan",
+      "description": "Editable pricing configuration for courses and resources.",
+      "type": "object",
+      "properties": {
+        "planId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "label": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "currency": { "type": "string", "enum": ["INR", "USD", "AED", "GBP"] },
+        "testPrice": { "type": "number" },
+        "notesPrice": { "type": "number" },
+        "videoPrice": { "type": "number" },
+        "coursePrice": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["planId", "label", "currency", "testPrice", "notesPrice", "videoPrice", "coursePrice", "updatedAt"]
+    },
+    "FeeRecord": {
+      "title": "FeeRecord",
+      "description": "Student monthly fee billing record.",
+      "type": "object",
+      "properties": {
+        "recordId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "branchId": { "type": "string", "enum": ["sobhan", "allalpatti", "online-global"] },
+        "amount": { "type": "number" },
+        "paidAmount": { "type": "number" },
+        "status": { "type": "string", "enum": ["Paid", "Partial", "Unpaid"] },
+        "billingMonth": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "receiptNo": { "type": "string", "maxLength": 48 },
+        "method": { "type": "string", "maxLength": 48 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["recordId", "studentUid", "branchId", "amount", "paidAmount", "status", "billingMonth", "updatedAt"]
+    },
+    "Announcement": {
+      "title": "Announcement",
+      "description": "Institute or batch-level announcement.",
+      "type": "object",
+      "properties": {
+        "announcementId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "body": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "targetBatch": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "branchId": { "type": "string", "enum": ["all", "sobhan", "allalpatti", "online-global"] },
+        "author": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "authorUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["announcementId", "title", "body", "targetBatch", "branchId", "authorUid", "createdAt"]
+    },
+    "PublicEnquiry": {
+      "title": "PublicEnquiry",
+      "description": "Admission enquiry submitted from the public homepage.",
+      "type": "object",
+      "properties": {
+        "studentName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "phone": { "type": "string", "minLength": 6, "maxLength": 32 },
+        "program": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "branchName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "studyMode": { "type": "string", "enum": ["Offline Classroom", "Online / International"] },
+        "status": { "type": "string", "enum": ["new", "contacted", "enrolled"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["studentName", "phone", "program", "branchName", "studyMode", "status", "createdAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable administrative and security audit trail entry.",
+      "type": "object",
+      "properties": {
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "action": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "targetPath": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["actorUid", "action", "targetPath", "createdAt"]
+    },
+    "LectureItem": {
+      "title": "LectureItem",
+      "description": "Structured video lecture metadata across Class -> Subject -> Chapter -> Topic.",
+      "type": "object",
+      "properties": {
+        "lectureId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "subject": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "classLevel": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "chapter": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "topic": { "type": "string", "maxLength": 120 },
+        "curriculum": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "faculty": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "duration": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "notesSummary": { "type": "string", "maxLength": 1500 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["lectureId", "title", "subject", "classLevel", "chapter", "curriculum", "faculty", "duration", "updatedAt"]
+    },
+    "StudyMaterialDoc": {
+      "title": "StudyMaterialDoc",
+      "description": "PDF notes, diagram plates, and practice worksheets.",
+      "type": "object",
+      "properties": {
+        "materialId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "classLevel": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "subject": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "type": { "type": "string", "enum": ["PDF Notes", "JPG Diagram", "Worksheet"] },
+        "author": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "authorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "curriculum": { "type": "string", "enum": ["CBSE", "IGCSE", "Both"] },
+        "size": { "type": "string", "maxLength": 32 },
+        "pages": { "type": "string", "maxLength": 40 },
+        "previewText": { "type": "string", "maxLength": 2000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["materialId", "title", "classLevel", "subject", "type", "author", "authorUid", "curriculum", "createdAt"]
+    },
+    "AssignmentDoc": {
+      "title": "AssignmentDoc",
+      "description": "Teacher-published homework or lab assignment.",
+      "type": "object",
+      "properties": {
+        "assignmentId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "batch": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "subject": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "dueDate": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "authorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["assignmentId", "title", "batch", "subject", "dueDate", "authorUid", "createdAt"]
+    },
+    "AttendanceRecord": {
+      "title": "AttendanceRecord",
+      "description": "Batch daily attendance sheet saved by faculty or admin.",
+      "type": "object",
+      "properties": {
+        "attendanceId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "batch": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "dateKey": { "type": "string", "minLength": 8, "maxLength": 20 },
+        "presentCount": { "type": "number" },
+        "absentCount": { "type": "number" },
+        "lateCount": { "type": "number" },
+        "markedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["attendanceId", "batch", "dateKey", "presentCount", "absentCount", "lateCount", "markedByUid", "updatedAt"]
+    },
+    "QuestionBankItem": {
+      "title": "QuestionBankItem",
+      "description": "Approved or draft exam question (manual or Gemini AI generated).",
+      "type": "object",
+      "properties": {
+        "questionId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "type": { "type": "string", "enum": ["mcq", "subj"] },
+        "subject": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "classLevel": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "topic": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "prompt": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "options": { "type": "array" },
+        "correctIdx": { "type": "number" },
+        "source": { "type": "string", "enum": ["manual", "ai_generated"] },
+        "status": { "type": "string", "enum": ["draft", "approved"] },
+        "authorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["questionId", "type", "subject", "classLevel", "topic", "prompt", "source", "status", "authorUid", "createdAt"]
+    },
+    "ExamSession": {
+      "title": "ExamSession",
+      "description": "Student CBT exam attempt, score, and integrity count.",
+      "type": "object",
+      "properties": {
+        "sessionId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "studentUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "examTitle": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "subject": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "status": { "type": "string", "enum": ["in_progress", "submitted", "flagged_review"] },
+        "score": { "type": "number" },
+        "maxScore": { "type": "number" },
+        "integrityCount": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["sessionId", "studentUid", "examTitle", "subject", "status", "score", "maxScore", "integrityCount", "updatedAt"]
+    },
+    "IntegrityEvent": {
+      "title": "IntegrityEvent",
+      "description": "Non-punitive CBT integrity log or student appeal record.",
+      "type": "object",
+      "properties": {
+        "eventId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "sessionId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "studentUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "eventType": { "type": "string", "enum": ["consent_granted", "tab_switch", "fullscreen_exit", "appeal_requested"] },
+        "note": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "reviewStatus": { "type": "string", "enum": ["logged", "pending_review", "cleared"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["eventId", "sessionId", "studentUid", "eventType", "note", "reviewStatus", "createdAt"]
+    },
+    "StudentProgress": {
+      "title": "StudentProgress",
+      "description": "Video watch progress, bookmarks, and personal study notes.",
+      "type": "object",
+      "properties": {
+        "progressId": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "studentUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "videoId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "progressPct": { "type": "number" },
+        "bookmarked": { "type": "boolean" },
+        "notes": { "type": "string", "maxLength": 2000 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["progressId", "studentUid", "videoId", "progressPct", "bookmarked", "updatedAt"]
+    },
+    "SimulationCatalog": {
+      "title": "SimulationCatalog",
+      "description": "Shared 2D/3D virtual science lab module.",
+      "type": "object",
+      "properties": {
+        "simId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "subject": { "type": "string", "enum": ["Physics", "Chemistry", "Biology", "Mathematics"] },
+        "classRange": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "curriculum": { "type": "string", "enum": ["CBSE", "IGCSE", "All"] },
+        "difficulty": { "type": "string", "enum": ["Beginner", "Intermediate", "Advanced"] },
+        "mode": { "type": "string", "enum": ["2D", "3D", "Planned"] },
+        "enabled": { "type": "boolean" },
+        "published": { "type": "boolean" },
+        "duration": { "type": "string", "maxLength": 24 },
+        "description": { "type": "string", "maxLength": 500 },
+        "formula": { "type": "string", "maxLength": 120 },
+        "simPreset": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["simId", "title", "subject", "classRange", "curriculum", "difficulty", "mode", "enabled", "published", "simPreset", "updatedAt"]
+    },
+    "SimulationObservation": {
+      "title": "SimulationObservation",
+      "description": "Student or teacher observation note saved inside 3D/2D simulation player.",
+      "type": "object",
+      "properties": {
+        "obsId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "simId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "studentUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "note": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["obsId", "simId", "studentUid", "note", "createdAt"]
+    },
+    "LiveRoomMessage": {
+      "title": "LiveRoomMessage",
+      "description": "Real-time classroom Q&A chat message.",
+      "type": "object",
+      "properties": {
+        "msgId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "roomId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "senderUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "senderName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "text": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["msgId", "roomId", "senderUid", "senderName", "text", "createdAt"]
+    },
+    "CampaignItem": {
+      "title": "CampaignItem",
+      "description": "WhatsApp or portal notification campaign record.",
+      "type": "object",
+      "properties": {
+        "campaignId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "scheduleLabel": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "targetGroup": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "status": { "type": "string", "enum": ["Scheduled", "Queued", "Sent"] },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["campaignId", "title", "scheduleLabel", "targetGroup", "status", "createdByUid", "createdAt"]
+    },
+    "PaymentOrder": {
+      "title": "PaymentOrder",
+      "description": "Payment verification record updated via Razorpay webhook or admin manual entry.",
+      "type": "object",
+      "properties": {
+        "paymentId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "studentUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "resourceId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "amountInr": { "type": "number" },
+        "status": { "type": "string", "enum": ["created", "paid", "failed"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["paymentId", "studentUid", "resourceId", "amountInr", "status", "updatedAt"]
+    },
+    "AdminNotification": {
+      "title": "AdminNotification",
+      "description": "Idempotent administrator notification for enquiries, registrations, and OTP verifications.",
+      "type": "object",
+      "properties": {
+        "notificationId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "type": { "type": "string", "enum": ["new_enquiry", "indian_registration", "international_registration", "mobile_verified", "account_created", "password_reset_request", "teacher_onboarded"] },
+        "studentName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "phoneNumber": { "type": "string", "maxLength": 32 },
+        "countryCode": { "type": "string", "maxLength": 12 },
+        "email": { "type": "string", "maxLength": 160 },
+        "registrationType": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "selectedCourse": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "branchId": { "type": "string", "enum": ["sobhan", "allalpatti", "online-global"] },
+        "verificationStatus": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "admissionStatus": { "type": "string", "enum": ["New Enquiry", "OTP Verified", "Registration Completed", "Pending Approval", "Admitted", "Rejected", "Inactive"] },
+        "read": { "type": "boolean" },
+        "applicationId": { "type": "string", "maxLength": 128 },
+        "studentId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["notificationId", "type", "studentName", "registrationType", "selectedCourse", "branchId", "verificationStatus", "admissionStatus", "read", "createdAt", "updatedAt"]
+    },
+    "AdmissionApplication": {
+      "title": "AdmissionApplication",
+      "description": "Student admission lifecycle application tracked from enquiry/registration through approval.",
+      "type": "object",
+      "properties": {
+        "applicationId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "studentId": { "type": "string", "maxLength": 128 },
+        "uid": { "type": "string", "maxLength": 128 },
+        "fullName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "phoneNumber": { "type": "string", "maxLength": 32 },
+        "email": { "type": "string", "maxLength": 160 },
+        "classId": { "type": "string", "maxLength": 40 },
+        "subject": { "type": "string", "maxLength": 100 },
+        "branchId": { "type": "string", "enum": ["sobhan", "allalpatti", "online-global"] },
+        "batchId": { "type": "string", "maxLength": 64 },
+        "academicSession": { "type": "string", "maxLength": 32 },
+        "admissionStatus": { "type": "string", "enum": ["New Enquiry", "OTP Verified", "Registration Completed", "Pending Approval", "Admitted", "Rejected", "Inactive"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["applicationId", "fullName", "branchId", "admissionStatus", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserAccount" },
+      "description": "Authenticated user role, branch, curriculum, and account status."
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/UserPrivateInfo" },
+      "description": "Isolated PII subcollection restricted to owner and admins."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminRole" },
+      "description": "Trusted administrator membership documents."
+    },
+    "/teachers/{teacherId}": {
+      "schema": { "$ref": "#/entities/TeacherRole" },
+      "description": "Trusted teacher membership documents."
+    },
+    "/branches/{branchId}": {
+      "schema": { "$ref": "#/entities/Branch" },
+      "description": "Sobhan, Allalpatti, and Online Global branch metadata."
+    },
+    "/students/{studentId}": {
+      "schema": { "$ref": "#/entities/StudentProfile" },
+      "description": "Normalized student records scoped by owner uid, teacher, and admin."
+    },
+    "/featureConfig/{featureKey}": {
+      "schema": { "$ref": "#/entities/FeatureAccessConfig" },
+      "description": "Global feature availability (free/paid/locked)."
+    },
+    "/accessGrants/{grantId}": {
+      "schema": { "$ref": "#/entities/AccessGrant" },
+      "description": "Per-student resource entitlements managed by admin."
+    },
+    "/pricingPlans/{planId}": {
+      "schema": { "$ref": "#/entities/PricingPlan" },
+      "description": "Class-tier pricing plans."
+    },
+    "/feeRecords/{recordId}": {
+      "schema": { "$ref": "#/entities/FeeRecord" },
+      "description": "Student monthly fee ledger records."
+    },
+    "/announcements/{announcementId}": {
+      "schema": { "$ref": "#/entities/Announcement" },
+      "description": "Published announcements for students and parents."
+    },
+    "/publicEnquiries/{enquiryId}": {
+      "schema": { "$ref": "#/entities/PublicEnquiry" },
+      "description": "Public admission enquiries readable only by admins."
+    },
+    "/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Immutable security and ERP audit trail."
+    },
+    "/lectures/{lectureId}": {
+      "schema": { "$ref": "#/entities/LectureItem" },
+      "description": "Recorded HD lectures catalog."
+    },
+    "/studyMaterials/{materialId}": {
+      "schema": { "$ref": "#/entities/StudyMaterialDoc" },
+      "description": "Study materials, notes, and worksheets."
+    },
+    "/assignments/{assignmentId}": {
+      "schema": { "$ref": "#/entities/AssignmentDoc" },
+      "description": "Faculty assignments per batch."
+    },
+    "/attendance/{attendanceId}": {
+      "schema": { "$ref": "#/entities/AttendanceRecord" },
+      "description": "Daily attendance records per batch."
+    },
+    "/questionBanks/{questionId}": {
+      "schema": { "$ref": "#/entities/QuestionBankItem" },
+      "description": "Manual and Gemini-generated CBT questions."
+    },
+    "/examSessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/ExamSession" },
+      "description": "CBT exam submissions and scores."
+    },
+    "/integrityEvents/{eventId}": {
+      "schema": { "$ref": "#/entities/IntegrityEvent" },
+      "description": "Exam integrity events and student appeal requests."
+    },
+    "/studentProgress/{progressId}": {
+      "schema": { "$ref": "#/entities/StudentProgress" },
+      "description": "Student watch progress, bookmarks, and notes."
+    },
+    "/simulations/{simId}": {
+      "schema": { "$ref": "#/entities/SimulationCatalog" },
+      "description": "Shared 2D/3D Science Lab simulations."
+    },
+    "/simulationObservations/{obsId}": {
+      "schema": { "$ref": "#/entities/SimulationObservation" },
+      "description": "Student/Teacher science lab observations."
+    },
+    "/liveRooms/{roomId}/messages/{msgId}": {
+      "schema": { "$ref": "#/entities/LiveRoomMessage" },
+      "description": "Live classroom chat messages."
+    },
+    "/campaigns/{campaignId}": {
+      "schema": { "$ref": "#/entities/CampaignItem" },
+      "description": "Notification and WhatsApp campaign queue."
+    },
+    "/payments/{paymentId}": {
+      "schema": { "$ref": "#/entities/PaymentOrder" },
+      "description": "Payment verification ledger."
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/AdminNotification" },
+      "description": "Admin-only notifications for enquiries, registrations, and OTP verifications."
+    },
+    "/admissionApplications/{applicationId}": {
+      "schema": { "$ref": "#/entities/AdmissionApplication" },
+      "description": "Student admission workflow applications managed by institute administrators."
+    }
+  }
+}

@@ -1,0 +1,578 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Education Revolution Institute — Shape Your Future Today</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="1eb2f525bfa9445d===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'success': '#15803D',
+        'on-success': '#FFFFFF',
+        'success-container': '#DCFCE7',
+        'on-success-container': '#14532D',
+        'warning': '#B45309',
+        'on-warning': '#FFFFFF',
+        'warning-container': '#FEF3C7',
+        'on-warning-container': '#78350F',
+        'light-primary': '#0F294A',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#D5E3FF',
+        'light-on-primary-container': '#001B3B',
+        'light-secondary': '#1D4ED8',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#DCE1FF',
+        'light-on-secondary-container': '#001551',
+        'light-tertiary': '#5A00C6',
+        'light-on-tertiary': '#FFFFFF',
+        'light-tertiary-container': '#EADDFF',
+        'light-on-tertiary-container': '#25005A',
+        'light-error': '#BA1A1A',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FFDAD6',
+        'light-on-error-container': '#93000A',
+        'light-background': '#F5F7FA',
+        'light-on-background': '#1B1B1E',
+        'light-surface': '#FAF9FC',
+        'light-surface-dim': '#DBD9DD',
+        'light-surface-bright': '#FFFFFF',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#F5F3F6',
+        'light-surface-container': '#EFEDF1',
+        'light-surface-container-high': '#E9E7EB',
+        'light-surface-container-highest': '#E3E2E5',
+        'light-on-surface': '#1B1B1E',
+        'light-surface-variant': '#E0E2EB',
+        'light-on-surface-variant': '#44474E',
+        'light-outline': '#74777F',
+        'light-outline-variant': '#C4C6CF',
+        'light-inverse-surface': '#2F3033',
+        'light-inverse-on-surface': '#F2F0F3',
+        'light-inverse-primary': '#B0C8F1',
+        'dark-primary': '#B0C8F1',
+        'dark-on-primary': '#183152',
+        'dark-primary-container': '#0F294A',
+        'dark-on-primary-container': '#D5E3FF',
+        'dark-secondary': '#B7C4FF',
+        'dark-on-secondary': '#002682',
+        'dark-secondary-container': '#0039B5',
+        'dark-on-secondary-container': '#DCE1FF',
+        'dark-tertiary': '#D2BBFF',
+        'dark-on-tertiary': '#3F008E',
+        'dark-tertiary-container': '#35007B',
+        'dark-on-tertiary-container': '#EADDFF',
+        'dark-error': '#FFB4AB',
+        'dark-on-error': '#690005',
+        'dark-error-container': '#93000A',
+        'dark-on-error-container': '#FFDAD6',
+        'dark-background': '#121316',
+        'dark-on-background': '#E3E2E5',
+        'dark-surface': '#121316',
+        'dark-surface-dim': '#121316',
+        'dark-surface-bright': '#38393C',
+        'dark-surface-container-lowest': '#0D0E11',
+        'dark-surface-container-low': '#1B1B1E',
+        'dark-surface-container': '#1F2022',
+        'dark-surface-container-high': '#292A2D',
+        'dark-surface-container-highest': '#343537',
+        'dark-on-surface': '#E3E2E5',
+        'dark-surface-variant': '#44474E',
+        'dark-on-surface-variant': '#C4C6CF',
+        'dark-outline': '#8E9199',
+        'dark-outline-variant': '#44474E',
+        'dark-inverse-surface': '#E3E2E5',
+        'dark-inverse-on-surface': '#2F3033',
+        'dark-inverse-primary': '#485F83',
+      },
+      borderRadius: {
+        'sm': '4px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '48px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Alata"', 'sans-serif'],
+        'headline': ['"Alata"', 'sans-serif'],
+        'title': ['"Instrument Sans"', 'sans-serif'],
+        'body': ['"Instrument Sans"', 'sans-serif'],
+        'label': ['"Instrument Sans"', 'sans-serif'],
+        'mono': ['"Spline Sans Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['48px', { lineHeight: '56px', letterSpacing: '-0.5px', fontWeight: '400' }],
+        'display-lg-mobile': ['32px', { lineHeight: '40px', letterSpacing: '-0.25px', fontWeight: '400' }],
+        'display-md': ['36px', { lineHeight: '44px', letterSpacing: '-0.25px', fontWeight: '400' }],
+        'display-md-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.15px', fontWeight: '400' }],
+        'headline-lg': ['28px', { lineHeight: '36px', letterSpacing: '0px', fontWeight: '400' }],
+        'headline-md': ['22px', { lineHeight: '28px', letterSpacing: '0px', fontWeight: '400' }],
+        'title-lg': ['18px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '600' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.3px', fontWeight: '600' }],
+        'mono-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '220ms',
+        'surface-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Alata&amp;family=Instrument+Sans:wght@400;500;600;700&amp;family=Spline+Sans+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>.material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }</style>
+</head>
+<body class="bg-light-background text-light-on-background font-body min-h-screen flex flex-col">
+
+  <!-- Top Navigation Bar -->
+  <header class="sticky top-0 z-30 bg-light-surface-container-lowest border-b border-light-outline-variant/60 shadow-sm">
+    <div class="max-w-7xl mx-auto px-gutter-lg py-gutter-md flex items-center justify-between gap-gutter-md">
+      <a href="#top" class="flex items-center gap-gutter-sm">
+        <img src="https://lh3.googleusercontent.com/aida/ALJJyrDyJKIXWDBe4hg9ef5LKlZljXyQShGspqdCfUXmHkcjeRzmnvHlekj6CrzhNybpJHy7wwBftBZT7c5veF8rTvuPZSO-1KmRC4QRYcyJXH8NA8UTvvYxBHjhrImo6nPs4o2Znak-WuW89giQ3j-_uKVHFzPgT9XBbgLkdHRb2yvj11DS_myUPdTAr2Zc_DQsYnQY7F03Jvw9DAMT2OVbEu-F_QkiZ05U0gxdP-zn-kouVS7A5TdR38lTVJi4" alt="Education Revolution Institute Logo" class="w-11 h-11 rounded-md object-contain bg-light-surface-container-lowest p-0.5 border border-light-outline-variant/40 shrink-0" data-stitch-original-src="005c5df2143fceb0===../../uploads/whatsapp-image-2026-07-04-at-11-12-27-am-404e62.jpg">
+        <div>
+          <span data-design-text-token="title-md" class="font-headline text-title-md text-light-primary block leading-tight">EDUCATION REVOLUTION</span>
+          <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-secondary block">INSTITUTE • EST. 2020</span>
+        </div>
+      </a>
+
+      <nav class="hidden lg:flex items-center gap-gutter-lg" aria-label="Primary navigation">
+        <a href="#programs" class="font-label text-label-lg text-light-on-surface-variant hover:text-light-secondary transition-colors duration-state-change">Programs</a>
+        <a href="../virtual-science-lab/VirtualScienceLabDashboard.html" class="font-label text-label-lg text-light-secondary hover:text-light-primary transition-colors duration-state-change">Science Lab</a>
+        <a href="#excellence" class="font-label text-label-lg text-light-on-surface-variant hover:text-light-secondary transition-colors duration-state-change">6 Years Legacy</a>
+        <a href="#faculty" class="font-label text-label-lg text-light-on-surface-variant hover:text-light-secondary transition-colors duration-state-change">Faculty</a>
+        <a href="#branches" class="font-label text-label-lg text-light-on-surface-variant hover:text-light-secondary transition-colors duration-state-change">Darbhanga Branches</a>
+        <a href="#enquiry" class="font-label text-label-lg text-light-on-surface-variant hover:text-light-secondary transition-colors duration-state-change">Admissions</a>
+      </nav>
+
+      <div class="flex items-center gap-gutter-sm">
+        <a href="../login/LoginPage.html" class="hidden sm:inline-flex items-center justify-center gap-gutter-xs px-gutter-md py-2 rounded bg-light-surface-container-lowest text-light-primary border border-light-outline-variant hover:bg-light-primary-container transition-colors duration-state-change">
+          <span class="material-symbols-outlined text-title-md" aria-hidden="true">login</span>
+          <span data-design-text-token="label-lg" class="font-label text-label-lg">Portal Login</span>
+        </a>
+        <!-- COMPONENT: button-primary -->
+        <a href="#enquiry" data-component-id="button-primary" data-component-type="button" data-component-variant="primary" class="shrink-0 whitespace-nowrap inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-2.5 rounded bg-light-secondary text-light-on-secondary hover:bg-light-primary transition-colors duration-state-change ease-state-change shadow-sm">
+          <span data-design-text-token="label-lg" class="font-label text-label-lg">Admissions</span>
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <main id="top" class="flex-1">
+    <!-- Hero Section -->
+    <section class="bg-light-surface-container-lowest border-b border-light-outline-variant/40 py-section">
+      <div class="max-w-7xl mx-auto px-gutter-lg grid grid-cols-1 lg:grid-cols-12 gap-gutter-xl items-center">
+        <div class="lg:col-span-6 flex flex-col gap-gutter-lg">
+          <div class="inline-flex items-center gap-gutter-xs self-start px-3 py-1 rounded-full bg-light-tertiary-container text-light-on-tertiary-container">
+            <span class="w-2 h-2 rounded-full bg-light-tertiary"></span>
+            <span data-design-text-token="label-md" class="font-label text-label-md">2027-28 Admissions Open •Bihar Board. CBSE &amp; ICSE</span>
+          </div>
+
+          <h1 data-design-text-token="display-lg" class="font-display text-display-lg-mobile lg:text-display-lg text-light-primary text-balance">
+            Shape Your Future Today </h1>
+
+          <p data-design-text-token="body-lg" class="font-body text-body-lg text-light-on-surface-variant text-pretty max-w-prose">
+            Since 2020, Education Revolution Institute has empowered Classes 4–12 students across Darbhanga and online worldwide with concept-first teaching, smart classrooms, and live interactive mentoring.
+          </p>
+
+          <div class="flex flex-wrap items-center gap-gutter-md">
+            <!-- COMPONENT: button-primary -->
+            <a href="#enquiry" data-component-id="button-primary" data-component-type="button" data-component-variant="primary" class="inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-2.5 rounded bg-light-secondary text-light-on-secondary hover:bg-light-primary transition-colors duration-state-change ease-state-change shadow-sm">
+              <span data-design-text-token="label-lg" class="font-label text-label-lg">Admission Open</span>
+            </a>
+
+            <!-- COMPONENT: button-secondary -->
+            <a href="#programs" data-component-id="button-secondary" data-component-type="button" data-component-variant="secondary" class="inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-2.5 rounded bg-light-surface-container-lowest text-light-primary border border-light-outline-variant hover:bg-light-primary-container transition-colors duration-state-change ease-state-change">
+              <span data-design-text-token="label-lg" class="font-label text-label-lg">Explore Courses</span>
+            </a>
+          </div>
+
+          <div class="grid grid-cols-3 gap-gutter-md pt-gutter-md border-t border-light-outline-variant/40">
+            <div>
+              <p data-design-text-token="headline-lg" class="font-headline text-headline-lg text-light-primary tabular-nums">6 Years</p>
+              <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Academic Excellence</p>
+            </div>
+            <div>
+              <p data-design-text-token="headline-lg" class="font-headline text-headline-lg text-light-primary tabular-nums">1,280+</p>
+              <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Active Scholars</p>
+            </div>
+            <div>
+              <p data-design-text-token="headline-lg" class="font-headline text-headline-lg text-light-primary tabular-nums">96.4%</p>
+              <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Board Distinction</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="lg:col-span-6">
+          <div class="relative rounded-xl overflow-hidden shadow-md border border-light-outline-variant/60 bg-light-surface-container">
+            <img src="https://lh3.googleusercontent.com/aida/ALJJyrBl6v7xyW0UszfKEi3xRw1Fd6ArSX8oUnyrft3c5a2aXPMep9sIB-vbONwI3h1U9sPowwZR2VmHKAbYsShVpUHvTJVz0e01wvNBzUjqNpwJkrW6mjQBVXkzE1cinU2RSBwbfqteSk20c868JGufDClLkVbKfkVlCd-D4Sh7cdcX3lK8PZkO5FSgktvBMuTha5XsNT2ykOfgG8KYJqs6ZiWzdad0hxA8jNbKMbKO1O49CsfnC93T5pYe9i-h" alt="Students learning in Education Revolution Institute smart classroom" class="w-full h-96 object-cover" data-stitch-original-src="c216a9f0ee919282===/uploads/classroom-pic-1-4faab8.png">
+            <div class="bg-light-primary text-light-on-primary p-gutter-md flex items-center justify-between gap-gutter-md">
+              <div class="flex items-center gap-gutter-sm">
+                <span class="material-symbols-outlined text-title-lg text-light-primary-container">cast_for_education</span>
+                <div>
+                  <p data-design-text-token="label-lg" class="font-label text-label-lg">Hybrid Smart Classrooms &amp; Live Portal</p>
+                  <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-primary-container">Offline in Darbhanga • Online Globally</p>
+                </div>
+              </div>
+              <span class="px-3 py-1 rounded-full bg-light-secondary text-light-on-secondary font-label text-label-sm">CBSE &amp; ICSE</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Six Years of Excellence & Achievements -->
+    <section id="excellence" class="py-section bg-light-primary text-light-on-primary">
+      <div class="max-w-7xl mx-auto px-gutter-lg grid grid-cols-1 lg:grid-cols-12 gap-gutter-xl items-center">
+        <div class="lg:col-span-5 flex flex-col gap-gutter-md">
+          <span data-design-text-token="label-md" class="font-label text-label-md text-light-primary-container">ESTABLISHED 2020 • 6 YEARS OF EXCELLENCE</span>
+          <h2 data-design-text-token="display-md" class="font-display text-display-md-mobile lg:text-display-md text-balance">
+            Proven Board Results Across Darbhanga &amp; Beyond
+          </h2>
+          <p data-design-text-token="body-md" class="font-body text-body-md text-light-primary-container text-pretty">
+            Built on disciplined weekly testing, personal doubt-clearing, and digital parent reporting, our students consistently top CBSE and ICSE school merit lists.
+          </p>
+        </div>
+
+        <div class="lg:col-span-7 grid grid-cols-1 sm:grid-cols-3 gap-gutter-md items-stretch">
+          <div class="bg-light-surface-container-lowest text-light-on-surface rounded-lg p-gutter-lg flex flex-col justify-between gap-gutter-sm h-full">
+            <span class="material-symbols-outlined text-headline-lg text-light-secondary">emoji_events</span>
+            <div>
+              <p data-design-text-token="headline-lg" class="font-headline text-headline-lg text-light-primary tabular-nums">142</p>
+              <p data-design-text-token="title-md" class="font-title text-title-md text-light-on-surface">95%+ Board Scorers</p>
+              <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant mt-1">Class 10 &amp; 12 CBSE/ICSE toppers since 2020.</p>
+            </div>
+          </div>
+
+          <div class="bg-light-surface-container-lowest text-light-on-surface rounded-lg p-gutter-lg flex flex-col justify-between gap-gutter-sm h-full">
+            <span class="material-symbols-outlined text-headline-lg text-light-tertiary">biotech</span>
+            <div>
+              <p data-design-text-token="headline-lg" class="font-headline text-headline-lg text-light-primary tabular-nums">98.2%</p>
+              <p data-design-text-token="title-md" class="font-title text-title-md text-light-on-surface">Biology Pass &amp; Merit</p>
+              <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant mt-1">Dedicated NCERT &amp; lab mastery for Classes 11–12.</p>
+            </div>
+          </div>
+
+          <div class="bg-light-surface-container-lowest text-light-on-surface rounded-lg p-gutter-lg flex flex-col justify-between gap-gutter-sm h-full">
+            <span class="material-symbols-outlined text-headline-lg text-light-secondary">public</span>
+            <div>
+              <p data-design-text-token="headline-lg" class="font-headline text-headline-lg text-light-primary tabular-nums">2 + Live</p>
+              <p data-design-text-token="title-md" class="font-title text-title-md text-light-on-surface">Campuses &amp; Global</p>
+              <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant mt-1">Sobhan, Allalpatti, plus interactive international batches.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Academic Programs -->
+    <section id="programs" class="py-section">
+      <div class="max-w-7xl mx-auto px-gutter-lg flex flex-col gap-gutter-xl">
+        <div class="flex flex-col md:flex-row md:items-end justify-between gap-gutter-md">
+          <div class="flex flex-col gap-gutter-xs">
+            <h2 data-design-text-token="display-md" class="font-display text-display-md-mobile lg:text-display-md text-light-primary">Courses &amp; Academic Programs</h2>
+            <p data-design-text-token="body-lg" class="font-body text-body-lg text-light-on-surface-variant">Structured batches aligned with CBSE and ICSE syllabi, available offline and live online.</p>
+          </div>
+          <span class="px-3.5 py-1.5 rounded-full bg-light-secondary-container text-light-on-secondary-container font-label text-label-md self-start">Small Batch Size • Weekly OMR &amp; CBT Tests</span>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-gutter-lg items-stretch">
+          <!-- COMPONENT: card-action -->
+          <article data-component-id="card-action" data-component-type="card" data-component-variant="action" class="bg-light-surface-container-lowest rounded-lg p-gutter-xl border border-light-outline-variant/60 shadow-sm flex flex-col justify-between gap-gutter-lg h-full">
+            <div class="flex flex-col gap-gutter-md">
+              <div class="flex items-center justify-between gap-gutter-sm">
+                <span class="px-3 py-1 rounded-full bg-light-primary-container text-light-on-primary-container font-label text-label-md">Classes 4 – 10</span>
+                <span data-design-text-token="label-md" class="font-label text-label-md text-light-secondary">CBSE &amp; ICSE Boards</span>
+              </div>
+              <h3 data-design-text-token="headline-md" class="font-headline text-headline-md text-light-primary">Foundation &amp; Secondary Academic Track</h3>
+              <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant">
+                Strong conceptual grounding across core school subjects with chapter-wise PDF notes, daily practice sheets, and parent progress updates.
+              </p>
+              <div class="grid grid-cols-2 gap-gutter-sm pt-gutter-xs">
+                <div class="flex items-center gap-gutter-xs p-gutter-sm rounded bg-light-surface-container-low">
+                  <span class="material-symbols-outlined text-title-md text-light-secondary">calculate</span>
+                  <span data-design-text-token="label-lg" class="font-label text-label-lg text-light-on-surface">Mathematics</span>
+                </div>
+                <div class="flex items-center gap-gutter-xs p-gutter-sm rounded bg-light-surface-container-low">
+                  <span class="material-symbols-outlined text-title-md text-light-secondary">science</span>
+                  <span data-design-text-token="label-lg" class="font-label text-label-lg text-light-on-surface">Science</span>
+                </div>
+                <div class="flex items-center gap-gutter-xs p-gutter-sm rounded bg-light-surface-container-low">
+                  <span class="material-symbols-outlined text-title-md text-light-secondary">menu_book</span>
+                  <span data-design-text-token="label-lg" class="font-label text-label-lg text-light-on-surface">Social Science</span>
+                </div>
+                <div class="flex items-center gap-gutter-xs p-gutter-sm rounded bg-light-surface-container-low">
+                  <span class="material-symbols-outlined text-title-md text-light-secondary">edit_note</span>
+                  <span data-design-text-token="label-lg" class="font-label text-label-lg text-light-on-surface">English</span>
+                </div>
+              </div>
+            </div>
+            <footer class="pt-gutter-md border-t border-light-outline-variant/40 flex items-center justify-between gap-gutter-sm">
+              <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Morning &amp; Evening Batches</span>
+              <a href="#enquiry" class="px-gutter-md py-2 rounded bg-light-secondary text-light-on-secondary hover:bg-light-primary transition-colors duration-state-change">
+                <span data-design-text-token="label-md" class="font-label text-label-md">Enquire for Batch</span>
+              </a>
+            </footer>
+          </article>
+
+          <!-- COMPONENT: card-action -->
+          <article data-component-id="card-action" data-component-type="card" data-component-variant="action" class="bg-light-surface-container-lowest rounded-lg p-gutter-xl border border-light-outline-variant/60 shadow-sm flex flex-col justify-between gap-gutter-lg h-full">
+            <div class="flex flex-col gap-gutter-md">
+              <div class="flex items-center justify-between gap-gutter-sm">
+                <span class="px-3 py-1 rounded-full bg-light-tertiary-container text-light-on-tertiary-container font-label text-label-md">Classes 11 – 12</span>
+                <span data-design-text-token="label-md" class="font-label text-label-md text-light-tertiary">Board + NEET Foundation</span>
+              </div>
+              <h3 data-design-text-token="headline-md" class="font-headline text-headline-md text-light-primary">Senior Secondary Biology Specialization</h3>
+              <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant">
+                In-depth Botany and Zoology mastery featuring 3D anatomical diagrams, interactive digital whiteboard annotations, and NCERT line-by-line MCQ banks.
+              </p>
+              <div class="grid grid-cols-2 gap-gutter-sm pt-gutter-xs">
+                <div class="flex items-center gap-gutter-xs p-gutter-sm rounded bg-light-surface-container-low">
+                  <span class="material-symbols-outlined text-title-md text-light-tertiary">genetics</span>
+                  <span data-design-text-token="label-lg" class="font-label text-label-lg text-light-on-surface">Biology (Botany &amp; Zoology)</span>
+                </div>
+                <div class="flex items-center gap-gutter-xs p-gutter-sm rounded bg-light-surface-container-low">
+                  <span class="material-symbols-outlined text-title-md text-light-tertiary">quiz</span>
+                  <span data-design-text-token="label-lg" class="font-label text-label-lg text-light-on-surface">Online CBT Mock Tests</span>
+                </div>
+              </div>
+            </div>
+            <footer class="pt-gutter-md border-t border-light-outline-variant/40 flex items-center justify-between gap-gutter-sm">
+              <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Offline &amp; Live Online Batches</span>
+              <a href="#enquiry" class="px-gutter-md py-2 rounded bg-light-primary text-light-on-primary hover:bg-light-secondary transition-colors duration-state-change">
+                <span data-design-text-token="label-md" class="font-label text-label-md">Join Biology Track</span>
+              </a>
+            </footer>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Smart Classrooms & Online Learning Facilities -->
+    <section class="py-section bg-light-surface-container-lowest border-y border-light-outline-variant/40">
+      <div class="max-w-7xl mx-auto px-gutter-lg grid grid-cols-1 lg:grid-cols-12 gap-gutter-xl items-center">
+        <div class="lg:col-span-6">
+          <img src="https://lh3.googleusercontent.com/aida/ALJJyrB4ktJdcgtgcy_Bm6Q5vgNg24NPS3fY-EyUHpkFbj0BcU8VmCJQt9QVVGc1gsk6t4ohTs8GCXfNEBYhNVK_h-CTrvURYISw1ze0J_InzpozNAYtK5Uphu5pxLNdigL7hgktcVvewQJfY3EhOrpbaQHnJCHKAo721_kVDwZJgRPgTmHIwM7VZg3iNLY43vHQxmmd0atH5Imui8khdZaCU8BKiGaYUZ0d6UQLWeCaKDk1FmhclSlsknZ_z1s" alt="Smart classroom with interactive digital board teaching Human Heart at Education Revolution Institute" class="w-full h-80 object-cover rounded-xl shadow-sm border border-light-outline-variant/40" data-stitch-original-src="00516b731128d9b9===/uploads/whatsapp-image-2026-12-01-at-8-21-35-pm-62dc4c.jpg">
+        </div>
+        <div class="lg:col-span-6 flex flex-col gap-gutter-md">
+          <span data-design-text-token="label-md" class="font-label text-label-md text-light-secondary">DIGITAL LEARNING ECOSYSTEM</span>
+          <h2 data-design-text-token="display-md" class="font-display text-display-md-mobile lg:text-display-md text-light-primary">Smart Classrooms &amp; Virtual Live Portal</h2>
+          <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant text-pretty">
+            Every student receives access to our Student Portal, recorded HD lectures, interactive whiteboard classrooms, and instant online assessments—bridging physical branches with modern digital learning.
+          </p>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-gutter-md pt-gutter-xs">
+            <div class="flex items-start gap-gutter-sm">
+              <span class="material-symbols-outlined text-title-lg text-light-secondary">draw</span>
+              <div>
+                <p data-design-text-token="title-md" class="font-title text-title-md text-light-on-surface">Interactive Whiteboards</p>
+                <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Live Biology diagrams, Math formulas, and PDF annotations.</p>
+              </div>
+            </div>
+            <div class="flex items-start gap-gutter-sm">
+              <span class="material-symbols-outlined text-title-lg text-light-tertiary">video_library</span>
+              <div>
+                <p data-design-text-token="title-md" class="font-title text-title-md text-light-on-surface">Recorded Lecture Library</p>
+                <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Replay missed classes chapter-wise anytime on mobile.</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Faculty & Testimonials -->
+    <section id="faculty" class="py-section">
+      <div class="max-w-7xl mx-auto px-gutter-lg flex flex-col gap-gutter-xl">
+        <div class="flex flex-col gap-gutter-xs">
+          <h2 data-design-text-token="display-md" class="font-display text-display-md-mobile lg:text-display-md text-light-primary">Dedicated Academic Faculty</h2>
+          <p data-design-text-token="body-lg" class="font-body text-body-lg text-light-on-surface-variant">Experienced educators committed to clarity, discipline, and personal mentorship.</p>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-gutter-lg items-stretch">
+          <article class="bg-light-surface-container-lowest rounded-lg p-gutter-lg border border-light-outline-variant/60 shadow-sm flex flex-col gap-gutter-md h-full">
+            <div class="flex items-center gap-gutter-md">
+              <img src="https://lh3.googleusercontent.com/aida/ALJJyrDsfnVPLaMoK2oRQZJzEEzACEfq3AO8md_o1uSa8BZwByCKlGpKQGN9XGLgf0fzGkicB4k4exOYC2o3rJl36wHCnoxGCzGrXEM59z4r8codaEUxnChAFeeoHLBLMsintvK56o81XhlBRm6JT1mieUOU28gNHhJS8Cvs0my6viMvQyb4lrO0JdzseGzsu7dgpphwCaECyyErSqWzRm1qFOHtQ_yRhg2d-WnGeAETYaSQ27lUMODSrL1e2a5U" alt="Chand Sir" class="w-16 h-16 rounded-full object-cover object-top border border-light-outline-variant shrink-0" data-stitch-original-src="f6b4aa269b1a8c20===../../uploads/professional-corporate-portrait-28f8ed.png">
+              <div>
+                <h3 data-design-text-token="title-lg" class="font-title text-title-lg text-light-primary">Chand Sir</h3>
+                <p data-design-text-token="label-md" class="font-label text-label-md text-light-tertiary">Senior Biology Faculty (11–12)</p>
+                <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-secondary">Science &amp; Maths (4–10)</p>
+              </div>
+            </div>
+            <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant">12+ years mentoring CBSE &amp; ICSE Biology toppers with visual anatomy and NCERT mastery.</p>
+          </article>
+
+          <article class="bg-light-surface-container-lowest rounded-lg p-gutter-lg border border-light-outline-variant/60 shadow-sm flex flex-col gap-gutter-md h-full">
+            <div class="flex items-center gap-gutter-md">
+              <img src="https://lh3.googleusercontent.com/aida/ALJJyrCetachxfywEIlCbeDzVIKQwemeCK0pKqcnF3PjdBGNlIWGMoFpDyonRH43HWW2kwa8I8crUggIqnJ8vXMaOmmH7-_RgksEJWNVKPkX3iTIrkN5n5vGQ38iySrRY91vrQp2LRE8I2xqaBuYZveghu-VWLB5ZnXxHnrJpCIx3trSjnPpCkzdoX4NjpH03jPb75V3YRSiP3hcp9cxMY67_DZo68wYF02YutrN1YP9TxamrhFN-j5uLqjPvf1C" alt="Yusuf sir" class="w-16 h-16 rounded-full object-cover object-top bg-light-surface-container-low border border-light-outline-variant shrink-0" data-stitch-original-src="44fc38c6fc8a67c1===../../uploads/whatsapp_image_2026-12-01_at_12-46-41_pm-944913.png">
+              <div>
+                <h3 data-design-text-token="title-lg" class="font-title text-title-lg text-light-primary">Yusuf sir</h3>
+                <p data-design-text-token="label-md" class="font-label text-label-md text-light-secondary">Social Science faculty  (4–10)</p>
+              </div>
+            </div>
+            <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant">Makes History, Geography, Civics, and Economics intuitive for Classes 4–10 with structured NCERT notes and board answer-writing practice.</p>
+          </article>
+
+          <article class="bg-light-surface-container-lowest rounded-lg p-gutter-lg border border-light-outline-variant/60 shadow-sm flex flex-col gap-gutter-md h-full">
+            <div class="flex items-center gap-gutter-md">
+              
+              <div>
+                
+                <p data-design-text-token="label-md" class="font-label text-label-md text-light-secondary">Science &amp; English (4–10)</p>
+              </div>
+            </div>
+            <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant">Combines practical science demonstrations with structured English comprehension skills.</p>
+          </article>
+        </div>
+
+        <!-- Student & Parent Testimonials -->
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-gutter-lg">
+          <div class="bg-light-surface-container-low rounded-lg p-gutter-lg border border-light-outline-variant/40 flex flex-col gap-gutter-sm">
+            <p data-design-text-token="body-lg" class="font-body text-body-lg text-light-on-surface text-pretty">
+              “Scoring 97% in Class 12 Biology felt achievable because every diagram was taught live on the smartboard and saved as PDF notes in the Student Portal.”
+            </p>
+            <p data-design-text-token="label-md" class="font-label text-label-md text-light-primary">— Priya Kumari, Class 12 CBSE (Allalpatti Branch)</p>
+          </div>
+          <div class="bg-light-surface-container-low rounded-lg p-gutter-lg border border-light-outline-variant/40 flex flex-col gap-gutter-sm">
+            <p data-design-text-token="body-lg" class="font-body text-body-lg text-light-on-surface text-pretty">
+              “As a parent, getting instant attendance and fee receipts on WhatsApp gives us complete peace of mind. The teachers genuinely track every child.”
+            </p>
+            <p data-design-text-token="label-md" class="font-label text-label-md text-light-primary">— Manoj Jha, Parent of Class 9 ICSE Student (Sobhan Branch)</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Two Branches & Admission Enquiry Form -->
+    <section id="branches" class="py-section bg-light-surface-container-lowest border-t border-light-outline-variant/40">
+      <div class="max-w-7xl mx-auto px-gutter-lg grid grid-cols-1 lg:grid-cols-12 gap-gutter-xl">
+        <div class="lg:col-span-6 flex flex-col gap-gutter-lg">
+          <div>
+            <h2 data-design-text-token="display-md" class="font-display text-display-md-mobile lg:text-display-md text-light-primary">Two Darbhanga Branches</h2>
+            <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant mt-1">Visit either campus for counseling, scholarship tests, or offline batch enrollment.</p>
+          </div>
+
+          <div class="flex flex-col gap-gutter-md">
+            <div class="p-gutter-lg rounded-lg bg-light-surface-container-low border border-light-outline-variant/60 flex items-start gap-gutter-md">
+              <span class="w-10 h-10 rounded-md bg-light-primary text-light-on-primary flex items-center justify-center shrink-0">
+                <span class="material-symbols-outlined text-title-lg">location_on</span>
+              </span>
+              <div>
+                <h3 data-design-text-token="title-lg" class="font-title text-title-lg text-light-primary">Branch 1 — Sobhan, Deeh Tola</h3>
+                <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant">Sobhan, Deeh Tola, Darbhanga, Bihar 846005</p>
+                <p data-design-text-token="label-md" class="font-label text-label-md text-light-secondary mt-1">Classes 4–10 (CBSE/ICSE) &amp; Classes 11–12 Biology</p>
+              </div>
+            </div>
+
+            <div class="p-gutter-lg rounded-lg bg-light-surface-container-low border border-light-outline-variant/60 flex items-start gap-gutter-md">
+              <span class="w-10 h-10 rounded-md bg-light-secondary text-light-on-secondary flex items-center justify-center shrink-0">
+                <span class="material-symbols-outlined text-title-lg">location_on</span>
+              </span>
+              <div>
+                <h3 data-design-text-token="title-lg" class="font-title text-title-lg text-light-primary">Branch 2 — Allalpatti</h3>
+                <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant">Allalpatti Main Road, Darbhanga, Bihar 846003</p>
+                <p data-design-text-token="label-md" class="font-label text-label-md text-light-secondary mt-1">Smart Classrooms • Library • Live Broadcast Studio</p>
+              </div>
+            </div>
+          </div>
+
+          <a href="#enquiry" class="inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-3 rounded bg-success text-on-success hover:opacity-90 transition-opacity duration-state-change self-start shadow-sm">
+            <span class="material-symbols-outlined text-title-lg" aria-hidden="true">chat</span>
+            <span data-design-text-token="label-lg" class="font-label text-label-lg">Chat on WhatsApp Enquiry</span>
+          </a>
+        </div>
+
+        <div id="enquiry" class="lg:col-span-6 bg-light-background rounded-xl p-gutter-xl border border-light-outline-variant/60 shadow-sm">
+          <h3 data-design-text-token="headline-md" class="font-headline text-headline-md text-light-primary mb-gutter-xs">Admission &amp; Counselling Enquiry</h3>
+          <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant mb-gutter-lg">Request a callback or schedule a free demo class at your preferred branch.</p>
+
+          <form class="flex flex-col gap-gutter-md" onsubmit="event.preventDefault();">
+            <!-- COMPONENT: input-field-text -->
+            <label data-component-id="input-field-text" data-component-type="input-field" data-component-variant="text" class="flex flex-col gap-gutter-xs">
+              <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface">Student Full Name</span>
+              <input type="text" placeholder="e.g. Aarav Kumar" class="w-full px-3.5 py-2.5 rounded border border-light-outline-variant bg-light-surface-container-lowest text-body-md text-light-on-surface placeholder:text-light-outline focus:border-light-secondary focus:ring-2 focus:ring-light-secondary/20">
+            </label>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-gutter-md">
+              <label class="flex flex-col gap-gutter-xs">
+                <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface">Parent Mobile Number</span>
+                <input type="tel" placeholder="+91 98350 XXXXX" class="w-full px-3.5 py-2.5 rounded border border-light-outline-variant bg-light-surface-container-lowest text-body-md text-light-on-surface placeholder:text-light-outline focus:border-light-secondary focus:ring-2 focus:ring-light-secondary/20">
+              </label>
+
+              <label class="flex flex-col gap-gutter-xs">
+                <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface">Class &amp; Board</span>
+                <select class="w-full px-3.5 py-2.5 rounded border border-light-outline-variant bg-light-surface-container-lowest text-body-md text-light-on-surface focus:border-light-secondary focus:ring-2 focus:ring-light-secondary/20">
+                  <option>Class 4–8 (CBSE / ICSE)</option>
+                  <option>Class 9–10 (CBSE / ICSE)</option>
+                  <option>Class 11–12 Biology</option>
+                  <option>International Online Batch</option>
+                </select>
+              </label>
+            </div>
+
+            <label class="flex flex-col gap-gutter-xs">
+              <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface">Preferred Branch / Mode</span>
+              <select class="w-full px-3.5 py-2.5 rounded border border-light-outline-variant bg-light-surface-container-lowest text-body-md text-light-on-surface focus:border-light-secondary focus:ring-2 focus:ring-light-secondary/20">
+                <option>Branch 1: Sobhan, Deeh Tola, Darbhanga</option>
+                <option>Branch 2: Allalpatti, Darbhanga</option>
+                <option>Virtual Live Online Class</option>
+              </select>
+            </label>
+
+            <button data-component-id="button-primary" data-component-type="button" data-component-variant="primary" type="submit" class="mt-gutter-xs inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-2.5 rounded bg-light-secondary text-light-on-secondary hover:bg-light-primary transition-colors duration-state-change shadow-sm cursor-pointer">
+              <span data-design-text-token="label-lg" class="font-label text-label-lg">Submit Admission Enquiry</span>
+            </button>
+          </form>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Professional Footer -->
+  <footer class="bg-light-primary text-light-on-primary py-gutter-xl border-t border-light-outline-variant/20">
+    <div class="max-w-7xl mx-auto px-gutter-lg flex flex-col md:flex-row items-start md:items-center justify-between gap-gutter-lg">
+      <div>
+        <p data-design-text-token="title-lg" class="font-headline text-title-lg">EDUCATION REVOLUTION INSTITUTE</p>
+        <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-primary-container">Shape Your Future Today • Established 2020 • Darbhanga, Bihar</p>
+      </div>
+      <div class="flex flex-wrap items-center gap-gutter-lg">
+        <a href="../login/LoginPage.html" class="font-label text-label-md text-light-primary-container hover:text-light-on-primary">Student &amp; Teacher Portal</a>
+        <a href="../admin-dashboard/AdminDashboard.html" class="font-label text-label-md text-light-primary-container hover:text-light-on-primary">Admin ERP</a>
+        <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-primary-container">© 2026 Education Revolution Institute</span>
+      </div>
+    </div>
+  </footer>
+
+
+
+</body></html>

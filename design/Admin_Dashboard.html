@@ -1,0 +1,1366 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Admin Dashboard — Education Revolution Institute</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="1eb2f525bfa9445d===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'success': '#15803D',
+        'on-success': '#FFFFFF',
+        'success-container': '#DCFCE7',
+        'on-success-container': '#14532D',
+        'warning': '#B45309',
+        'on-warning': '#FFFFFF',
+        'warning-container': '#FEF3C7',
+        'on-warning-container': '#78350F',
+        'light-primary': '#0F294A',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#D5E3FF',
+        'light-on-primary-container': '#001B3B',
+        'light-secondary': '#1D4ED8',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#DCE1FF',
+        'light-on-secondary-container': '#001551',
+        'light-tertiary': '#5A00C6',
+        'light-on-tertiary': '#FFFFFF',
+        'light-tertiary-container': '#EADDFF',
+        'light-on-tertiary-container': '#25005A',
+        'light-error': '#BA1A1A',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FFDAD6',
+        'light-on-error-container': '#93000A',
+        'light-background': '#F5F7FA',
+        'light-on-background': '#1B1B1E',
+        'light-surface': '#FAF9FC',
+        'light-surface-dim': '#DBD9DD',
+        'light-surface-bright': '#FFFFFF',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#F5F3F6',
+        'light-surface-container': '#EFEDF1',
+        'light-surface-container-high': '#E9E7EB',
+        'light-surface-container-highest': '#E3E2E5',
+        'light-on-surface': '#1B1B1E',
+        'light-surface-variant': '#E0E2EB',
+        'light-on-surface-variant': '#44474E',
+        'light-outline': '#74777F',
+        'light-outline-variant': '#C4C6CF',
+        'light-inverse-surface': '#2F3033',
+        'light-inverse-on-surface': '#F2F0F3',
+        'light-inverse-primary': '#B0C8F1',
+        'dark-primary': '#B0C8F1',
+        'dark-on-primary': '#183152',
+        'dark-primary-container': '#0F294A',
+        'dark-on-primary-container': '#D5E3FF',
+        'dark-secondary': '#B7C4FF',
+        'dark-on-secondary': '#002682',
+        'dark-secondary-container': '#0039B5',
+        'dark-on-secondary-container': '#DCE1FF',
+        'dark-tertiary': '#D2BBFF',
+        'dark-on-tertiary': '#3F008E',
+        'dark-tertiary-container': '#35007B',
+        'dark-on-tertiary-container': '#EADDFF',
+        'dark-error': '#FFB4AB',
+        'dark-on-error': '#690005',
+        'dark-error-container': '#93000A',
+        'dark-on-error-container': '#FFDAD6',
+        'dark-background': '#121316',
+        'dark-on-background': '#E3E2E5',
+        'dark-surface': '#121316',
+        'dark-surface-dim': '#121316',
+        'dark-surface-bright': '#38393C',
+        'dark-surface-container-lowest': '#0D0E11',
+        'dark-surface-container-low': '#1B1B1E',
+        'dark-surface-container': '#1F2022',
+        'dark-surface-container-high': '#292A2D',
+        'dark-surface-container-highest': '#343537',
+        'dark-on-surface': '#E3E2E5',
+        'dark-surface-variant': '#44474E',
+        'dark-on-surface-variant': '#C4C6CF',
+        'dark-outline': '#8E9199',
+        'dark-outline-variant': '#44474E',
+        'dark-inverse-surface': '#E3E2E5',
+        'dark-inverse-on-surface': '#2F3033',
+        'dark-inverse-primary': '#485F83',
+      },
+      borderRadius: {
+        'sm': '4px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '48px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Alata"', 'sans-serif'],
+        'headline': ['"Alata"', 'sans-serif'],
+        'title': ['"Instrument Sans"', 'sans-serif'],
+        'body': ['"Instrument Sans"', 'sans-serif'],
+        'label': ['"Instrument Sans"', 'sans-serif'],
+        'mono': ['"Spline Sans Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['48px', { lineHeight: '56px', letterSpacing: '-0.5px', fontWeight: '400' }],
+        'display-lg-mobile': ['32px', { lineHeight: '40px', letterSpacing: '-0.25px', fontWeight: '400' }],
+        'display-md': ['36px', { lineHeight: '44px', letterSpacing: '-0.25px', fontWeight: '400' }],
+        'display-md-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.15px', fontWeight: '400' }],
+        'headline-lg': ['28px', { lineHeight: '36px', letterSpacing: '0px', fontWeight: '400' }],
+        'headline-md': ['22px', { lineHeight: '28px', letterSpacing: '0px', fontWeight: '400' }],
+        'title-lg': ['18px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '600' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.3px', fontWeight: '600' }],
+        'mono-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '220ms',
+        'surface-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Alata&amp;family=Instrument+Sans:wght@400;500;600;700&amp;family=Spline+Sans+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>.material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }</style>
+</head>
+<body class="bg-light-background text-light-on-background font-body min-h-screen flex">
+
+  <!-- Persistent ERP Sidebar -->
+  <aside class="w-64 shrink-0 bg-light-primary text-light-on-primary min-h-screen hidden lg:flex flex-col justify-between border-r border-light-outline-variant/20">
+    <div class="p-gutter-md flex flex-col gap-gutter-md">
+      <a href="../public-homepage/PublicHomepage.html" class="flex items-center gap-gutter-sm px-2 py-1">
+        <img src="https://lh3.googleusercontent.com/aida/ALJJyrDyJKIXWDBe4hg9ef5LKlZljXyQShGspqdCfUXmHkcjeRzmnvHlekj6CrzhNybpJHy7wwBftBZT7c5veF8rTvuPZSO-1KmRC4QRYcyJXH8NA8UTvvYxBHjhrImo6nPs4o2Znak-WuW89giQ3j-_uKVHFzPgT9XBbgLkdHRb2yvj11DS_myUPdTAr2Zc_DQsYnQY7F03Jvw9DAMT2OVbEu-F_QkiZ05U0gxdP-zn-kouVS7A5TdR38lTVJi4" alt="Education Revolution Institute Logo" class="w-10 h-10 rounded-md object-contain bg-light-surface-container-lowest p-0.5 shrink-0" data-stitch-original-src="005c5df2143fceb0===../../uploads/whatsapp-image-2026-07-04-at-11-12-27-am-404e62.jpg">
+        <div>
+          <span data-design-text-token="label-lg" class="font-headline text-label-lg block leading-tight">EDU REVOLUTION</span>
+          <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-primary-container block">MULTI-BRANCH ERP</span>
+        </div>
+      </a>
+
+      <nav class="flex flex-col gap-1" aria-label="Admin navigation">
+        <a href="AdminDashboard.html" class="flex items-center gap-gutter-sm px-3 py-2 rounded bg-light-secondary text-light-on-secondary font-label text-label-md">
+          <span class="material-symbols-outlined text-title-md">dashboard</span><span>Dashboard</span>
+        </a>
+        <a href="#" class="flex items-center gap-gutter-sm px-3 py-2 rounded text-light-primary-container hover:bg-light-on-primary/10 font-label text-label-md">
+          <span class="material-symbols-outlined text-title-md">apartment</span><span>Branch Management</span>
+        </a>
+        <a href="../student-management/StudentManagement.html" class="flex items-center gap-gutter-sm px-3 py-2 rounded text-light-primary-container hover:bg-light-on-primary/10 font-label text-label-md">
+          <span class="material-symbols-outlined text-title-md">groups</span><span>Student Management</span>
+        </a>
+        <a href="../teacher-portal/TeacherPortal.html" class="flex items-center gap-gutter-sm px-3 py-2 rounded text-light-primary-container hover:bg-light-on-primary/10 font-label text-label-md">
+          <span class="material-symbols-outlined text-title-md">co_present</span><span>Teacher Management</span>
+        </a>
+        <a href="#" class="flex items-center gap-gutter-sm px-3 py-2 rounded text-light-primary-container hover:bg-light-on-primary/10 font-label text-label-md">
+          <span class="material-symbols-outlined text-title-md">menu_book</span><span>Courses &amp; Subjects</span>
+        </a>
+        <a href="#" class="flex items-center gap-gutter-sm px-3 py-2 rounded text-light-primary-container hover:bg-light-on-primary/10 font-label text-label-md">
+          <span class="material-symbols-outlined text-title-md">calendar_month</span><span>Batch Management</span>
+        </a>
+        <a href="#" class="flex items-center gap-gutter-sm px-3 py-2 rounded text-light-primary-container hover:bg-light-on-primary/10 font-label text-label-md">
+          <span class="material-symbols-outlined text-title-md">fact_check</span><span>Attendance</span>
+        </a>
+        <a href="../fee-management/FeeManagement.html" class="flex items-center gap-gutter-sm px-3 py-2 rounded text-light-primary-container hover:bg-light-on-primary/10 font-label text-label-md">
+          <span class="material-symbols-outlined text-title-md">payments</span><span>Fee Management</span>
+        </a>
+        <a href="../virtual-live-classroom/VirtualLiveClassroom.html" class="flex items-center gap-gutter-sm px-3 py-2 rounded text-light-primary-container hover:bg-light-on-primary/10 font-label text-label-md">
+          <span class="material-symbols-outlined text-title-md">video_camera_front</span><span>Online Classes</span>
+        </a>
+        <a href="../study-material-library/StudyMaterialLibrary.html" class="flex items-center gap-gutter-sm px-3 py-2 rounded text-light-primary-container hover:bg-light-on-primary/10 font-label text-label-md">
+          <span class="material-symbols-outlined text-title-md">folder_open</span><span>Study Materials</span>
+        </a>
+        <a href="#" class="flex items-center gap-gutter-sm px-3 py-2 rounded text-light-primary-container hover:bg-light-on-primary/10 font-label text-label-md">
+          <span class="material-symbols-outlined text-title-md">assignment</span><span>Assignments</span>
+        </a>
+        <a href="../online-examination/OnlineExamination.html" class="flex items-center gap-gutter-sm px-3 py-2 rounded text-light-primary-container hover:bg-light-on-primary/10 font-label text-label-md">
+          <span class="material-symbols-outlined text-title-md">quiz</span><span>Online Examinations</span>
+        </a>
+        <a href="#" class="flex items-center gap-gutter-sm px-3 py-2 rounded text-light-primary-container hover:bg-light-on-primary/10 font-label text-label-md">
+          <span class="material-symbols-outlined text-title-md">play_circle</span><span>Recorded Lectures</span>
+        </a>
+        <a href="../admin-video-lectures/AdminVideoManagement.html" class="flex items-center gap-gutter-sm px-3 py-2 rounded text-light-primary-container hover:bg-light-on-primary/10 font-label text-label-md">
+          <span class="material-symbols-outlined text-title-md">ondemand_video</span><span>Video Learning Management</span>
+        </a>
+        <a href="../admin-science-lab/AdminScienceLabManagement.html" class="flex items-center gap-gutter-sm px-3 py-2 rounded text-light-primary-container hover:bg-light-on-primary/10 font-label text-label-md">
+          <span class="material-symbols-outlined text-title-md">science</span><span>Science Lab Management</span>
+        </a>
+        <a href="#" class="flex items-center gap-gutter-sm px-3 py-2 rounded text-light-primary-container hover:bg-light-on-primary/10 font-label text-label-md">
+          <span class="material-symbols-outlined text-title-md">campaign</span><span>Announcements</span>
+        </a>
+        <a href="#feature-access-control" class="flex items-center gap-gutter-sm px-3 py-2 rounded text-light-primary-container hover:bg-light-on-primary/10 font-label text-label-md">
+          <span class="material-symbols-outlined text-title-md">vpn_key</span><span>Feature Access Control</span>
+        </a>
+        <a href="#whatsapp-messaging" class="flex items-center gap-gutter-sm px-3 py-2 rounded text-light-primary-container hover:bg-light-on-primary/10 font-label text-label-md">
+          <span class="material-symbols-outlined text-title-md shrink-0">chat</span><span>Bulk WhatsApp Messaging Dashboard</span>
+        </a>
+        <a href="#" class="flex items-center gap-gutter-sm px-3 py-2 rounded text-light-primary-container hover:bg-light-on-primary/10 font-label text-label-md">
+          <span class="material-symbols-outlined text-title-md">bar_chart</span><span>Reports &amp; Analytics</span>
+        </a>
+        <a href="#" class="flex items-center gap-gutter-sm px-3 py-2 rounded text-light-primary-container hover:bg-light-on-primary/10 font-label text-label-md">
+          <span class="material-symbols-outlined text-title-md">settings</span><span>Settings</span>
+        </a>
+      </nav>
+    </div>
+  </aside>
+
+  <!-- Main Workspace -->
+  <div class="flex-1 flex flex-col min-w-0">
+    <!-- Top Header -->
+    <header class="bg-light-surface-container-lowest border-b border-light-outline-variant/60 px-gutter-lg py-gutter-md flex flex-wrap items-center justify-between gap-gutter-md">
+      <div class="flex items-center gap-gutter-md">
+        <h1 data-design-text-token="headline-md" class="font-headline text-headline-md text-light-primary">Executive Dashboard</h1>
+        <div class="flex items-center gap-gutter-xs bg-light-surface-container-low px-3 py-1.5 rounded border border-light-outline-variant/60">
+          <span class="material-symbols-outlined text-title-md text-light-secondary">location_on</span>
+          <select aria-label="Switch branch" class="bg-transparent border-none p-0 pr-6 font-label text-label-md text-light-primary focus:ring-0">
+            <option>All Branches (Darbhanga + Online)</option>
+            <option>Branch 1: Sobhan, Deeh Tola</option>
+            <option>Branch 2: Allalpatti</option>
+            <option>International Online Batch</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-gutter-md">
+        <button type="button" aria-label="Notifications" class="relative w-10 h-10 rounded-full bg-light-surface-container-low flex items-center justify-center text-light-on-surface-variant hover:text-light-primary cursor-pointer">
+          <span class="material-symbols-outlined text-title-lg">notifications</span>
+          <span class="absolute top-2 right-2 w-2 h-2 rounded-full bg-light-tertiary"></span>
+        </button>
+        <div class="flex items-center gap-gutter-sm">
+          <div class="w-9 h-9 rounded-full bg-light-primary text-light-on-primary flex items-center justify-center font-label text-label-md">SA</div>
+          <div class="hidden sm:block">
+            <p data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface">Saurabh Anand</p>
+            <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Director • Admin</p>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <main class="p-gutter-lg flex flex-col gap-gutter-lg">
+      <!-- KPI Row -->
+      <section class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-gutter-md items-stretch">
+        <!-- COMPONENT: card-elevated -->
+        <article data-component-id="card-elevated" data-component-type="card" data-component-variant="elevated" class="bg-light-surface-container-lowest rounded-lg p-gutter-lg border border-light-outline-variant/60 shadow-sm flex flex-col justify-between gap-gutter-sm h-full">
+          <header class="flex items-center justify-between">
+            <h2 data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface-variant">Total &amp; Active Students</h2>
+            <span class="material-symbols-outlined text-title-lg text-light-secondary">groups</span>
+          </header>
+          <div>
+            <p data-design-text-token="headline-lg" class="font-headline text-headline-lg text-light-primary tabular-nums">1,284 <span class="text-body-md text-light-on-surface-variant font-body">/ 1,340</span></p>
+            <p data-design-text-token="body-sm" class="font-body text-body-sm text-success mt-1">+42 new admissions this month</p>
+          </div>
+        </article>
+
+        <article data-component-id="card-elevated" data-component-type="card" data-component-variant="elevated" class="bg-light-surface-container-lowest rounded-lg p-gutter-lg border border-light-outline-variant/60 shadow-sm flex flex-col justify-between gap-gutter-sm h-full">
+          <header class="flex items-center justify-between">
+            <h2 data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface-variant">Monthly Fee Collection</h2>
+            <span class="material-symbols-outlined text-title-lg text-success">account_balance_wallet</span>
+          </header>
+          <div>
+            <p data-design-text-token="headline-lg" class="font-headline text-headline-lg text-light-primary tabular-nums">₹6,42,500</p>
+            <p data-design-text-token="body-sm" class="font-body text-body-sm text-warning mt-1">₹1,18,000 pending across 38 students</p>
+          </div>
+        </article>
+
+        <article data-component-id="card-elevated" data-component-type="card" data-component-variant="elevated" class="bg-light-surface-container-lowest rounded-lg p-gutter-lg border border-light-outline-variant/60 shadow-sm flex flex-col justify-between gap-gutter-sm h-full">
+          <header class="flex items-center justify-between">
+            <h2 data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface-variant">Attendance Rate</h2>
+            <span class="material-symbols-outlined text-title-lg text-light-tertiary">fact_check</span>
+          </header>
+          <div>
+            <p data-design-text-token="headline-lg" class="font-headline text-headline-lg text-light-primary tabular-nums">94.6%</p>
+            <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant mt-1">18 active faculty • 26 batches</p>
+          </div>
+        </article>
+
+        <article data-component-id="card-elevated" data-component-type="card" data-component-variant="elevated" class="bg-light-surface-container-lowest rounded-lg p-gutter-lg border border-light-outline-variant/60 shadow-sm flex flex-col justify-between gap-gutter-sm h-full">
+          <header class="flex items-center justify-between">
+            <h2 data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface-variant">Branch Performance</h2>
+            <span class="material-symbols-outlined text-title-lg text-light-secondary">trending_up</span>
+          </header>
+          <div>
+            <p data-design-text-token="headline-lg" class="font-headline text-headline-lg text-light-primary tabular-nums">Sobhan 54% • Allalpatti 46%</p>
+            <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-secondary mt-1">96.8% avg exam score</p>
+          </div>
+        </article>
+      </section>
+
+      <!-- Charts & Branch Comparison -->
+      <section class="grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg">
+        <!-- Monthly Revenue & Enrollment Chart -->
+        <div class="lg:col-span-8 bg-light-surface-container-lowest rounded-lg p-gutter-lg border border-light-outline-variant/60 shadow-sm flex flex-col gap-gutter-md">
+          <div class="flex flex-wrap items-center justify-between gap-gutter-sm">
+            <div>
+              <h2 data-design-text-token="title-lg" class="font-title text-title-lg text-light-primary">Monthly Revenue &amp; Enrollment Trend</h2>
+              <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Jun – Nov 2026 (Darbhanga Campuses + Online)</p>
+            </div>
+            <div class="flex items-center gap-gutter-md">
+              <span class="inline-flex items-center gap-1.5 font-label text-label-sm text-light-on-surface-variant"><span class="w-2.5 h-2.5 rounded-full bg-light-secondary"></span>Revenue</span>
+              <span class="inline-flex items-center gap-1.5 font-label text-label-sm text-light-on-surface-variant"><span class="w-2.5 h-2.5 rounded-full bg-light-tertiary"></span>Admissions</span>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-6 gap-gutter-md items-end h-52 pt-gutter-md border-b border-light-outline-variant/40 pb-2">
+            <div class="flex flex-col items-center gap-2 h-full justify-end">
+              <div class="w-full flex items-end justify-center gap-1 h-40">
+                <div class="w-5 bg-light-secondary rounded-t h-24"></div>
+                <div class="w-5 bg-light-tertiary rounded-t h-16"></div>
+              </div>
+              <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">Jun</span>
+            </div>
+            <div class="flex flex-col items-center gap-2 h-full justify-end">
+              <div class="w-full flex items-end justify-center gap-1 h-40">
+                <div class="w-5 bg-light-secondary rounded-t h-28"></div>
+                <div class="w-5 bg-light-tertiary rounded-t h-20"></div>
+              </div>
+              <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">Jul</span>
+            </div>
+            <div class="flex flex-col items-center gap-2 h-full justify-end">
+              <div class="w-full flex items-end justify-center gap-1 h-40">
+                <div class="w-5 bg-light-secondary rounded-t h-32"></div>
+                <div class="w-5 bg-light-tertiary rounded-t h-24"></div>
+              </div>
+              <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">Aug</span>
+            </div>
+            <div class="flex flex-col items-center gap-2 h-full justify-end">
+              <div class="w-full flex items-end justify-center gap-1 h-40">
+                <div class="w-5 bg-light-secondary rounded-t h-30"></div>
+                <div class="w-5 bg-light-tertiary rounded-t h-20"></div>
+              </div>
+              <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">Sep</span>
+            </div>
+            <div class="flex flex-col items-center gap-2 h-full justify-end">
+              <div class="w-full flex items-end justify-center gap-1 h-40">
+                <div class="w-5 bg-light-secondary rounded-t h-36"></div>
+                <div class="w-5 bg-light-tertiary rounded-t h-28"></div>
+              </div>
+              <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">Oct</span>
+            </div>
+            <div class="flex flex-col items-center gap-2 h-full justify-end">
+              <div class="w-full flex items-end justify-center gap-1 h-40">
+                <div class="w-5 bg-light-secondary rounded-t h-40"></div>
+                <div class="w-5 bg-light-tertiary rounded-t h-32"></div>
+              </div>
+              <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-primary font-bold">Nov</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Branch Comparison -->
+        <div class="lg:col-span-4 bg-light-surface-container-lowest rounded-lg p-gutter-lg border border-light-outline-variant/60 shadow-sm flex flex-col justify-between gap-gutter-md">
+          <div>
+            <h2 data-design-text-token="title-lg" class="font-title text-title-lg text-light-primary">Branch Comparison</h2>
+            <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Live enrollment &amp; fee recovery</p>
+          </div>
+          <div class="flex flex-col gap-gutter-md">
+            <div class="p-gutter-md rounded bg-light-surface-container-low flex flex-col gap-gutter-xs">
+              <div class="flex items-center justify-between">
+                <span data-design-text-token="label-lg" class="font-label text-label-lg text-light-primary">Sobhan, Deeh Tola</span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-secondary tabular-nums">694 Students</span>
+              </div>
+              <div class="w-full h-2 rounded-full bg-light-surface-variant overflow-hidden">
+                <div class="h-full bg-light-secondary w-3/4 rounded-full"></div>
+              </div>
+              <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">95.2% attendance • ₹3.55L collected</span>
+            </div>
+
+            <div class="p-gutter-md rounded bg-light-surface-container-low flex flex-col gap-gutter-xs">
+              <div class="flex items-center justify-between">
+                <span data-design-text-token="label-lg" class="font-label text-label-lg text-light-primary">Allalpatti Branch</span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-tertiary tabular-nums">590 Students</span>
+              </div>
+              <div class="w-full h-2 rounded-full bg-light-surface-variant overflow-hidden">
+                <div class="h-full bg-light-tertiary w-2/3 rounded-full"></div>
+              </div>
+              <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">93.8% attendance • ₹2.87L collected</span>
+            </div>
+          </div>
+          <a href="../fee-management/FeeManagement.html" class="font-label text-label-md text-light-secondary hover:underline">View Branch Financial Report →</a>
+        </div>
+      </section>
+
+      <!-- Recent Admissions, Payments & Upcoming Live Classes -->
+      <section class="grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg">
+        <!-- Recent Admissions & Payments Table -->
+        <div class="lg:col-span-8">
+          <!-- COMPONENT: table-standard -->
+          <div data-component-id="table-standard" data-component-type="table" data-component-variant="standard" class="bg-light-surface-container-lowest rounded-lg border border-light-outline-variant/60 shadow-sm overflow-hidden">
+            <div class="px-gutter-lg py-gutter-md border-b border-light-outline-variant/40 flex items-center justify-between">
+              <h2 data-design-text-token="title-lg" class="font-title text-title-lg text-light-primary">Recent Admissions &amp; Fee Payments</h2>
+              <a href="../student-management/StudentManagement.html" class="font-label text-label-md text-light-secondary hover:underline">All Students</a>
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-left border-collapse">
+                <thead class="bg-light-surface-container-low border-b border-light-outline-variant/60">
+                  <tr>
+                    <th scope="col" class="px-gutter-md py-3 text-light-on-surface-variant"><span data-design-text-token="label-md" class="font-label text-label-md">Student</span></th>
+                    <th scope="col" class="px-gutter-md py-3 text-light-on-surface-variant"><span data-design-text-token="label-md" class="font-label text-label-md">Class &amp; Branch</span></th>
+                    <th scope="col" class="px-gutter-md py-3 text-light-on-surface-variant"><span data-design-text-token="label-md" class="font-label text-label-md">Fee Paid</span></th>
+                    <th scope="col" class="px-gutter-md py-3 text-light-on-surface-variant"><span data-design-text-token="label-md" class="font-label text-label-md">Status</span></th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-light-outline-variant/40">
+                  <tr class="hover:bg-light-surface-container-low/60">
+                    <td class="px-gutter-md py-3"><span data-design-text-token="body-md" class="font-body text-body-md font-medium text-light-on-surface">Aarav Kumar</span></td>
+                    <td class="px-gutter-md py-3"><span data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant">Class 10 CBSE • Sobhan</span></td>
+                    <td class="px-gutter-md py-3 tabular-nums"><span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface">₹3,200</span></td>
+                    <td class="px-gutter-md py-3"><span data-component-id="badge-success" data-component-type="badge" data-component-variant="success" class="inline-flex items-center px-2.5 py-0.5 rounded-full bg-success-container text-on-success-container font-label text-label-sm">Paid</span></td>
+                  </tr>
+                  <tr class="hover:bg-light-surface-container-low/60">
+                    <td class="px-gutter-md py-3"><span data-design-text-token="body-md" class="font-body text-body-md font-medium text-light-on-surface">Ananya Jha</span></td>
+                    <td class="px-gutter-md py-3"><span data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant">Class 12 Biology • Allalpatti</span></td>
+                    <td class="px-gutter-md py-3 tabular-nums"><span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface">₹4,500</span></td>
+                    <td class="px-gutter-md py-3"><span data-component-id="badge-success" data-component-type="badge" data-component-variant="success" class="inline-flex items-center px-2.5 py-0.5 rounded-full bg-success-container text-on-success-container font-label text-label-sm">Paid</span></td>
+                  </tr>
+                  <tr class="hover:bg-light-surface-container-low/60">
+                    <td class="px-gutter-md py-3"><span data-design-text-token="body-md" class="font-body text-body-md font-medium text-light-on-surface">Rohan Thakur</span></td>
+                    <td class="px-gutter-md py-3"><span data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant">Class 8 ICSE • Online Global</span></td>
+                    <td class="px-gutter-md py-3 tabular-nums"><span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface">₹1,800</span></td>
+                    <td class="px-gutter-md py-3"><span data-component-id="badge-warning" data-component-type="badge" data-component-variant="warning" class="inline-flex items-center px-2.5 py-0.5 rounded-full bg-warning-container text-on-warning-container font-label text-label-sm">Partial</span></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- Upcoming Classes & Notifications -->
+        <div class="lg:col-span-4 bg-light-surface-container-lowest rounded-lg p-gutter-lg border border-light-outline-variant/60 shadow-sm flex flex-col gap-gutter-md">
+          <h2 data-design-text-token="title-lg" class="font-title text-title-lg text-light-primary">Upcoming Live Classes</h2>
+          <div class="flex flex-col gap-gutter-sm">
+            <div class="p-gutter-md rounded bg-light-surface-container-low flex items-center justify-between gap-gutter-sm">
+              <div>
+                <p data-design-text-token="label-lg" class="font-label text-label-lg text-light-primary">Class 12 Biology</p>
+                <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Dr. Mishra • 04:00 PM</p>
+              </div>
+              <a href="../virtual-live-classroom/VirtualLiveClassroom.html" class="shrink-0 px-3 py-1.5 rounded bg-light-tertiary text-light-on-tertiary font-label text-label-sm">Join</a>
+            </div>
+            <div class="p-gutter-md rounded bg-light-surface-container-low flex items-center justify-between gap-gutter-sm">
+              <div>
+                <p data-design-text-token="label-lg" class="font-label text-label-lg text-light-primary">Class 10 Math</p>
+                <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Prof. Narayan • 05:30 PM</p>
+              </div>
+              <a href="../virtual-live-classroom/VirtualLiveClassroom.html" class="shrink-0 px-3 py-1.5 rounded bg-light-secondary text-light-on-secondary font-label text-label-sm">Open</a>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Feature Access Control System (Paid vs. Free) -->
+      <section id="feature-access-control" class="bg-light-surface-container-lowest rounded-lg p-gutter-lg border border-light-outline-variant/60 shadow-sm flex flex-col gap-gutter-lg">
+        <div class="flex flex-wrap items-center justify-between gap-gutter-md border-b border-light-outline-variant/40 pb-gutter-md">
+          <div class="flex items-center gap-gutter-md">
+            <span class="w-11 h-11 rounded-md bg-light-primary text-light-on-primary flex items-center justify-center shrink-0">
+              <span class="material-symbols-outlined text-[24px]">vpn_key</span>
+            </span>
+            <div>
+              <h2 data-design-text-token="title-lg" class="font-title text-title-lg text-light-primary">Feature Access Control (Paid vs. Free)</h2>
+              <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Toggle tests, courses, and science labs between Free Open Access and Paid / Locked status across student portals</p>
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-gutter-sm">
+            <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-success-container text-on-success-container font-label text-label-sm">
+              <span class="material-symbols-outlined text-[15px]">lock_open</span>
+              <span id="fac-free-count" class="tabular-nums">3 Free</span>
+            </span>
+            <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-warning-container text-on-warning-container font-label text-label-sm">
+              <span class="material-symbols-outlined text-[15px]">lock</span>
+              <span id="fac-paid-count" class="tabular-nums">3 Paid / Locked</span>
+            </span>
+          </div>
+        </div>
+
+        <!-- Access Control Cards: Tests, Courses & Labs -->
+        <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-gutter-md items-stretch">
+          <!-- 1. Online Examination & Mock Tests (Paid) -->
+          <article data-fac-id="mock-tests" data-state="paid" class="fac-card rounded-lg p-gutter-md border border-warning/40 bg-warning-container/15 flex flex-col justify-between gap-gutter-sm h-full">
+            <div class="flex flex-col gap-gutter-xs">
+              <div class="flex items-center justify-between gap-2">
+                <span class="font-label text-label-sm text-light-on-surface-variant">TESTS • EXAMINATIONS</span>
+                <span class="fac-badge inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-warning-container text-on-warning-container font-label text-label-sm">
+                  <span class="fac-icon material-symbols-outlined text-[14px]">lock</span>
+                  <span>Paid • Locked</span>
+                </span>
+              </div>
+              <h3 data-design-text-token="title-md" class="font-title text-title-md text-light-primary">Online Exam &amp; Mock Tests</h3>
+              <p data-design-text-token="body-sm" class="fac-desc font-body text-body-sm text-light-on-surface-variant">Locked for unpaid students; requires active tuition plan.</p>
+            </div>
+            <div class="pt-gutter-xs border-t border-light-outline-variant/40 flex items-center justify-between gap-2">
+              <span class="font-mono text-mono-sm text-light-on-surface-variant">Student &amp; Intl Portals</span>
+              <button type="button" onclick="toggleFeatureAccess(this)" class="fac-btn px-3 py-1.5 rounded bg-light-primary text-light-on-primary hover:bg-light-secondary font-label text-label-sm cursor-pointer">Set Free</button>
+            </div>
+          </article>
+
+          <!-- 2. Chapter-Wise Practice Quizzes (Free) -->
+          <article data-fac-id="practice-quizzes" data-state="free" class="fac-card rounded-lg p-gutter-md border border-success/40 bg-light-surface flex flex-col justify-between gap-gutter-sm h-full">
+            <div class="flex flex-col gap-gutter-xs">
+              <div class="flex items-center justify-between gap-2">
+                <span class="font-label text-label-sm text-light-on-surface-variant">TESTS • PRACTICE</span>
+                <span class="fac-badge inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-success-container text-on-success-container font-label text-label-sm">
+                  <span class="fac-icon material-symbols-outlined text-[14px]">lock_open</span>
+                  <span>Free Access</span>
+                </span>
+              </div>
+              <h3 data-design-text-token="title-md" class="font-title text-title-md text-light-primary">Chapter Practice Quizzes</h3>
+              <p data-design-text-token="body-sm" class="fac-desc font-body text-body-sm text-light-on-surface-variant">Open to all registered and trial students.</p>
+            </div>
+            <div class="pt-gutter-xs border-t border-light-outline-variant/40 flex items-center justify-between gap-2">
+              <span class="font-mono text-mono-sm text-light-on-surface-variant">All Branches</span>
+              <button type="button" onclick="toggleFeatureAccess(this)" class="fac-btn px-3 py-1.5 rounded bg-light-surface-container text-light-on-surface hover:bg-light-surface-container-high font-label text-label-sm cursor-pointer">Set Paid</button>
+            </div>
+          </article>
+
+          <!-- 3. CBSE & ICSE Core Courses (Free) -->
+          <article data-fac-id="core-courses" data-state="free" class="fac-card rounded-lg p-gutter-md border border-success/40 bg-light-surface flex flex-col justify-between gap-gutter-sm h-full">
+            <div class="flex flex-col gap-gutter-xs">
+              <div class="flex items-center justify-between gap-2">
+                <span class="font-label text-label-sm text-light-on-surface-variant">COURSES • DOMESTIC</span>
+                <span class="fac-badge inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-success-container text-on-success-container font-label text-label-sm">
+                  <span class="fac-icon material-symbols-outlined text-[14px]">lock_open</span>
+                  <span>Free Access</span>
+                </span>
+              </div>
+              <h3 data-design-text-token="title-md" class="font-title text-title-md text-light-primary">CBSE &amp; ICSE Core Courses</h3>
+              <p data-design-text-token="body-sm" class="fac-desc font-body text-body-sm text-light-on-surface-variant">Open access to foundation study notes and lectures.</p>
+            </div>
+            <div class="pt-gutter-xs border-t border-light-outline-variant/40 flex items-center justify-between gap-2">
+              <span class="font-mono text-mono-sm text-light-on-surface-variant">Classes 4–12</span>
+              <button type="button" onclick="toggleFeatureAccess(this)" class="fac-btn px-3 py-1.5 rounded bg-light-surface-container text-light-on-surface hover:bg-light-surface-container-high font-label text-label-sm cursor-pointer">Set Paid</button>
+            </div>
+          </article>
+
+          <!-- 4. IGCSE & A-Level International Courses (Paid) -->
+          <article data-fac-id="intl-courses" data-state="paid" class="fac-card rounded-lg p-gutter-md border border-warning/40 bg-warning-container/15 flex flex-col justify-between gap-gutter-sm h-full">
+            <div class="flex flex-col gap-gutter-xs">
+              <div class="flex items-center justify-between gap-2">
+                <span class="font-label text-label-sm text-light-on-surface-variant">COURSES • GLOBAL</span>
+                <span class="fac-badge inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-warning-container text-on-warning-container font-label text-label-sm">
+                  <span class="fac-icon material-symbols-outlined text-[14px]">lock</span>
+                  <span>Paid • Locked</span>
+                </span>
+              </div>
+              <h3 data-design-text-token="title-md" class="font-title text-title-md text-light-primary">IGCSE &amp; A-Level Courses</h3>
+              <p data-design-text-token="body-sm" class="fac-desc font-body text-body-sm text-light-on-surface-variant">Locked behind Global Science &amp; Test Plan subscription.</p>
+            </div>
+            <div class="pt-gutter-xs border-t border-light-outline-variant/40 flex items-center justify-between gap-2">
+              <span class="font-mono text-mono-sm text-light-on-surface-variant">International Portal</span>
+              <button type="button" onclick="toggleFeatureAccess(this)" class="fac-btn px-3 py-1.5 rounded bg-light-primary text-light-on-primary hover:bg-light-secondary font-label text-label-sm cursor-pointer">Set Free</button>
+            </div>
+          </article>
+
+          <!-- 5. 2D & 3D Virtual Science Labs (Paid) -->
+          <article data-fac-id="science-labs" data-state="paid" class="fac-card rounded-lg p-gutter-md border border-warning/40 bg-warning-container/15 flex flex-col justify-between gap-gutter-sm h-full">
+            <div class="flex flex-col gap-gutter-xs">
+              <div class="flex items-center justify-between gap-2">
+                <span class="font-label text-label-sm text-light-on-surface-variant">LABS • INTERACTIVE</span>
+                <span class="fac-badge inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-warning-container text-on-warning-container font-label text-label-sm">
+                  <span class="fac-icon material-symbols-outlined text-[14px]">lock</span>
+                  <span>Paid • Locked</span>
+                </span>
+              </div>
+              <h3 data-design-text-token="title-md" class="font-title text-title-md text-light-primary">2D &amp; 3D Science Labs</h3>
+              <p data-design-text-token="body-sm" class="fac-desc font-body text-body-sm text-light-on-surface-variant">Locked for free-tier users; full Physics, Chem &amp; Bio access.</p>
+            </div>
+            <div class="pt-gutter-xs border-t border-light-outline-variant/40 flex items-center justify-between gap-2">
+              <span class="font-mono text-mono-sm text-light-on-surface-variant">Virtual Science Lab</span>
+              <button type="button" onclick="toggleFeatureAccess(this)" class="fac-btn px-3 py-1.5 rounded bg-light-primary text-light-on-primary hover:bg-light-secondary font-label text-label-sm cursor-pointer">Set Free</button>
+            </div>
+          </article>
+
+          <!-- 6. Introductory Lab Demos (Free) -->
+          <article data-fac-id="lab-demos" data-state="free" class="fac-card rounded-lg p-gutter-md border border-success/40 bg-light-surface flex flex-col justify-between gap-gutter-sm h-full">
+            <div class="flex flex-col gap-gutter-xs">
+              <div class="flex items-center justify-between gap-2">
+                <span class="font-label text-label-sm text-light-on-surface-variant">LABS • DEMO</span>
+                <span class="fac-badge inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-success-container text-on-success-container font-label text-label-sm">
+                  <span class="fac-icon material-symbols-outlined text-[14px]">lock_open</span>
+                  <span>Free Access</span>
+                </span>
+              </div>
+              <h3 data-design-text-token="title-md" class="font-title text-title-md text-light-primary">Introductory Lab Demos</h3>
+              <p data-design-text-token="body-sm" class="fac-desc font-body text-body-sm text-light-on-surface-variant">Open sample simulations for Newton&#39;s Law &amp; Cell 3D.</p>
+            </div>
+            <div class="pt-gutter-xs border-t border-light-outline-variant/40 flex items-center justify-between gap-2">
+              <span class="font-mono text-mono-sm text-light-on-surface-variant">Public &amp; Trial</span>
+              <button type="button" onclick="toggleFeatureAccess(this)" class="fac-btn px-3 py-1.5 rounded bg-light-surface-container text-light-on-surface hover:bg-light-surface-container-high font-label text-label-sm cursor-pointer">Set Paid</button>
+            </div>
+          </article>
+        </div>
+
+        <!-- Live Student-Facing Lock/Free Preview Strip -->
+        <div class="p-gutter-md rounded-md bg-light-surface-container-low border border-light-outline-variant/60 flex flex-col gap-gutter-sm">
+          <div class="flex items-center justify-between">
+            <span data-design-text-token="label-md" class="font-label text-label-md text-light-primary">Student Portal Visibility Preview</span>
+            <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Updates live as you toggle modules above</span>
+          </div>
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-gutter-sm">
+            <div id="preview-mock-tests" class="p-3 rounded bg-light-surface-container border border-warning/40 flex items-center justify-between gap-2 opacity-85">
+              <div class="flex items-center gap-2 min-w-0">
+                <span class="material-symbols-outlined text-warning shrink-0">lock</span>
+                <span class="font-label text-label-md text-light-on-surface truncate">Mock Tests</span>
+              </div>
+              <span class="px-2 py-0.5 rounded bg-warning-container text-on-warning-container font-label text-label-sm shrink-0">Locked • Paid</span>
+            </div>
+            <div id="preview-core-courses" class="p-3 rounded bg-light-surface-container-lowest border border-success/40 flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2 min-w-0">
+                <span class="material-symbols-outlined text-success shrink-0">lock_open</span>
+                <span class="font-label text-label-md text-light-primary truncate">Core Courses</span>
+              </div>
+              <span class="px-2 py-0.5 rounded bg-success-container text-on-success-container font-label text-label-sm shrink-0">Free</span>
+            </div>
+            <div id="preview-science-labs" class="p-3 rounded bg-light-surface-container border border-warning/40 flex items-center justify-between gap-2 opacity-85">
+              <div class="flex items-center gap-2 min-w-0">
+                <span class="material-symbols-outlined text-warning shrink-0">lock</span>
+                <span class="font-label text-label-md text-light-on-surface truncate">3D Science Labs</span>
+              </div>
+              <span class="px-2 py-0.5 rounded bg-warning-container text-on-warning-container font-label text-label-sm shrink-0">Locked • Paid</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Student Enrollment Notification Center & Granular Access Control -->
+      <section id="enrollment-notifications" class="grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-start">
+        <!-- Left 5 Cols: Student Enrollment Notification Center -->
+        <div class="lg:col-span-5 bg-light-surface-container-lowest rounded-lg p-gutter-lg border border-light-outline-variant/60 shadow-sm flex flex-col gap-gutter-md">
+          <div class="flex items-center justify-between border-b border-light-outline-variant/40 pb-gutter-sm">
+            <div class="flex items-center gap-gutter-sm">
+              <span class="w-9 h-9 rounded-md bg-light-tertiary-container text-light-on-tertiary-container flex items-center justify-center shrink-0">
+                <span class="material-symbols-outlined text-[20px]">notifications_active</span>
+              </span>
+              <div>
+                <h2 data-design-text-token="title-md" class="font-title text-title-md text-light-primary">Enrollment Notification Center</h2>
+                <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Recent student admissions &amp; plan activations</p>
+              </div>
+            </div>
+            <span class="px-2.5 py-0.5 rounded-full bg-light-tertiary text-light-on-tertiary font-label text-label-sm">3 New</span>
+          </div>
+
+          <div class="flex flex-col gap-gutter-sm">
+            <div class="p-gutter-sm rounded-md bg-light-surface-container-low border border-light-secondary/40 flex items-center justify-between gap-2">
+              <div class="min-w-0">
+                <p data-design-text-token="label-md" class="font-label text-label-md text-light-primary truncate">Riya Verma • New Enrollment</p>
+                <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Class 10 CBSE • Sobhan • 12m ago</p>
+              </div>
+              <button type="button" onclick="selectGranularStudent(&#39;riya&#39;)" class="shrink-0 px-2.5 py-1 rounded bg-light-primary text-light-on-primary hover:bg-light-secondary font-label text-label-sm cursor-pointer">Configure</button>
+            </div>
+
+            <div class="p-gutter-sm rounded-md bg-light-surface-container-low border border-light-outline-variant/50 flex items-center justify-between gap-2">
+              <div class="min-w-0">
+                <p data-design-text-token="label-md" class="font-label text-label-md text-light-primary truncate">Zara Al-Mansoor • Global Plan</p>
+                <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">IGCSE Gr 10 • Dubai • 1h ago</p>
+              </div>
+              <button type="button" onclick="selectGranularStudent(&#39;zara&#39;)" class="shrink-0 px-2.5 py-1 rounded bg-light-surface-container text-light-on-surface hover:bg-light-surface-container-high font-label text-label-sm cursor-pointer">Configure</button>
+            </div>
+
+            <div class="p-gutter-sm rounded-md bg-light-surface-container-low border border-light-outline-variant/50 flex items-center justify-between gap-2">
+              <div class="min-w-0">
+                <p data-design-text-token="label-md" class="font-label text-label-md text-light-primary truncate">Kabir Singh • Trial Signup</p>
+                <p data-design-text-token="body-sm" class="font-body text-body-sm text-warning">Class 12 Biology • Allalpatti • 3h ago</p>
+              </div>
+              <button type="button" onclick="selectGranularStudent(&#39;kabir&#39;)" class="shrink-0 px-2.5 py-1 rounded bg-light-surface-container text-light-on-surface hover:bg-light-surface-container-high font-label text-label-sm cursor-pointer">Configure</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right 7 Cols: Granular Per-Student Access Control Panel -->
+        <div class="lg:col-span-7 bg-light-surface-container-lowest rounded-lg border border-light-outline-variant/60 shadow-sm overflow-hidden flex flex-col">
+          <div class="px-gutter-lg py-gutter-md border-b border-light-outline-variant/40 flex flex-wrap items-center justify-between gap-gutter-sm">
+            <div>
+              <h2 data-design-text-token="title-lg" class="font-title text-title-lg text-light-primary">Granular Student Access Control</h2>
+              <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Assign Free or Paid status per test series, assignment, notes &amp; video lecture</p>
+            </div>
+            <select id="granular-student-select" onchange="selectGranularStudent(this.value)" aria-label="Select student for granular access" class="rounded border-light-outline-variant bg-light-surface text-label-md font-label text-light-primary py-1.5 pl-3 pr-8">
+              <option value="riya" selected>Riya Verma (Class 10 CBSE)</option>
+              <option value="zara">Zara Al-Mansoor (IGCSE Gr 10)</option>
+              <option value="kabir">Kabir Singh (Class 12 Bio)</option>
+            </select>
+          </div>
+
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse">
+              <thead class="bg-light-surface-container-low border-b border-light-outline-variant/60">
+                <tr>
+                  <th scope="col" class="px-gutter-md py-3 text-light-on-surface-variant font-label text-label-md">Category</th>
+                  <th scope="col" class="px-gutter-md py-3 text-light-on-surface-variant font-label text-label-md">Specific Resource</th>
+                  <th scope="col" class="px-gutter-md py-3 text-light-on-surface-variant font-label text-label-md">Status</th>
+                  <th scope="col" class="px-gutter-md py-3 text-light-on-surface-variant font-label text-label-md">Assign</th>
+                </tr>
+              </thead>
+              <tbody id="granular-access-body" class="divide-y divide-light-outline-variant/40">
+                <tr class="hover:bg-light-surface-container-low/60">
+                  <td class="px-gutter-md py-3 font-label text-label-sm text-light-secondary">Test Series</td>
+                  <td class="px-gutter-md py-3 font-body text-body-md text-light-primary font-medium">Pre-Board Full Mock Series</td>
+                  <td class="px-gutter-md py-3"><span class="px-2.5 py-0.5 rounded-full bg-warning-container text-on-warning-container font-label text-label-sm">Paid</span></td>
+                  <td class="px-gutter-md py-3"><button type="button" onclick="toggleStudentResource(0)" class="px-3 py-1 rounded bg-light-primary text-light-on-primary font-label text-label-sm cursor-pointer">Set Free</button></td>
+                </tr>
+                <tr class="hover:bg-light-surface-container-low/60">
+                  <td class="px-gutter-md py-3 font-label text-label-sm text-light-tertiary">Assignments</td>
+                  <td class="px-gutter-md py-3 font-body text-body-md text-light-primary font-medium">Carbon Compounds Worksheet</td>
+                  <td class="px-gutter-md py-3"><span class="px-2.5 py-0.5 rounded-full bg-success-container text-on-success-container font-label text-label-sm">Free</span></td>
+                  <td class="px-gutter-md py-3"><button type="button" onclick="toggleStudentResource(1)" class="px-3 py-1 rounded bg-light-surface-container text-light-on-surface font-label text-label-sm cursor-pointer">Set Paid</button></td>
+                </tr>
+                <tr class="hover:bg-light-surface-container-low/60">
+                  <td class="px-gutter-md py-3 font-label text-label-sm text-success">Notes</td>
+                  <td class="px-gutter-md py-3 font-body text-body-md text-light-primary font-medium">Human Heart &amp; Circulation PDF</td>
+                  <td class="px-gutter-md py-3"><span class="px-2.5 py-0.5 rounded-full bg-success-container text-on-success-container font-label text-label-sm">Free</span></td>
+                  <td class="px-gutter-md py-3"><button type="button" onclick="toggleStudentResource(2)" class="px-3 py-1 rounded bg-light-surface-container text-light-on-surface font-label text-label-sm cursor-pointer">Set Paid</button></td>
+                </tr>
+                <tr class="hover:bg-light-surface-container-low/60">
+                  <td class="px-gutter-md py-3 font-label text-label-sm text-light-primary">Video Lectures</td>
+                  <td class="px-gutter-md py-3 font-body text-body-md text-light-primary font-medium">Trigonometry &amp; 3D Bio HD</td>
+                  <td class="px-gutter-md py-3"><span class="px-2.5 py-0.5 rounded-full bg-warning-container text-on-warning-container font-label text-label-sm">Paid</span></td>
+                  <td class="px-gutter-md py-3"><button type="button" onclick="toggleStudentResource(3)" class="px-3 py-1 rounded bg-light-primary text-light-on-primary font-label text-label-sm cursor-pointer">Set Free</button></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- Pricing Management Interface (Per Class & Resource) -->
+      <section id="pricing-management" class="bg-light-surface-container-lowest rounded-lg p-gutter-lg border border-light-outline-variant/60 shadow-sm flex flex-col gap-gutter-md">
+        <div class="flex flex-wrap items-center justify-between gap-gutter-md border-b border-light-outline-variant/40 pb-gutter-md">
+          <div class="flex items-center gap-gutter-md">
+            <span class="w-11 h-11 rounded-md bg-light-secondary-container text-light-on-secondary-container flex items-center justify-center shrink-0">
+              <span class="material-symbols-outlined text-[24px]">sell</span>
+            </span>
+            <div>
+              <h2 data-design-text-token="title-lg" class="font-title text-title-lg text-light-primary">Pricing Management (Per Class &amp; Resource)</h2>
+              <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Manually set and update prices for test series, notes, video lectures, and courses by class</p>
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-gutter-sm">
+            <select id="pricing-class-select" onchange="loadClassPrices(this.value)" aria-label="Select class for pricing" class="rounded border-light-outline-variant bg-light-surface text-label-md font-label text-light-primary py-2 pl-3 pr-8">
+              <option value="c10" selected>Class 9–10 (CBSE / ICSE)</option>
+              <option value="c12">Class 11–12 (Science &amp; Bio)</option>
+              <option value="c48">Class 4–8 (Foundation)</option>
+              <option value="igcse">IGCSE / A-Level (Global)</option>
+            </select>
+            <button type="button" onclick="saveAllClassPrices()" class="inline-flex items-center gap-1.5 px-gutter-md py-2 rounded bg-light-primary text-light-on-primary hover:bg-light-secondary font-label text-label-md cursor-pointer">
+              <span class="material-symbols-outlined text-[18px]">save</span>
+              <span>Save All Prices</span>
+            </button>
+            <span id="pricing-save-badge" class="hidden px-2.5 py-1 rounded-full bg-success-container text-on-success-container font-label text-label-sm">Prices Updated</span>
+          </div>
+        </div>
+
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse">
+            <thead class="bg-light-surface-container-low border-b border-light-outline-variant/60">
+              <tr>
+                <th scope="col" class="px-gutter-md py-3 text-light-on-surface-variant font-label text-label-md">Category</th>
+                <th scope="col" class="px-gutter-md py-3 text-light-on-surface-variant font-label text-label-md">Resource / Package</th>
+                <th scope="col" class="px-gutter-md py-3 text-light-on-surface-variant font-label text-label-md">Billing Cycle</th>
+                <th scope="col" class="px-gutter-md py-3 text-light-on-surface-variant font-label text-label-md">Set Price (₹)</th>
+                <th scope="col" class="px-gutter-md py-3 text-light-on-surface-variant font-label text-label-md">Action</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-light-outline-variant/40">
+              <tr class="hover:bg-light-surface-container-low/60">
+                <td class="px-gutter-md py-3 font-label text-label-sm text-light-secondary">Test Series</td>
+                <td class="px-gutter-md py-3 font-body text-body-md text-light-primary font-medium">Full Syllabus Mock Test Series</td>
+                <td class="px-gutter-md py-3 font-body text-body-sm text-light-on-surface-variant">Per Term</td>
+                <td class="px-gutter-md py-3">
+                  <div class="inline-flex items-center gap-1.5">
+                    <span class="font-mono text-mono-sm text-light-on-surface-variant">₹</span>
+                    <input id="price-tests" type="number" value="1200" min="0" step="50" aria-label="Test Series Price" class="w-28 rounded border-light-outline-variant bg-light-surface font-mono text-mono-sm text-light-primary py-1.5 px-2.5 tabular-nums">
+                  </div>
+                </td>
+                <td class="px-gutter-md py-3"><button type="button" onclick="updateRowPrice(&#39;tests&#39;, this)" class="px-3 py-1.5 rounded bg-light-surface-container text-light-on-surface hover:bg-light-secondary hover:text-light-on-secondary font-label text-label-sm cursor-pointer">Update</button></td>
+              </tr>
+              <tr class="hover:bg-light-surface-container-low/60">
+                <td class="px-gutter-md py-3 font-label text-label-sm text-success">Notes</td>
+                <td class="px-gutter-md py-3 font-body text-body-md text-light-primary font-medium">Chapter-Wise PDF Study Notes Pack</td>
+                <td class="px-gutter-md py-3 font-body text-body-sm text-light-on-surface-variant">One-Time</td>
+                <td class="px-gutter-md py-3">
+                  <div class="inline-flex items-center gap-1.5">
+                    <span class="font-mono text-mono-sm text-light-on-surface-variant">₹</span>
+                    <input id="price-notes" type="number" value="650" min="0" step="50" aria-label="Notes Price" class="w-28 rounded border-light-outline-variant bg-light-surface font-mono text-mono-sm text-light-primary py-1.5 px-2.5 tabular-nums">
+                  </div>
+                </td>
+                <td class="px-gutter-md py-3"><button type="button" onclick="updateRowPrice(&#39;notes&#39;, this)" class="px-3 py-1.5 rounded bg-light-surface-container text-light-on-surface hover:bg-light-secondary hover:text-light-on-secondary font-label text-label-sm cursor-pointer">Update</button></td>
+              </tr>
+              <tr class="hover:bg-light-surface-container-low/60">
+                <td class="px-gutter-md py-3 font-label text-label-sm text-light-tertiary">Video Lectures</td>
+                <td class="px-gutter-md py-3 font-body text-body-md text-light-primary font-medium">HD Recorded &amp; Interactive Lectures</td>
+                <td class="px-gutter-md py-3 font-body text-body-sm text-light-on-surface-variant">Monthly</td>
+                <td class="px-gutter-md py-3">
+                  <div class="inline-flex items-center gap-1.5">
+                    <span class="font-mono text-mono-sm text-light-on-surface-variant">₹</span>
+                    <input id="price-videos" type="number" value="1800" min="0" step="50" aria-label="Video Lectures Price" class="w-28 rounded border-light-outline-variant bg-light-surface font-mono text-mono-sm text-light-primary py-1.5 px-2.5 tabular-nums">
+                  </div>
+                </td>
+                <td class="px-gutter-md py-3"><button type="button" onclick="updateRowPrice(&#39;videos&#39;, this)" class="px-3 py-1.5 rounded bg-light-surface-container text-light-on-surface hover:bg-light-secondary hover:text-light-on-secondary font-label text-label-sm cursor-pointer">Update</button></td>
+              </tr>
+              <tr class="hover:bg-light-surface-container-low/60">
+                <td class="px-gutter-md py-3 font-label text-label-sm text-light-primary">Courses</td>
+                <td class="px-gutter-md py-3 font-body text-body-md text-light-primary font-medium">Complete Annual Subject Course</td>
+                <td class="px-gutter-md py-3 font-body text-body-sm text-light-on-surface-variant">Monthly</td>
+                <td class="px-gutter-md py-3">
+                  <div class="inline-flex items-center gap-1.5">
+                    <span class="font-mono text-mono-sm text-light-on-surface-variant">₹</span>
+                    <input id="price-courses" type="number" value="3200" min="0" step="100" aria-label="Courses Price" class="w-28 rounded border-light-outline-variant bg-light-surface font-mono text-mono-sm text-light-primary py-1.5 px-2.5 tabular-nums">
+                  </div>
+                </td>
+                <td class="px-gutter-md py-3"><button type="button" onclick="updateRowPrice(&#39;courses&#39;, this)" class="px-3 py-1.5 rounded bg-light-surface-container text-light-on-surface hover:bg-light-secondary hover:text-light-on-secondary font-label text-label-sm cursor-pointer">Update</button></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Bulk WhatsApp Messaging Dashboard -->
+      <section id="whatsapp-messaging" class="bg-light-surface-container-lowest rounded-lg p-gutter-lg border border-light-outline-variant/60 shadow-sm flex flex-col gap-gutter-lg">
+        <div class="flex flex-wrap items-center justify-between gap-gutter-md border-b border-light-outline-variant/40 pb-gutter-md">
+          <div class="flex items-center gap-gutter-md">
+            <span class="w-11 h-11 rounded-md bg-success-container text-on-success-container flex items-center justify-center shrink-0">
+              <span class="material-symbols-outlined text-[24px]">chat</span>
+            </span>
+            <div>
+              <h2 data-design-text-token="title-lg" class="font-title text-title-lg text-light-primary">Bulk WhatsApp Messaging Dashboard</h2>
+              <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Select student groups and send one-click automated broadcasts</p>
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-gutter-sm">
+            <span data-design-text-token="label-sm" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-success-container text-on-success-container font-label text-label-sm">
+              <span class="w-2 h-2 rounded-full bg-success"></span>
+              <span>API Connected</span>
+            </span>
+            <span data-design-text-token="mono-sm" class="px-3 py-1 rounded-full bg-light-surface-container-low text-light-primary font-mono text-mono-sm tabular-nums">98.4% Delivery Rate</span>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-start">
+          <!-- Left 5 Cols: Student Group Selector -->
+          <div class="lg:col-span-5 flex flex-col gap-gutter-md">
+            <div class="flex items-center justify-between">
+              <h3 data-design-text-token="title-md" class="font-title text-title-md text-light-primary">1. Select Student Groups</h3>
+              <span id="wa-recipient-count" data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-secondary font-semibold tabular-nums">694 Selected</span>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-gutter-xs">
+              <label class="p-3 rounded-md border border-light-secondary bg-light-secondary-container/25 flex items-center justify-between gap-2 cursor-pointer">
+                <span class="flex items-center gap-gutter-sm">
+                  <input type="checkbox" checked data-count="694" onchange="updateWaCount()" class="wa-group rounded border-light-outline text-light-secondary focus:ring-light-secondary">
+                  <span data-design-text-token="label-md" class="font-label text-label-md text-light-primary">Sobhan, Deeh Tola Branch</span>
+                </span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant tabular-nums">694</span>
+              </label>
+
+              <label class="p-3 rounded-md border border-light-outline-variant/60 bg-light-surface-container-low flex items-center justify-between gap-2 cursor-pointer hover:border-light-secondary">
+                <span class="flex items-center gap-gutter-sm">
+                  <input type="checkbox" data-count="590" onchange="updateWaCount()" class="wa-group rounded border-light-outline text-light-secondary focus:ring-light-secondary">
+                  <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface">Allalpatti Branch</span>
+                </span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant tabular-nums">590</span>
+              </label>
+
+              <label class="p-3 rounded-md border border-light-outline-variant/60 bg-light-surface-container-low flex items-center justify-between gap-2 cursor-pointer hover:border-light-secondary">
+                <span class="flex items-center gap-gutter-sm">
+                  <input type="checkbox" data-count="214" onchange="updateWaCount()" class="wa-group rounded border-light-outline text-light-secondary focus:ring-light-secondary">
+                  <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface">Class 11–12 Biology Batch</span>
+                </span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant tabular-nums">214</span>
+              </label>
+
+              <label class="p-3 rounded-md border border-light-outline-variant/60 bg-light-surface-container-low flex items-center justify-between gap-2 cursor-pointer hover:border-light-secondary">
+                <span class="flex items-center gap-gutter-sm">
+                  <input type="checkbox" data-count="186" onchange="updateWaCount()" class="wa-group rounded border-light-outline text-light-secondary focus:ring-light-secondary">
+                  <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface">International Online Batch</span>
+                </span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant tabular-nums">186</span>
+              </label>
+
+              <label class="p-3 rounded-md border border-light-outline-variant/60 bg-light-surface-container-low flex items-center justify-between gap-2 cursor-pointer hover:border-light-secondary">
+                <span class="flex items-center gap-gutter-sm">
+                  <input type="checkbox" data-count="38" onchange="updateWaCount()" class="wa-group rounded border-light-outline text-light-secondary focus:ring-light-secondary">
+                  <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface">Fee Pending Reminder Group</span>
+                </span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-warning tabular-nums">38</span>
+              </label>
+            </div>
+          </div>
+
+          <!-- Right 7 Cols: One-Click Templates & Message Composer -->
+          <div class="lg:col-span-7 flex flex-col gap-gutter-md">
+            <h3 data-design-text-token="title-md" class="font-title text-title-md text-light-primary">2. One-Click Automated Templates</h3>
+
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-gutter-sm">
+              <button type="button" onclick="selectWaTemplate(&#39;festival&#39;, this)" class="wa-tpl p-3 rounded-md border-2 border-light-secondary bg-light-secondary-container/25 text-left flex flex-col gap-1 cursor-pointer">
+                <span class="material-symbols-outlined text-light-secondary text-[20px]">celebration</span>
+                <span data-design-text-token="label-md" class="font-label text-label-md text-light-primary">Festival Greetings</span>
+              </button>
+              <button type="button" onclick="selectWaTemplate(&#39;reminder&#39;, this)" class="wa-tpl p-3 rounded-md border border-light-outline-variant bg-light-surface-container-low hover:border-light-secondary text-left flex flex-col gap-1 cursor-pointer">
+                <span class="material-symbols-outlined text-light-tertiary text-[20px]">notifications_active</span>
+                <span data-design-text-token="label-md" class="font-label text-label-md text-light-primary">Course Reminders</span>
+              </button>
+              <button type="button" onclick="selectWaTemplate(&#39;batch&#39;, this)" class="wa-tpl p-3 rounded-md border border-light-outline-variant bg-light-surface-container-low hover:border-light-secondary text-left flex flex-col gap-1 cursor-pointer">
+                <span class="material-symbols-outlined text-success text-[20px]">campaign</span>
+                <span data-design-text-token="label-md" class="font-label text-label-md text-light-primary">New Batch Notice</span>
+              </button>
+            </div>
+
+            <label class="flex flex-col gap-gutter-xs">
+              <div class="flex items-center justify-between">
+                <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface">Automated Message Preview</span>
+                <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Supports {Student_Name} &amp; {Batch}</span>
+              </div>
+              <textarea id="wa-message" rows="4" class="w-full rounded-md border border-light-outline-variant bg-light-surface p-gutter-md text-body-md text-light-on-surface focus:border-light-secondary focus:ring-2 focus:ring-light-secondary/20">Warm festive greetings from Education Revolution Institute, {Student_Name}! Wishing you and your family joy, health, and continued academic excellence across your {Batch} studies.</textarea>
+            </label>
+
+            <div class="flex flex-wrap items-center justify-between gap-gutter-md pt-gutter-xs">
+              <p id="wa-status" data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Ready for one-click dispatch via verified institute sender.</p>
+              <button type="button" onclick="sendBulkWa()" data-component-id="button-with-icon" data-component-type="button" data-component-variant="with-icon" class="inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-2.5 rounded bg-light-secondary text-light-on-secondary hover:bg-light-primary transition-colors duration-state-change shadow-sm cursor-pointer">
+                <span class="material-symbols-outlined text-[18px]" aria-hidden="true">send</span>
+                <span data-design-text-token="label-lg" class="font-label text-label-lg">Send One-Click Broadcast</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 3. Automated Campaign Scheduler (Festivals & Special Occasions) -->
+        <div class="pt-gutter-lg border-t border-light-outline-variant/40 flex flex-col gap-gutter-md">
+          <div class="flex flex-wrap items-center justify-between gap-gutter-sm">
+            <div>
+              <h3 data-design-text-token="title-md" class="font-title text-title-md text-light-primary">3. Automated Campaign Scheduler (Festivals &amp; Special Occasions)</h3>
+              <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Pre-set automated campaigns with discount offers or batch notices for future dates</p>
+            </div>
+            <span data-design-text-token="label-sm" class="px-2.5 py-1 rounded-full bg-light-tertiary-container text-light-on-tertiary-container font-label text-label-sm">4 Campaigns Scheduled</span>
+          </div>
+
+          <!-- Scheduler Form -->
+          <div class="p-gutter-md rounded-md bg-light-surface-container-low border border-light-outline-variant/60 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-gutter-sm items-end">
+            <label class="lg:col-span-3 flex flex-col gap-1">
+              <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">Festival / Special Occasion</span>
+              <select id="sched-occasion" class="rounded border-light-outline-variant bg-light-surface-container-lowest text-body-md py-2">
+                <option value="Holi Festival Greeting">Holi Festival Greeting</option>
+                <option value="Diwali Celebration">Diwali Celebration</option>
+                <option value="National Science Day">National Science Day</option>
+                <option value="World Environment Day">World Environment Day</option>
+              </select>
+            </label>
+
+            <label class="lg:col-span-4 flex flex-col gap-1">
+              <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">Attach Offer or Batch Info</span>
+              <select id="sched-offer" class="rounded border-light-outline-variant bg-light-surface-container-lowest text-body-md py-2">
+                <option value="15% Early-Bird Admission Offer">15% Early-Bird Admission Offer</option>
+                <option value="20% Festive Tuition Waiver">20% Festive Tuition Waiver</option>
+                <option value="2027-28 Foundation Batch Info">2027-28 Foundation Batch Info</option>
+                <option value="Class 11–12 Biology Batch Info">Class 11–12 Biology Batch Info</option>
+                <option value="Free Interactive 3D Lab Demo">Free Interactive 3D Lab Demo</option>
+              </select>
+            </label>
+
+            <label class="lg:col-span-2 flex flex-col gap-1">
+              <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">Send Date</span>
+              <input id="sched-date" type="date" value="2027-03-25" class="rounded border-light-outline-variant bg-light-surface-container-lowest text-body-md py-2 font-mono text-mono-sm">
+            </label>
+
+            <label class="lg:col-span-1 flex flex-col gap-1">
+              <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">Time</span>
+              <input id="sched-time" type="time" value="09:00" class="rounded border-light-outline-variant bg-light-surface-container-lowest text-body-md py-2 font-mono text-mono-sm">
+            </label>
+
+            <div class="lg:col-span-2">
+              <button type="button" onclick="scheduleCampaign()" class="w-full inline-flex items-center justify-center gap-1.5 px-gutter-md py-2.5 rounded bg-light-primary text-light-on-primary hover:bg-light-secondary transition-colors duration-state-change font-label text-label-md cursor-pointer">
+                <span class="material-symbols-outlined text-[18px]">event_available</span>
+                <span>Schedule</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Scheduled Campaigns Queue -->
+          <div id="sched-list" class="grid grid-cols-1 md:grid-cols-2 gap-gutter-sm">
+            <div class="p-gutter-md rounded-md bg-light-surface border border-light-outline-variant/60 flex items-center justify-between gap-gutter-sm">
+              <div>
+                <p data-design-text-token="label-md" class="font-label text-label-md text-light-primary">National Science Day</p>
+                <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Offer: Free Interactive 3D Lab Demo • All Students</p>
+                <p data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-secondary tabular-nums mt-0.5">28 Feb 2027 • 09:00</p>
+              </div>
+              <span data-design-text-token="label-sm" class="shrink-0 px-2.5 py-0.5 rounded-full bg-light-secondary-container text-light-on-secondary-container font-label text-label-sm">Scheduled</span>
+            </div>
+
+            <div class="p-gutter-md rounded-md bg-light-surface border border-light-outline-variant/60 flex items-center justify-between gap-gutter-sm">
+              <div>
+                <p data-design-text-token="label-md" class="font-label text-label-md text-light-primary">Holi Festival Greeting</p>
+                <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Offer: 15% Early-Bird Admission Offer • Both Branches</p>
+                <p data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-secondary tabular-nums mt-0.5">25 Mar 2027 • 08:30</p>
+              </div>
+              <span data-design-text-token="label-sm" class="shrink-0 px-2.5 py-0.5 rounded-full bg-light-secondary-container text-light-on-secondary-container font-label text-label-sm">Scheduled</span>
+            </div>
+
+            <div class="p-gutter-md rounded-md bg-light-surface border border-light-outline-variant/60 flex items-center justify-between gap-gutter-sm">
+              <div>
+                <p data-design-text-token="label-md" class="font-label text-label-md text-light-primary">World Environment Day</p>
+                <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Batch: Class 11–12 Biology Batch Info • Intl &amp; Local</p>
+                <p data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-secondary tabular-nums mt-0.5">05 Jun 2027 • 09:00</p>
+              </div>
+              <span data-design-text-token="label-sm" class="shrink-0 px-2.5 py-0.5 rounded-full bg-light-secondary-container text-light-on-secondary-container font-label text-label-sm">Scheduled</span>
+            </div>
+
+            <div class="p-gutter-md rounded-md bg-light-surface border border-light-outline-variant/60 flex items-center justify-between gap-gutter-sm">
+              <div>
+                <p data-design-text-token="label-md" class="font-label text-label-md text-light-primary">Diwali Celebration</p>
+                <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Offer: 20% Festive Tuition Waiver • All Active</p>
+                <p data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-secondary tabular-nums mt-0.5">29 Oct 2027 • 10:00</p>
+              </div>
+              <span data-design-text-token="label-sm" class="shrink-0 px-2.5 py-0.5 rounded-full bg-light-secondary-container text-light-on-secondary-container font-label text-label-sm">Scheduled</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- 4. Branding & Automated Image Generator -->
+        <div class="pt-gutter-lg border-t border-light-outline-variant/40 flex flex-col gap-gutter-md">
+          <div class="flex flex-wrap items-center justify-between gap-gutter-sm">
+            <div>
+              <h3 data-design-text-token="title-md" class="font-title text-title-md text-light-primary">4. Branding &amp; Automated Image Generator</h3>
+              <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Auto-generate branded WhatsApp campaign posters with institute logo, tagline &amp; offer details</p>
+            </div>
+            <span id="poster-badge" data-design-text-token="label-sm" class="px-2.5 py-1 rounded-full bg-light-tertiary-container text-light-on-tertiary-container font-label text-label-sm">Ready to Attach</span>
+          </div>
+
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-stretch">
+            <!-- Generator Controls -->
+            <div class="lg:col-span-5 p-gutter-md rounded-md bg-light-surface-container-low border border-light-outline-variant/60 flex flex-col justify-between gap-gutter-md">
+              <div class="flex flex-col gap-gutter-sm">
+                <label class="flex flex-col gap-1">
+                  <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">Occasion / Festival Visual Theme</span>
+                  <select id="poster-occasion" onchange="generateCampaignPoster()" class="rounded border-light-outline-variant bg-light-surface-container-lowest text-body-md py-2">
+                    <option value="World Environment Day">World Environment Day</option>
+                    <option value="Holi Festival Greeting">Holi Festival Greeting</option>
+                    <option value="Diwali Celebration">Diwali Celebration</option>
+                    <option value="National Science Day">National Science Day</option>
+                  </select>
+                </label>
+
+                <label class="flex flex-col gap-1">
+                  <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">Offer / Batch Headline</span>
+                  <input id="poster-offer" type="text" value="15% Early-Bird Admission Offer • 2027-28 Batches" oninput="generateCampaignPoster()" class="rounded border-light-outline-variant bg-light-surface-container-lowest text-body-md py-2">
+                </label>
+
+                <div class="flex flex-col gap-1.5 pt-1">
+                  <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">Included Brand Elements</span>
+                  <div class="flex flex-wrap gap-2">
+                    <span data-design-text-token="label-sm" class="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-light-surface-container-lowest border border-light-outline-variant text-light-primary font-label text-label-sm">
+                      <span class="material-symbols-outlined text-[14px] text-success">check_circle</span><span>Institute Logo</span>
+                    </span>
+                    <span data-design-text-token="label-sm" class="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-light-surface-container-lowest border border-light-outline-variant text-light-primary font-label text-label-sm">
+                      <span class="material-symbols-outlined text-[14px] text-success">check_circle</span><span>Shape Your Future Today</span>
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="flex flex-wrap items-center gap-gutter-sm pt-gutter-sm border-t border-light-outline-variant/40">
+                <button type="button" onclick="generateCampaignPoster()" class="flex-1 inline-flex items-center justify-center gap-1.5 px-gutter-md py-2.5 rounded bg-light-tertiary text-light-on-tertiary hover:bg-light-primary transition-colors duration-state-change font-label text-label-md cursor-pointer">
+                  <span class="material-symbols-outlined text-[18px]">auto_awesome</span>
+                  <span>Generate</span>
+                </button>
+                <button type="button" onclick="attachPosterToBroadcast()" class="flex-1 inline-flex items-center justify-center gap-1.5 px-gutter-md py-2.5 rounded bg-light-secondary text-light-on-secondary hover:bg-light-primary transition-colors duration-state-change font-label text-label-md cursor-pointer">
+                  <span class="material-symbols-outlined text-[18px]">attach_file</span>
+                  <span>Attach</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Live Branded Campaign Image Preview -->
+            <div class="lg:col-span-7 rounded-lg bg-light-primary text-light-on-primary p-gutter-xl border border-light-outline-variant/60 shadow-sm flex flex-col justify-between gap-gutter-md">
+              <div class="flex items-center justify-between gap-gutter-md">
+                <div class="flex items-center gap-gutter-sm">
+                  <img src="https://lh3.googleusercontent.com/aida/ALJJyrDyJKIXWDBe4hg9ef5LKlZljXyQShGspqdCfUXmHkcjeRzmnvHlekj6CrzhNybpJHy7wwBftBZT7c5veF8rTvuPZSO-1KmRC4QRYcyJXH8NA8UTvvYxBHjhrImo6nPs4o2Znak-WuW89giQ3j-_uKVHFzPgT9XBbgLkdHRb2yvj11DS_myUPdTAr2Zc_DQsYnQY7F03Jvw9DAMT2OVbEu-F_QkiZ05U0gxdP-zn-kouVS7A5TdR38lTVJi4" alt="Education Revolution Institute Logo" class="w-12 h-12 rounded-md object-contain bg-light-surface-container-lowest p-0.5 shrink-0" data-stitch-original-src="005c5df2143fceb0===../../uploads/whatsapp-image-2026-07-04-at-11-12-27-am-404e62.jpg">
+                  <div>
+                    <p data-design-text-token="title-md" class="font-headline text-title-md tracking-tight">EDUCATION REVOLUTION INSTITUTE</p>
+                    <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-primary-container">Shape Your Future Today • Est. 2020</p>
+                  </div>
+                </div>
+                <span data-design-text-token="label-sm" class="px-2.5 py-1 rounded-full bg-light-tertiary text-light-on-tertiary font-label text-label-sm">WhatsApp Poster</span>
+              </div>
+
+              <div class="py-gutter-md border-y border-light-on-primary/15 flex flex-col gap-gutter-xs">
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-primary-container">SPECIAL OCCASION CAMPAIGN</span>
+                <h4 id="poster-title" data-design-text-token="headline-lg" class="font-headline text-headline-lg text-light-on-primary">World Environment Day</h4>
+                <p id="poster-subtitle" data-design-text-token="body-md" class="font-body text-body-md text-light-primary-container">Celebrating sustainability, curiosity &amp; scientific excellence with our global student community.</p>
+                <div class="mt-2 inline-flex items-center gap-2 self-start px-3.5 py-2 rounded-md bg-light-secondary text-light-on-secondary">
+                  <span class="material-symbols-outlined text-[18px]">local_offer</span>
+                  <span id="poster-offer-preview" data-design-text-token="label-md" class="font-label text-label-md">15% Early-Bird Admission Offer • 2027-28 Batches</span>
+                </div>
+              </div>
+
+              <div class="flex flex-wrap items-center justify-between gap-gutter-sm text-light-primary-container">
+                <span data-design-text-token="body-sm" class="font-body text-body-sm">Sobhan, Deeh Tola &amp; Allalpatti, Darbhanga • Online Global</span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm">CBSE • ICSE • IGCSE</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script>
+    const waTemplates = {
+      festival: 'Warm festive greetings from Education Revolution Institute, {Student_Name}! Wishing you and your family joy, health, and continued academic excellence across your {Batch} studies.',
+      reminder: 'Course Reminder: Dear {Student_Name}, your upcoming {Batch} revision class and practice test are scheduled on your portal. Please join 5 minutes early.',
+      batch: 'New Batch Announcement: Admissions are now open for 2027-28 CBSE, ICSE & Class 11–12 Biology batches at Sobhan & Allalpatti. Contact the institute desk to reserve a seat.'
+    };
+
+    const posterCopy = {
+      'World Environment Day': 'Celebrating sustainability, curiosity & scientific excellence with our global student community.',
+      'Holi Festival Greeting': 'Wishing every student and parent a vibrant, joyful Holi filled with learning and bright milestones.',
+      'Diwali Celebration': 'May the festival of lights illuminate your academic journey with knowledge, confidence, and success.',
+      'National Science Day': 'Honoring scientific discovery with live 3D Chemistry, Physics & Biology lab sessions for Classes 4–12.'
+    };
+
+    function updateWaCount() {
+      let total = 0;
+      document.querySelectorAll('.wa-group:checked').forEach(cb => {
+        total += parseInt(cb.dataset.count || '0', 10);
+      });
+      document.getElementById('wa-recipient-count').textContent = total.toLocaleString() + ' Selected';
+    }
+
+    function selectWaTemplate(key, btn) {
+      document.querySelectorAll('.wa-tpl').forEach(b => {
+        b.className = 'wa-tpl p-3 rounded-md border border-light-outline-variant bg-light-surface-container-low hover:border-light-secondary text-left flex flex-col gap-1 cursor-pointer';
+      });
+      btn.className = 'wa-tpl p-3 rounded-md border-2 border-light-secondary bg-light-secondary-container/25 text-left flex flex-col gap-1 cursor-pointer';
+      document.getElementById('wa-message').value = waTemplates[key];
+    }
+
+    function sendBulkWa() {
+      const countText = document.getElementById('wa-recipient-count').textContent;
+      const status = document.getElementById('wa-status');
+      status.textContent = 'Broadcast queued for ' + countText + ' recipients via WhatsApp Business API.';
+      status.className = 'font-body text-body-sm text-success font-semibold';
+    }
+
+    function scheduleCampaign() {
+      const occasion = document.getElementById('sched-occasion').value;
+      const offer = document.getElementById('sched-offer').value;
+      const dateVal = document.getElementById('sched-date').value;
+      const timeVal = document.getElementById('sched-time').value;
+      const list = document.getElementById('sched-list');
+
+      const card = document.createElement('div');
+      card.className = 'p-gutter-md rounded-md bg-light-surface border border-light-secondary flex items-center justify-between gap-gutter-sm';
+      card.innerHTML =
+        '<div>' +
+          '<p data-design-text-token="label-md" class="font-label text-label-md text-light-primary">' + occasion + '</p>' +
+          '<p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Attached: ' + offer + '</p>' +
+          '<p data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-secondary tabular-nums mt-0.5">' + dateVal + ' • ' + timeVal + '</p>' +
+        '</div>' +
+        '<span data-design-text-token="label-sm" class="shrink-0 px-2.5 py-0.5 rounded-full bg-success-container text-on-success-container font-label text-label-sm">Scheduled</span>';
+      list.prepend(card);
+    }
+
+    function generateCampaignPoster() {
+      const occasion = document.getElementById('poster-occasion').value;
+      const offer = document.getElementById('poster-offer').value || 'Admissions Open • 2027-28';
+      document.getElementById('poster-title').textContent = occasion;
+      document.getElementById('poster-subtitle').textContent = posterCopy[occasion] || posterCopy['World Environment Day'];
+      document.getElementById('poster-offer-preview').textContent = offer;
+      document.getElementById('poster-badge').textContent = 'Poster Generated';
+    }
+
+    function attachPosterToBroadcast() {
+      const badge = document.getElementById('poster-badge');
+      badge.textContent = 'Attached to Scheduled Broadcast';
+      badge.className = 'px-2.5 py-1 rounded-full bg-success-container text-on-success-container font-label text-label-sm';
+    }
+
+    function toggleFeatureAccess(btn) {
+      const card = btn.closest('.fac-card');
+      if (!card) return;
+      const isPaid = card.dataset.state === 'paid';
+      const nextState = isPaid ? 'free' : 'paid';
+      card.dataset.state = nextState;
+
+      const badge = card.querySelector('.fac-badge');
+      const icon = card.querySelector('.fac-icon');
+      const badgeText = badge.querySelector('span:last-child');
+      const desc = card.querySelector('.fac-desc');
+
+      if (nextState === 'free') {
+        card.className = 'fac-card rounded-lg p-gutter-md border border-success/40 bg-light-surface flex flex-col justify-between gap-gutter-sm h-full';
+        badge.className = 'fac-badge inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-success-container text-on-success-container font-label text-label-sm';
+        icon.textContent = 'lock_open';
+        badgeText.textContent = 'Free Access';
+        desc.textContent = 'Open to all registered and trial students.';
+        btn.textContent = 'Set Paid';
+        btn.className = 'fac-btn px-3 py-1.5 rounded bg-light-surface-container text-light-on-surface hover:bg-light-surface-container-high font-label text-label-sm cursor-pointer';
+      } else {
+        card.className = 'fac-card rounded-lg p-gutter-md border border-warning/40 bg-warning-container/15 flex flex-col justify-between gap-gutter-sm h-full';
+        badge.className = 'fac-badge inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-warning-container text-on-warning-container font-label text-label-sm';
+        icon.textContent = 'lock';
+        badgeText.textContent = 'Paid • Locked';
+        desc.textContent = 'Locked for unpaid students; requires active tuition plan.';
+        btn.textContent = 'Set Free';
+        btn.className = 'fac-btn px-3 py-1.5 rounded bg-light-primary text-light-on-primary hover:bg-light-secondary font-label text-label-sm cursor-pointer';
+      }
+
+      const previewEl = document.getElementById('preview-' + card.dataset.facId);
+      if (previewEl) {
+        const pIcon = previewEl.querySelector('.material-symbols-outlined');
+        const pPill = previewEl.querySelector('span:last-child');
+        if (nextState === 'free') {
+          previewEl.className = 'p-3 rounded bg-light-surface-container-lowest border border-success/40 flex items-center justify-between gap-2';
+          pIcon.textContent = 'lock_open';
+          pIcon.className = 'material-symbols-outlined text-success shrink-0';
+          pPill.textContent = 'Free';
+          pPill.className = 'px-2 py-0.5 rounded bg-success-container text-on-success-container font-label text-label-sm shrink-0';
+        } else {
+          previewEl.className = 'p-3 rounded bg-light-surface-container border border-warning/40 flex items-center justify-between gap-2 opacity-85';
+          pIcon.textContent = 'lock';
+          pIcon.className = 'material-symbols-outlined text-warning shrink-0';
+          pPill.textContent = 'Locked • Paid';
+          pPill.className = 'px-2 py-0.5 rounded bg-warning-container text-on-warning-container font-label text-label-sm shrink-0';
+        }
+      }
+
+      const cards = document.querySelectorAll('.fac-card');
+      let freeCount = 0;
+      let paidCount = 0;
+      cards.forEach(c => {
+        if (c.dataset.state === 'free') freeCount += 1;
+        else paidCount += 1;
+      });
+      document.getElementById('fac-free-count').textContent = freeCount + ' Free';
+      document.getElementById('fac-paid-count').textContent = paidCount + ' Paid / Locked';
+    }
+
+    let activeStudentKey = 'riya';
+    const studentResources = {
+      riya: [
+        { cat: 'Test Series', catCls: 'text-light-secondary', name: 'Pre-Board Full Mock Series', status: 'paid' },
+        { cat: 'Assignments', catCls: 'text-light-tertiary', name: 'Carbon Compounds Worksheet', status: 'free' },
+        { cat: 'Notes', catCls: 'text-success', name: 'Human Heart & Circulation PDF', status: 'free' },
+        { cat: 'Video Lectures', catCls: 'text-light-primary', name: 'Trigonometry & 3D Bio HD', status: 'paid' }
+      ],
+      zara: [
+        { cat: 'Test Series', catCls: 'text-light-secondary', name: 'IGCSE Physics Full Mock #4', status: 'free' },
+        { cat: 'Assignments', catCls: 'text-light-tertiary', name: 'Organic Chem Titration Sheet', status: 'free' },
+        { cat: 'Notes', catCls: 'text-success', name: 'IGCSE Paper 4 Diagram Pack', status: 'free' },
+        { cat: 'Video Lectures', catCls: 'text-light-primary', name: '3D Human Heart & Circulation', status: 'free' }
+      ],
+      kabir: [
+        { cat: 'Test Series', catCls: 'text-light-secondary', name: 'NEET Biology Unit Test Series', status: 'paid' },
+        { cat: 'Assignments', catCls: 'text-light-tertiary', name: 'DNA Replication Lab Sheet', status: 'paid' },
+        { cat: 'Notes', catCls: 'text-success', name: 'Genetics & Inheritance Demo PDF', status: 'free' },
+        { cat: 'Video Lectures', catCls: 'text-light-primary', name: 'PCR & Gel Electrophoresis HD', status: 'paid' }
+      ]
+    };
+
+    function renderGranularTable() {
+      const tbody = document.getElementById('granular-access-body');
+      if (!tbody) return;
+      const items = studentResources[activeStudentKey] || [];
+      tbody.innerHTML = items.map((item, idx) => {
+        const isFree = item.status === 'free';
+        const pillCls = isFree
+          ? 'px-2.5 py-0.5 rounded-full bg-success-container text-on-success-container font-label text-label-sm'
+          : 'px-2.5 py-0.5 rounded-full bg-warning-container text-on-warning-container font-label text-label-sm';
+        const btnCls = isFree
+          ? 'px-3 py-1 rounded bg-light-surface-container text-light-on-surface font-label text-label-sm cursor-pointer'
+          : 'px-3 py-1 rounded bg-light-primary text-light-on-primary font-label text-label-sm cursor-pointer';
+        return (
+          '<tr class="hover:bg-light-surface-container-low/60">' +
+            '<td class="px-gutter-md py-3 font-label text-label-sm ' + item.catCls + '">' + item.cat + '</td>' +
+            '<td class="px-gutter-md py-3 font-body text-body-md text-light-primary font-medium">' + item.name + '</td>' +
+            '<td class="px-gutter-md py-3"><span class="' + pillCls + '">' + (isFree ? 'Free' : 'Paid') + '</span></td>' +
+            '<td class="px-gutter-md py-3"><button type="button" onclick="toggleStudentResource(' + idx + ')" class="' + btnCls + '">' + (isFree ? 'Set Paid' : 'Set Free') + '</button></td>' +
+          '</tr>'
+        );
+      }).join('');
+    }
+
+    function selectGranularStudent(key) {
+      activeStudentKey = key;
+      const sel = document.getElementById('granular-student-select');
+      if (sel) sel.value = key;
+      renderGranularTable();
+    }
+
+    function toggleStudentResource(idx) {
+      const list = studentResources[activeStudentKey];
+      if (!list || !list[idx]) return;
+      list[idx].status = list[idx].status === 'free' ? 'paid' : 'free';
+      renderGranularTable();
+    }
+
+    let activeClassKey = 'c10';
+    const classPrices = {
+      c10: { tests: 1200, notes: 650, videos: 1800, courses: 3200 },
+      c12: { tests: 1600, notes: 850, videos: 2400, courses: 4500 },
+      c48: { tests: 800, notes: 450, videos: 1200, courses: 2200 },
+      igcse: { tests: 2800, notes: 1400, videos: 3600, courses: 6500 }
+    };
+
+    function loadClassPrices(cls) {
+      activeClassKey = cls;
+      const p = classPrices[cls] || classPrices.c10;
+      document.getElementById('price-tests').value = p.tests;
+      document.getElementById('price-notes').value = p.notes;
+      document.getElementById('price-videos').value = p.videos;
+      document.getElementById('price-courses').value = p.courses;
+      const badge = document.getElementById('pricing-save-badge');
+      if (badge) badge.classList.add('hidden');
+    }
+
+    function updateRowPrice(field, btn) {
+      const input = document.getElementById('price-' + field);
+      if (!input) return;
+      classPrices[activeClassKey][field] = parseInt(input.value || '0', 10);
+      btn.textContent = 'Saved';
+      btn.className = 'px-3 py-1.5 rounded bg-success-container text-on-success-container font-label text-label-sm cursor-pointer';
+      setTimeout(() => {
+        btn.textContent = 'Update';
+        btn.className = 'px-3 py-1.5 rounded bg-light-surface-container text-light-on-surface hover:bg-light-secondary hover:text-light-on-secondary font-label text-label-sm cursor-pointer';
+      }, 1500);
+    }
+
+    function saveAllClassPrices() {
+      classPrices[activeClassKey] = {
+        tests: parseInt(document.getElementById('price-tests').value || '0', 10),
+        notes: parseInt(document.getElementById('price-notes').value || '0', 10),
+        videos: parseInt(document.getElementById('price-videos').value || '0', 10),
+        courses: parseInt(document.getElementById('price-courses').value || '0', 10)
+      };
+      const badge = document.getElementById('pricing-save-badge');
+      if (badge) badge.classList.remove('hidden');
+    }
+  </script>
+
+
+</body></html>

@@ -1,0 +1,441 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Fee Management — Education Revolution Institute</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="1eb2f525bfa9445d===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'success': '#15803D',
+        'on-success': '#FFFFFF',
+        'success-container': '#DCFCE7',
+        'on-success-container': '#14532D',
+        'warning': '#B45309',
+        'on-warning': '#FFFFFF',
+        'warning-container': '#FEF3C7',
+        'on-warning-container': '#78350F',
+        'light-primary': '#0F294A',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#D5E3FF',
+        'light-on-primary-container': '#001B3B',
+        'light-secondary': '#1D4ED8',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#DCE1FF',
+        'light-on-secondary-container': '#001551',
+        'light-tertiary': '#5A00C6',
+        'light-on-tertiary': '#FFFFFF',
+        'light-tertiary-container': '#EADDFF',
+        'light-on-tertiary-container': '#25005A',
+        'light-error': '#BA1A1A',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FFDAD6',
+        'light-on-error-container': '#93000A',
+        'light-background': '#F5F7FA',
+        'light-on-background': '#1B1B1E',
+        'light-surface': '#FAF9FC',
+        'light-surface-dim': '#DBD9DD',
+        'light-surface-bright': '#FFFFFF',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#F5F3F6',
+        'light-surface-container': '#EFEDF1',
+        'light-surface-container-high': '#E9E7EB',
+        'light-surface-container-highest': '#E3E2E5',
+        'light-on-surface': '#1B1B1E',
+        'light-surface-variant': '#E0E2EB',
+        'light-on-surface-variant': '#44474E',
+        'light-outline': '#74777F',
+        'light-outline-variant': '#C4C6CF',
+        'light-inverse-surface': '#2F3033',
+        'light-inverse-on-surface': '#F2F0F3',
+        'light-inverse-primary': '#B0C8F1',
+        'dark-primary': '#B0C8F1',
+        'dark-on-primary': '#183152',
+        'dark-primary-container': '#0F294A',
+        'dark-on-primary-container': '#D5E3FF',
+        'dark-secondary': '#B7C4FF',
+        'dark-on-secondary': '#002682',
+        'dark-secondary-container': '#0039B5',
+        'dark-on-secondary-container': '#DCE1FF',
+        'dark-tertiary': '#D2BBFF',
+        'dark-on-tertiary': '#3F008E',
+        'dark-tertiary-container': '#35007B',
+        'dark-on-tertiary-container': '#EADDFF',
+        'dark-error': '#FFB4AB',
+        'dark-on-error': '#690005',
+        'dark-error-container': '#93000A',
+        'dark-on-error-container': '#FFDAD6',
+        'dark-background': '#121316',
+        'dark-on-background': '#E3E2E5',
+        'dark-surface': '#121316',
+        'dark-surface-dim': '#121316',
+        'dark-surface-bright': '#38393C',
+        'dark-surface-container-lowest': '#0D0E11',
+        'dark-surface-container-low': '#1B1B1E',
+        'dark-surface-container': '#1F2022',
+        'dark-surface-container-high': '#292A2D',
+        'dark-surface-container-highest': '#343537',
+        'dark-on-surface': '#E3E2E5',
+        'dark-surface-variant': '#44474E',
+        'dark-on-surface-variant': '#C4C6CF',
+        'dark-outline': '#8E9199',
+        'dark-outline-variant': '#44474E',
+        'dark-inverse-surface': '#E3E2E5',
+        'dark-inverse-on-surface': '#2F3033',
+        'dark-inverse-primary': '#485F83',
+      },
+      borderRadius: {
+        'sm': '4px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '48px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Alata"', 'sans-serif'],
+        'headline': ['"Alata"', 'sans-serif'],
+        'title': ['"Instrument Sans"', 'sans-serif'],
+        'body': ['"Instrument Sans"', 'sans-serif'],
+        'label': ['"Instrument Sans"', 'sans-serif'],
+        'mono': ['"Spline Sans Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['48px', { lineHeight: '56px', letterSpacing: '-0.5px', fontWeight: '400' }],
+        'display-lg-mobile': ['32px', { lineHeight: '40px', letterSpacing: '-0.25px', fontWeight: '400' }],
+        'display-md': ['36px', { lineHeight: '44px', letterSpacing: '-0.25px', fontWeight: '400' }],
+        'display-md-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.15px', fontWeight: '400' }],
+        'headline-lg': ['28px', { lineHeight: '36px', letterSpacing: '0px', fontWeight: '400' }],
+        'headline-md': ['22px', { lineHeight: '28px', letterSpacing: '0px', fontWeight: '400' }],
+        'title-lg': ['18px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '600' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.3px', fontWeight: '600' }],
+        'mono-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '220ms',
+        'surface-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Alata&amp;family=Instrument+Sans:wght@400;500;600;700&amp;family=Spline+Sans+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>.material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }</style>
+</head>
+<body class="bg-light-background text-light-on-background font-body min-h-screen flex">
+
+  <!-- Persistent ERP Sidebar (Shell Parity) -->
+  <aside class="w-64 shrink-0 bg-light-primary text-light-on-primary min-h-screen hidden lg:flex flex-col justify-between border-r border-light-outline-variant/20">
+    <div class="p-gutter-md flex flex-col gap-gutter-md">
+      <a href="../public-homepage/PublicHomepage.html" class="flex items-center gap-gutter-sm px-2 py-1">
+        <img src="https://lh3.googleusercontent.com/aida/ALJJyrDyJKIXWDBe4hg9ef5LKlZljXyQShGspqdCfUXmHkcjeRzmnvHlekj6CrzhNybpJHy7wwBftBZT7c5veF8rTvuPZSO-1KmRC4QRYcyJXH8NA8UTvvYxBHjhrImo6nPs4o2Znak-WuW89giQ3j-_uKVHFzPgT9XBbgLkdHRb2yvj11DS_myUPdTAr2Zc_DQsYnQY7F03Jvw9DAMT2OVbEu-F_QkiZ05U0gxdP-zn-kouVS7A5TdR38lTVJi4" alt="Education Revolution Institute Logo" class="w-10 h-10 rounded-md object-contain bg-light-surface-container-lowest p-0.5 shrink-0" data-stitch-original-src="005c5df2143fceb0===../../uploads/whatsapp-image-2026-07-04-at-11-12-27-am-404e62.jpg">
+        <div>
+          <span data-design-text-token="label-lg" class="font-headline text-label-lg block leading-tight">EDU REVOLUTION</span>
+          <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-primary-container block">MULTI-BRANCH ERP</span>
+        </div>
+      </a>
+
+      <nav class="flex flex-col gap-1" aria-label="Admin navigation">
+        <a href="../admin-dashboard/AdminDashboard.html" class="flex items-center gap-gutter-sm px-3 py-2 rounded text-light-primary-container hover:bg-light-on-primary/10 font-label text-label-md">
+          <span class="material-symbols-outlined text-title-md">dashboard</span><span>Dashboard</span>
+        </a>
+        <a href="#" class="flex items-center gap-gutter-sm px-3 py-2 rounded text-light-primary-container hover:bg-light-on-primary/10 font-label text-label-md">
+          <span class="material-symbols-outlined text-title-md">apartment</span><span>Branch Management</span>
+        </a>
+        <a href="../student-management/StudentManagement.html" class="flex items-center gap-gutter-sm px-3 py-2 rounded text-light-primary-container hover:bg-light-on-primary/10 font-label text-label-md">
+          <span class="material-symbols-outlined text-title-md">groups</span><span>Student Management</span>
+        </a>
+        <a href="../teacher-portal/TeacherPortal.html" class="flex items-center gap-gutter-sm px-3 py-2 rounded text-light-primary-container hover:bg-light-on-primary/10 font-label text-label-md">
+          <span class="material-symbols-outlined text-title-md">co_present</span><span>Teacher Management</span>
+        </a>
+        <a href="#" class="flex items-center gap-gutter-sm px-3 py-2 rounded text-light-primary-container hover:bg-light-on-primary/10 font-label text-label-md">
+          <span class="material-symbols-outlined text-title-md">menu_book</span><span>Courses &amp; Subjects</span>
+        </a>
+        <a href="#" class="flex items-center gap-gutter-sm px-3 py-2 rounded text-light-primary-container hover:bg-light-on-primary/10 font-label text-label-md">
+          <span class="material-symbols-outlined text-title-md">calendar_month</span><span>Batch Management</span>
+        </a>
+        <a href="#" class="flex items-center gap-gutter-sm px-3 py-2 rounded text-light-primary-container hover:bg-light-on-primary/10 font-label text-label-md">
+          <span class="material-symbols-outlined text-title-md">fact_check</span><span>Attendance</span>
+        </a>
+        <a href="FeeManagement.html" class="flex items-center gap-gutter-sm px-3 py-2 rounded bg-light-secondary text-light-on-secondary font-label text-label-md">
+          <span class="material-symbols-outlined text-title-md">payments</span><span>Fee Management</span>
+        </a>
+        <a href="../virtual-live-classroom/VirtualLiveClassroom.html" class="flex items-center gap-gutter-sm px-3 py-2 rounded text-light-primary-container hover:bg-light-on-primary/10 font-label text-label-md">
+          <span class="material-symbols-outlined text-title-md">video_camera_front</span><span>Online Classes</span>
+        </a>
+        <a href="../study-material-library/StudyMaterialLibrary.html" class="flex items-center gap-gutter-sm px-3 py-2 rounded text-light-primary-container hover:bg-light-on-primary/10 font-label text-label-md">
+          <span class="material-symbols-outlined text-title-md">folder_open</span><span>Study Materials</span>
+        </a>
+        <a href="#" class="flex items-center gap-gutter-sm px-3 py-2 rounded text-light-primary-container hover:bg-light-on-primary/10 font-label text-label-md">
+          <span class="material-symbols-outlined text-title-md">assignment</span><span>Assignments</span>
+        </a>
+        <a href="../online-examination/OnlineExamination.html" class="flex items-center gap-gutter-sm px-3 py-2 rounded text-light-primary-container hover:bg-light-on-primary/10 font-label text-label-md">
+          <span class="material-symbols-outlined text-title-md">quiz</span><span>Online Examinations</span>
+        </a>
+        <a href="#" class="flex items-center gap-gutter-sm px-3 py-2 rounded text-light-primary-container hover:bg-light-on-primary/10 font-label text-label-md">
+          <span class="material-symbols-outlined text-title-md">play_circle</span><span>Recorded Lectures</span>
+        </a>
+        <a href="#" class="flex items-center gap-gutter-sm px-3 py-2 rounded text-light-primary-container hover:bg-light-on-primary/10 font-label text-label-md">
+          <span class="material-symbols-outlined text-title-md">campaign</span><span>Announcements</span>
+        </a>
+        <a href="#" class="flex items-center gap-gutter-sm px-3 py-2 rounded text-light-primary-container hover:bg-light-on-primary/10 font-label text-label-md">
+          <span class="material-symbols-outlined text-title-md">chat</span><span>WhatsApp Notifications</span>
+        </a>
+        <a href="#" class="flex items-center gap-gutter-sm px-3 py-2 rounded text-light-primary-container hover:bg-light-on-primary/10 font-label text-label-md">
+          <span class="material-symbols-outlined text-title-md">bar_chart</span><span>Reports &amp; Analytics</span>
+        </a>
+        <a href="#" class="flex items-center gap-gutter-sm px-3 py-2 rounded text-light-primary-container hover:bg-light-on-primary/10 font-label text-label-md">
+          <span class="material-symbols-outlined text-title-md">settings</span><span>Settings</span>
+        </a>
+      </nav>
+    </div>
+  </aside>
+
+  <div class="flex-1 flex flex-col min-w-0">
+    <!-- Top Header (Shell Parity) -->
+    <header class="bg-light-surface-container-lowest border-b border-light-outline-variant/60 px-gutter-lg py-gutter-md flex flex-wrap items-center justify-between gap-gutter-md">
+      <div class="flex items-center gap-gutter-md">
+        <h1 data-design-text-token="headline-md" class="font-headline text-headline-md text-light-primary">Fee Management &amp; Receipts</h1>
+        <div class="flex items-center gap-gutter-xs bg-light-surface-container-low px-3 py-1.5 rounded border border-light-outline-variant/60">
+          <span class="material-symbols-outlined text-title-md text-light-secondary">location_on</span>
+          <select aria-label="Switch branch" class="bg-transparent border-none p-0 pr-6 font-label text-label-md text-light-primary focus:ring-0">
+            <option>All Branches (Darbhanga + Online)</option>
+            <option>Branch 1: Sobhan, Deeh Tola</option>
+            <option>Branch 2: Allalpatti</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-gutter-md">
+        <button type="button" aria-label="Notifications" class="relative w-10 h-10 rounded-full bg-light-surface-container-low flex items-center justify-center text-light-on-surface-variant hover:text-light-primary cursor-pointer">
+          <span class="material-symbols-outlined text-title-lg">notifications</span>
+          <span class="absolute top-2 right-2 w-2 h-2 rounded-full bg-light-tertiary"></span>
+        </button>
+        <div class="flex items-center gap-gutter-sm">
+          <div class="w-9 h-9 rounded-full bg-light-primary text-light-on-primary flex items-center justify-center font-label text-label-md">SA</div>
+          <div class="hidden sm:block">
+            <p data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface">Saurabh Anand</p>
+            <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Director • Admin</p>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <main class="p-gutter-lg flex flex-col gap-gutter-lg">
+      <!-- Financial Summary KPIs -->
+      <section class="grid grid-cols-1 md:grid-cols-3 gap-gutter-md items-stretch">
+        <article class="bg-light-surface-container-lowest rounded-lg p-gutter-lg border border-light-outline-variant/60 shadow-sm flex flex-col justify-between gap-gutter-xs">
+          <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface-variant">Collected (Nov 2026)</span>
+          <p data-design-text-token="display-md" class="font-display text-display-md text-light-primary tabular-nums">₹6,42,500</p>
+          <span data-design-text-token="body-sm" class="font-body text-body-sm text-success">84.5% of monthly target</span>
+        </article>
+        <article class="bg-light-surface-container-lowest rounded-lg p-gutter-lg border border-light-outline-variant/60 shadow-sm flex flex-col justify-between gap-gutter-xs">
+          <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface-variant">Pending Dues</span>
+          <p data-design-text-token="display-md" class="font-display text-display-md text-light-error tabular-nums">₹1,18,000</p>
+          <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">38 students due by 05 Dec</span>
+        </article>
+        <article class="bg-light-surface-container-lowest rounded-lg p-gutter-lg border border-light-outline-variant/60 shadow-sm flex flex-col justify-between gap-gutter-sm">
+          <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface-variant">Automated WhatsApp Reminders</span>
+          <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface">Send payment links &amp; PDF receipts to all pending parents.</p>
+          <button type="button" class="self-start inline-flex items-center gap-gutter-xs px-gutter-md py-2 rounded bg-success text-on-success font-label text-label-md cursor-pointer">
+            <span class="material-symbols-outlined text-title-md">chat</span>
+            <span>Send Bulk WhatsApp Reminder</span>
+          </button>
+        </article>
+      </section>
+
+      <!-- Student Fee Ledger Table -->
+      <section class="grid grid-cols-1 xl:grid-cols-12 gap-gutter-lg items-start">
+        <div class="xl:col-span-8">
+          <!-- COMPONENT: table-selectable -->
+          <div data-component-id="table-selectable" data-component-type="table" data-component-variant="selectable" class="bg-light-surface-container-lowest rounded-lg border border-light-outline-variant/60 shadow-sm overflow-hidden">
+            <div class="p-gutter-md border-b border-light-outline-variant/40 flex flex-wrap items-center justify-between gap-gutter-md">
+              <h2 data-design-text-token="title-lg" class="font-title text-title-lg text-light-primary">Student-Wise Fee Records</h2>
+              <div class="flex items-center gap-gutter-sm">
+                <select class="px-3 py-1.5 rounded border border-light-outline-variant bg-light-surface font-label text-label-md text-light-on-surface">
+                  <option>All Statuses</option>
+                  <option>Paid</option>
+                  <option>Partial</option>
+                  <option>Unpaid</option>
+                </select>
+              </div>
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-left border-collapse">
+                <thead class="bg-light-surface-container-low border-b border-light-outline-variant/60">
+                  <tr>
+                    <th scope="col" class="w-10 px-gutter-md py-3"><input type="checkbox" aria-label="Select all" class="rounded border-light-outline text-light-secondary"></th>
+                    <th scope="col" class="px-gutter-md py-3 text-light-on-surface-variant"><span data-design-text-token="label-md" class="font-label text-label-md">Student</span></th>
+                    <th scope="col" class="px-gutter-md py-3 text-light-on-surface-variant"><span data-design-text-token="label-md" class="font-label text-label-md">Amount</span></th>
+                    <th scope="col" class="px-gutter-md py-3 text-light-on-surface-variant"><span data-design-text-token="label-md" class="font-label text-label-md">Due</span></th>
+                    <th scope="col" class="px-gutter-md py-3 text-light-on-surface-variant"><span data-design-text-token="label-md" class="font-label text-label-md">Status</span></th>
+                    <th scope="col" class="px-gutter-md py-3 text-light-on-surface-variant"><span data-design-text-token="label-md" class="font-label text-label-md">Action</span></th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-light-outline-variant/40">
+                  <tr>
+                    <td class="px-gutter-md py-3.5"><input type="checkbox" class="rounded border-light-outline text-light-secondary"></td>
+                    <td class="px-gutter-md py-3.5">
+                      <p data-design-text-token="body-md" class="font-body text-body-md font-medium text-light-on-surface">Aarav Kumar</p>
+                      <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Class 10 • Sobhan</p>
+                    </td>
+                    <td class="px-gutter-md py-3.5 tabular-nums"><span data-design-text-token="mono-sm" class="font-mono text-mono-sm">₹3,200</span></td>
+                    <td class="px-gutter-md py-3.5 tabular-nums"><span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">05 Nov 2026</span></td>
+                    <td class="px-gutter-md py-3.5"><span class="inline-flex px-2.5 py-0.5 rounded-full bg-success-container text-on-success-container font-label text-label-sm">Paid</span></td>
+                    <td class="px-gutter-md py-3.5">
+                      <div class="flex items-center gap-gutter-xs">
+                        <button type="button" class="font-label text-label-sm text-light-secondary hover:underline cursor-pointer">Receipt</button>
+                        <button type="button" onclick="openFeeReminder(&#39;Aarav Kumar&#39;, &#39;₹0 (Paid)&#39;, &#39;05 Nov 2026&#39;, &#39;Paid&#39;)" class="px-2.5 py-1 rounded bg-light-surface-container text-light-on-surface hover:bg-light-secondary-container font-label text-label-sm whitespace-nowrap cursor-pointer">Send Reminder</button>
+                      </div>
+                    </td>
+                  </tr>
+                  <tr aria-selected="true" class="bg-light-secondary-container/20">
+                    <td class="px-gutter-md py-3.5"><input type="checkbox" checked class="rounded border-light-outline text-light-secondary"></td>
+                    <td class="px-gutter-md py-3.5">
+                      <p data-design-text-token="body-md" class="font-body text-body-md font-medium text-light-on-surface">Rohan Thakur</p>
+                      <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Class 8 ICSE • Intl. Online</p>
+                    </td>
+                    <td class="px-gutter-md py-3.5 tabular-nums"><span data-design-text-token="mono-sm" class="font-mono text-mono-sm">₹1,800 / ₹3,600</span></td>
+                    <td class="px-gutter-md py-3.5 tabular-nums"><span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">30 Nov 2026</span></td>
+                    <td class="px-gutter-md py-3.5"><span class="inline-flex px-2.5 py-0.5 rounded-full bg-warning-container text-on-warning-container font-label text-label-sm">Partial</span></td>
+                    <td class="px-gutter-md py-3.5">
+                      <button type="button" onclick="openFeeReminder(&#39;Rohan Thakur&#39;, &#39;₹1,800&#39;, &#39;30 Nov 2026&#39;, &#39;Partial&#39;)" class="px-2.5 py-1 rounded bg-light-secondary text-light-on-secondary hover:bg-light-primary font-label text-label-sm whitespace-nowrap cursor-pointer">Send Reminder</button>
+                    </td>
+                  </tr>
+                  <tr>
+                    <td class="px-gutter-md py-3.5"><input type="checkbox" checked class="rounded border-light-outline text-light-secondary"></td>
+                    <td class="px-gutter-md py-3.5">
+                      <p data-design-text-token="body-md" class="font-body text-body-md font-medium text-light-on-surface">Karan Verma</p>
+                      <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Class 12 Biology • Allalpatti</p>
+                    </td>
+                    <td class="px-gutter-md py-3.5 tabular-nums"><span data-design-text-token="mono-sm" class="font-mono text-mono-sm">₹4,500</span></td>
+                    <td class="px-gutter-md py-3.5 tabular-nums"><span data-design-text-token="body-sm" class="font-body text-body-sm text-light-error">15 Nov 2026</span></td>
+                    <td class="px-gutter-md py-3.5"><span class="inline-flex px-2.5 py-0.5 rounded-full bg-light-error-container text-light-on-error-container font-label text-label-sm">Unpaid</span></td>
+                    <td class="px-gutter-md py-3.5">
+                      <button type="button" onclick="openFeeReminder(&#39;Karan Verma&#39;, &#39;₹4,500&#39;, &#39;15 Nov 2026&#39;, &#39;Unpaid (Overdue)&#39;)" class="px-2.5 py-1 rounded bg-light-error text-light-on-error hover:opacity-90 font-label text-label-sm whitespace-nowrap cursor-pointer">Send Reminder</button>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Individual Fee Reminder Messaging Workflow -->
+          <div id="individual-reminder-panel" class="mt-gutter-lg bg-light-surface-container-lowest rounded-lg p-gutter-lg border border-light-secondary/60 shadow-sm flex flex-col gap-gutter-md">
+            <div class="flex flex-wrap items-center justify-between gap-gutter-sm border-b border-light-outline-variant/40 pb-gutter-sm">
+              <div>
+                <h3 data-design-text-token="title-md" class="font-title text-title-md text-light-primary">Individual Fee Reminder</h3>
+                <p id="rem-target-meta" data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Selected: Karan Verma • Due: ₹4,500 • 15 Nov 2026 (Unpaid)</p>
+              </div>
+              <span id="rem-status-badge" class="px-2.5 py-0.5 rounded-full bg-light-error-container text-light-on-error-container font-label text-label-sm">Overdue</span>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-gutter-md">
+              <label class="flex flex-col gap-1">
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface">Delivery Channel</span>
+                <select aria-label="Reminder channel" class="rounded border-light-outline-variant bg-light-surface text-body-sm py-2">
+                  <option selected>WhatsApp + Payment Link</option>
+                  <option>SMS Alert</option>
+                  <option>WhatsApp + Email Receipt</option>
+                </select>
+              </label>
+              <label class="flex flex-col gap-1">
+                <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface">Reminder Template</span>
+                <select aria-label="Reminder template" class="rounded border-light-outline-variant bg-light-surface text-body-sm py-2">
+                  <option selected>Outstanding / Late Fee Notice</option>
+                  <option>Friendly Upcoming Due Date</option>
+                  <option>Final Settlement Reminder</option>
+                </select>
+              </label>
+            </div>
+
+            <label class="flex flex-col gap-1">
+              <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface">Message Preview</span>
+              <textarea id="rem-message-box" rows="3" class="rounded border-light-outline-variant bg-light-surface text-body-sm">Dear Parent, this is a reminder from Education Revolution Institute regarding Karan Verma&#39;s pending fee of ₹4,500 (due 15 Nov 2026). Please complete payment via the portal link.</textarea>
+            </label>
+
+            <div class="flex flex-wrap items-center justify-between gap-gutter-sm">
+              <span id="rem-sent-feedback" data-design-text-token="body-sm" class="font-body text-body-sm text-success hidden">Reminder queued and sent via WhatsApp!</span>
+              <button type="button" onclick="sendIndividualReminder()" class="ml-auto inline-flex items-center gap-gutter-xs px-gutter-lg py-2 rounded bg-success text-on-success font-label text-label-md cursor-pointer">
+                <span class="material-symbols-outlined text-[18px]">send</span>
+                <span>Send Individual Reminder</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Digital Fee Receipt Preview -->
+        <aside class="xl:col-span-4 bg-light-surface-container-lowest rounded-lg p-gutter-lg border border-light-outline-variant/60 shadow-sm flex flex-col gap-gutter-md">
+          <div class="flex items-center justify-between border-b border-light-outline-variant/40 pb-gutter-sm">
+            <div>
+              <h2 data-design-text-token="title-lg" class="font-title text-title-lg text-light-primary">Payment Receipt</h2>
+              <p data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">#ERI-2026-8842</p>
+            </div>
+            <span class="px-2.5 py-0.5 rounded-full bg-success-container text-on-success-container font-label text-label-sm">Verified</span>
+          </div>
+
+          <div class="flex flex-col gap-gutter-xs">
+            <div class="flex justify-between"><span class="text-body-sm text-light-on-surface-variant">Student</span><span class="font-label text-label-md text-light-on-surface">Aarav Kumar (Class 10)</span></div>
+            <div class="flex justify-between"><span class="text-body-sm text-light-on-surface-variant">Branch</span><span class="font-label text-label-md text-light-on-surface">Sobhan, Deeh Tola</span></div>
+            <div class="flex justify-between"><span class="text-body-sm text-light-on-surface-variant">Mode</span><span class="font-label text-label-md text-light-on-surface">UPI / Online Gateway</span></div>
+            <div class="flex justify-between pt-gutter-sm border-t border-light-outline-variant/40"><span class="font-label text-label-md text-light-primary">Total Paid</span><span class="font-mono text-title-md text-light-primary tabular-nums">₹3,200.00</span></div>
+          </div>
+
+          <button type="button" class="w-full py-2.5 rounded bg-light-primary text-light-on-primary hover:bg-light-secondary font-label text-label-md transition-colors duration-state-change cursor-pointer">
+            Share Receipt via WhatsApp
+          </button>
+        </aside>
+      </section>
+    </main>
+  </div>
+
+  <script>
+    function openFeeReminder(student, amount, due, status) {
+      document.getElementById('rem-target-meta').textContent = 'Selected: ' + student + ' • Due: ' + amount + ' • ' + due + ' (' + status + ')';
+      document.getElementById('rem-status-badge').textContent = status;
+      document.getElementById('rem-message-box').value =
+        'Dear Parent, this is a reminder from Education Revolution Institute regarding ' + student +
+        "'s fee balance of " + amount + ' (due ' + due + '). Please complete payment via the student portal link.';
+      document.getElementById('rem-sent-feedback').classList.add('hidden');
+      document.getElementById('individual-reminder-panel').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+
+    function sendIndividualReminder() {
+      document.getElementById('rem-sent-feedback').classList.remove('hidden');
+    }
+  </script>
+
+
+</body></html>

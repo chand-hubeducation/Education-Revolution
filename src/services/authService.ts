@@ -1,0 +1,265 @@
+import {
+  createUserWithEmailAndPassword,
+  onAuthStateChanged,
+  sendEmailVerification,
+  signInWithEmailAndPassword,
+  signInWithPopup,
+  signOut,
+  updateProfile,
+  User,
+} from 'firebase/auth';
+import { doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore';
+import { auth, db, googleProvider } from './firebase';
+import { handleFirestoreError, OperationType } from './firestoreErrorHandler';
+import {
+  BranchId,
+  CurriculumType,
+  RouteId,
+  UserAccountProfile,
+  UserRole,
+} from '../types';
+
+export const BOOTSTRAP_ADMIN_EMAIL = 'educationrevolution90@gmail.com';
+
+const PUBLIC_ROUTES: RouteId[] = ['home', 'login'];
+const ADMIN_ROUTES: RouteId[] = ['admin', 'admin-students', 'admin-fees'];
+const TEACHER_ROUTES: RouteId[] = ['teacher', 'teacher-analytics'];
+
+export function isPublicRoute(route: RouteId): boolean {
+  return PUBLIC_ROUTES.includes(route);
+}
+
+export function canAccessRoute(route: RouteId, user: UserAccountProfile | null): {
+  allowed: boolean;
+  reason?: 'unauthenticated' | 'unverified_email' | 'suspended' | 'forbidden';
+} {
+  if (isPublicRoute(route)) return { allowed: true };
+  if (!user) return { allowed: false, reason: 'unauthenticated' };
+  if (user.authSource !== 'eri_session' && !user.emailVerified && !user.phoneVerified) {
+    return { allowed: false, reason: 'unverified_email' };
+  }
+  if (
+    user.accountStatus === 'suspended' ||
+    user.admissionStatus === 'Rejected' ||
+    user.admissionStatus === 'Inactive'
+  ) {
+    return { allowed: false, reason: 'suspended' };
+  }
+
+  if (ADMIN_ROUTES.includes(route)) {
+    return user.role === 'admin' || user.role === 'branch_manager'
+      ? { allowed: true }
+      : { allowed: false, reason: 'forbidden' };
+  }
+  if (TEACHER_ROUTES.includes(route)) {
+    return user.role === 'teacher' || user.role === 'admin' || user.role === 'branch_manager'
+      ? { allowed: true }
+      : { allowed: false, reason: 'forbidden' };
+  }
+  return { allowed: true };
+}
+
+export function getDefaultRouteForUser(user: UserAccountProfile): RouteId {
+  if (user.role === 'admin' || user.role === 'branch_manager') return 'admin';
+  if (user.role === 'teacher') return 'teacher';
+  if (user.role === 'international_student') return 'international';
+  return 'student';
+}
+
+export async function loadOrProvisionUserProfile(
+  fbUser: User,
+  onboarding?: { curriculum?: CurriculumType; branchId?: BranchId }
+): Promise<UserAccountProfile> {
+  const uid = fbUser.uid;
+  const email = fbUser.email || '';
+  const isBootstrapAdmin = email.toLowerCase() === BOOTSTRAP_ADMIN_EMAIL && fbUser.emailVerified;
+
+  // Check trusted role registries first
+  let resolvedRole: UserRole = isBootstrapAdmin ? 'admin' : 'student';
+
+  try {
+    if (isBootstrapAdmin) {
+      resolvedRole = 'admin';
+      const adminSnap = await getDoc(doc(db, 'admins', uid));
+      if (!adminSnap.exists()) {
+        await setDoc(doc(db, 'admins', uid), {
+          uid,
+          email,
+          branchScope: 'all',
+          createdAt: serverTimestamp(),
+        });
+      }
+    } else if (fbUser.emailVerified) {
+      const adminSnap = await getDoc(doc(db, 'admins', uid));
+      if (adminSnap.exists()) {
+        resolvedRole = 'admin';
+      } else {
+        const teacherSnap = await getDoc(doc(db, 'teachers', uid));
+        if (teacherSnap.exists() && teacherSnap.data()?.active === true) {
+          resolvedRole = 'teacher';
+        }
+      }
+    }
+  } catch (err) {
+    // Non-admin/non-teacher reads on missing role doc may return permission-denied if not owner; handled safely
+    console.warn('Role registry lookup note:', err instanceof Error ? err.message : err);
+  }
+
+  const userDocRef = doc(db, 'users', uid);
+  let snap;
+  if (fbUser.emailVerified) {
+    try {
+      snap = await getDoc(userDocRef);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.GET, `users/${uid}`);
+    }
+  }
+
+  if (snap?.exists()) {
+    const data = snap.data();
+    const profileRole: UserRole =
+      resolvedRole === 'admin' || resolvedRole === 'teacher'
+        ? resolvedRole
+        : (data.role as UserRole) || 'student';
+
+    return {
+      uid,
+      email,
+      emailVerified: fbUser.emailVerified,
+      displayName: String(data.displayName || fbUser.displayName || email.split('@')[0] || 'ERI Scholar'),
+      role: profileRole,
+      curriculum: (data.curriculum as CurriculumType) || 'cbse',
+      branchId: (data.branchId as BranchId) || 'sobhan',
+      batchId: data.batchId ? String(data.batchId) : undefined,
+      accountStatus: data.accountStatus === 'suspended' ? 'suspended' : 'active',
+      enrollmentStatus:
+        (data.enrollmentStatus as UserAccountProfile['enrollmentStatus']) || 'pending_review',
+      timezone: (data.timezone as UserAccountProfile['timezone']) || 'IST',
+    };
+  }
+
+  // First-time user provisioning (only if email is verified per Firestore rules)
+  const chosenCurriculum: CurriculumType = onboarding?.curriculum || 'cbse';
+  const isIntl = chosenCurriculum === 'igcse' || chosenCurriculum === 'a_level';
+  const initialRole: UserRole =
+    resolvedRole === 'admin'
+      ? 'admin'
+      : resolvedRole === 'teacher'
+      ? 'teacher'
+      : isIntl
+      ? 'international_student'
+      : 'student';
+
+  const branchId: BranchId =
+    onboarding?.branchId || (isIntl ? 'online-global' : 'sobhan');
+  const displayName = (fbUser.displayName || email.split('@')[0] || 'ERI Scholar').slice(0, 120);
+
+  const newProfileDoc = {
+    uid,
+    displayName,
+    role: initialRole,
+    curriculum: chosenCurriculum,
+    branchId,
+    batchId: isIntl ? 'IGCSE-Global' : 'Batch-2026',
+    accountStatus: 'active',
+    enrollmentStatus: isBootstrapAdmin ? 'enrolled' : 'pending_review',
+    timezone: isIntl ? 'GST' : 'IST',
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+
+  if (fbUser.emailVerified) {
+    try {
+      await setDoc(userDocRef, newProfileDoc);
+      await setDoc(doc(db, 'users', uid, 'private', 'info'), {
+        uid,
+        email,
+        updatedAt: serverTimestamp(),
+      });
+      if (isBootstrapAdmin) {
+        await setDoc(doc(db, 'admins', uid), {
+          uid,
+          email,
+          branchScope: 'all',
+          createdAt: serverTimestamp(),
+        });
+      }
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, `users/${uid}`);
+    }
+  }
+
+  return {
+    uid,
+    email,
+    emailVerified: fbUser.emailVerified,
+    displayName,
+    role: initialRole,
+    curriculum: chosenCurriculum,
+    branchId,
+    batchId: newProfileDoc.batchId,
+    accountStatus: 'active',
+    enrollmentStatus: isBootstrapAdmin ? 'enrolled' : 'pending_review',
+    timezone: isIntl ? 'GST' : 'IST',
+  };
+}
+
+export function subscribeToAuth(callback: (user: User | null) => void) {
+  return onAuthStateChanged(auth, callback);
+}
+
+export async function loginWithGoogle(onboarding?: {
+  curriculum?: CurriculumType;
+  branchId?: BranchId;
+}): Promise<UserAccountProfile> {
+  const cred = await signInWithPopup(auth, googleProvider);
+  return loadOrProvisionUserProfile(cred.user, onboarding);
+}
+
+export async function loginWithEmail(email: string, password: string): Promise<UserAccountProfile> {
+  const cred = await signInWithEmailAndPassword(auth, email.trim(), password);
+  return loadOrProvisionUserProfile(cred.user);
+}
+
+export async function registerStudentWithEmail(params: {
+  displayName: string;
+  email: string;
+  password: string;
+  curriculum: CurriculumType;
+  branchId: BranchId;
+}): Promise<UserAccountProfile> {
+  const cred = await createUserWithEmailAndPassword(auth, params.email.trim(), params.password);
+  await updateProfile(cred.user, { displayName: params.displayName.trim() });
+  await sendEmailVerification(cred.user);
+  return loadOrProvisionUserProfile(cred.user, {
+    curriculum: params.curriculum,
+    branchId: params.branchId,
+  });
+}
+
+export async function logoutSession(): Promise<void> {
+  await signOut(auth);
+}
+
+export function formatAuthError(error: unknown): string {
+  const msg = error instanceof Error ? error.message : String(error);
+  if (msg.includes('auth/operation-not-allowed')) {
+    return 'This Firebase Auth sign-in provider is not enabled yet in Firebase Console (Authentication → Sign-in method).';
+  }
+  if (msg.includes('auth/invalid-credential') || msg.includes('auth/wrong-password')) {
+    return 'Invalid email or password. Please verify your credentials or use Google Sign-In.';
+  }
+  if (msg.includes('auth/user-not-found')) {
+    return 'No account found with this email. Register first or sign in with Google.';
+  }
+  if (msg.includes('auth/email-already-in-use')) {
+    return 'An account with this email already exists. Please sign in instead.';
+  }
+  if (msg.includes('auth/popup-closed-by-user')) {
+    return 'Sign-in popup was closed before completing authentication.';
+  }
+  if (msg.includes('auth/too-many-requests')) {
+    return 'Too many attempts. Please wait a moment and try again.';
+  }
+  return msg;
+}

@@ -1,0 +1,682 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Virtual Live Classroom — Education Revolution Institute</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="1eb2f525bfa9445d===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'success': '#15803D',
+        'on-success': '#FFFFFF',
+        'success-container': '#DCFCE7',
+        'on-success-container': '#14532D',
+        'warning': '#B45309',
+        'on-warning': '#FFFFFF',
+        'warning-container': '#FEF3C7',
+        'on-warning-container': '#78350F',
+        'light-primary': '#0F294A',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#D5E3FF',
+        'light-on-primary-container': '#001B3B',
+        'light-secondary': '#1D4ED8',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#DCE1FF',
+        'light-on-secondary-container': '#001551',
+        'light-tertiary': '#5A00C6',
+        'light-on-tertiary': '#FFFFFF',
+        'light-tertiary-container': '#EADDFF',
+        'light-on-tertiary-container': '#25005A',
+        'light-error': '#BA1A1A',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FFDAD6',
+        'light-on-error-container': '#93000A',
+        'light-background': '#F5F7FA',
+        'light-on-background': '#1B1B1E',
+        'light-surface': '#FAF9FC',
+        'light-surface-dim': '#DBD9DD',
+        'light-surface-bright': '#FFFFFF',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#F5F3F6',
+        'light-surface-container': '#EFEDF1',
+        'light-surface-container-high': '#E9E7EB',
+        'light-surface-container-highest': '#E3E2E5',
+        'light-on-surface': '#1B1B1E',
+        'light-surface-variant': '#E0E2EB',
+        'light-on-surface-variant': '#44474E',
+        'light-outline': '#74777F',
+        'light-outline-variant': '#C4C6CF',
+        'light-inverse-surface': '#2F3033',
+        'light-inverse-on-surface': '#F2F0F3',
+        'light-inverse-primary': '#B0C8F1',
+        'dark-primary': '#B0C8F1',
+        'dark-on-primary': '#183152',
+        'dark-primary-container': '#0F294A',
+        'dark-on-primary-container': '#D5E3FF',
+        'dark-secondary': '#B7C4FF',
+        'dark-on-secondary': '#002682',
+        'dark-secondary-container': '#0039B5',
+        'dark-on-secondary-container': '#DCE1FF',
+        'dark-tertiary': '#D2BBFF',
+        'dark-on-tertiary': '#3F008E',
+        'dark-tertiary-container': '#35007B',
+        'dark-on-tertiary-container': '#EADDFF',
+        'dark-error': '#FFB4AB',
+        'dark-on-error': '#690005',
+        'dark-error-container': '#93000A',
+        'dark-on-error-container': '#FFDAD6',
+        'dark-background': '#121316',
+        'dark-on-background': '#E3E2E5',
+        'dark-surface': '#121316',
+        'dark-surface-dim': '#121316',
+        'dark-surface-bright': '#38393C',
+        'dark-surface-container-lowest': '#0D0E11',
+        'dark-surface-container-low': '#1B1B1E',
+        'dark-surface-container': '#1F2022',
+        'dark-surface-container-high': '#292A2D',
+        'dark-surface-container-highest': '#343537',
+        'dark-on-surface': '#E3E2E5',
+        'dark-surface-variant': '#44474E',
+        'dark-on-surface-variant': '#C4C6CF',
+        'dark-outline': '#8E9199',
+        'dark-outline-variant': '#44474E',
+        'dark-inverse-surface': '#E3E2E5',
+        'dark-inverse-on-surface': '#2F3033',
+        'dark-inverse-primary': '#485F83',
+      },
+      borderRadius: {
+        'sm': '4px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '48px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Alata"', 'sans-serif'],
+        'headline': ['"Alata"', 'sans-serif'],
+        'title': ['"Instrument Sans"', 'sans-serif'],
+        'body': ['"Instrument Sans"', 'sans-serif'],
+        'label': ['"Instrument Sans"', 'sans-serif'],
+        'mono': ['"Spline Sans Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['48px', { lineHeight: '56px', letterSpacing: '-0.5px', fontWeight: '400' }],
+        'display-lg-mobile': ['32px', { lineHeight: '40px', letterSpacing: '-0.25px', fontWeight: '400' }],
+        'display-md': ['36px', { lineHeight: '44px', letterSpacing: '-0.25px', fontWeight: '400' }],
+        'display-md-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.15px', fontWeight: '400' }],
+        'headline-lg': ['28px', { lineHeight: '36px', letterSpacing: '0px', fontWeight: '400' }],
+        'headline-md': ['22px', { lineHeight: '28px', letterSpacing: '0px', fontWeight: '400' }],
+        'title-lg': ['18px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '600' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.3px', fontWeight: '600' }],
+        'mono-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '220ms',
+        'surface-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Alata&amp;family=Instrument+Sans:wght@400;500;600;700&amp;family=Spline+Sans+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>.material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }</style>
+</head>
+<body class="bg-light-primary text-light-on-primary font-body min-h-screen flex flex-col">
+
+  <!-- Classroom Top Control Bar -->
+  <header class="bg-light-primary border-b border-light-on-primary/15 px-gutter-md py-2.5 flex flex-wrap items-center justify-between gap-gutter-md">
+    <div class="flex items-center gap-gutter-md">
+      <a href="../teacher-portal/TeacherPortal.html" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-light-on-primary/10 hover:bg-light-on-primary/20 font-label text-label-sm">
+        <span class="material-symbols-outlined text-title-md">arrow_back</span><span>Exit</span>
+      </a>
+      <div>
+        <div class="flex items-center gap-gutter-xs">
+          <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-light-error text-light-on-error font-label text-label-sm">REC</span>
+          <h1 data-design-text-token="title-md" class="font-headline text-title-md">Class 12 Biology — Human Heart &amp; Circulation</h1>
+        </div>
+        <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-primary-container">Dr. Rajeshwar Mishra • Allalpatti + International Online • 46 Students</p>
+      </div>
+    </div>
+
+    <!-- Meeting Controls -->
+    <div class="flex items-center gap-gutter-xs">
+      <span data-design-text-token="mono-sm" class="font-mono text-mono-sm px-3 py-1.5 rounded bg-light-on-primary/10 tabular-nums mr-2">00:38:14</span>
+      <button type="button" aria-label="Mute microphone" class="w-10 h-10 rounded-full bg-light-on-primary/15 hover:bg-light-on-primary/25 flex items-center justify-center cursor-pointer"><span class="material-symbols-outlined text-title-lg">mic</span></button>
+      <button type="button" aria-label="Toggle camera" class="w-10 h-10 rounded-full bg-light-on-primary/15 hover:bg-light-on-primary/25 flex items-center justify-center cursor-pointer"><span class="material-symbols-outlined text-title-lg">videocam</span></button>
+      <button type="button" aria-label="Share screen" class="w-10 h-10 rounded-full bg-light-secondary text-light-on-secondary flex items-center justify-center cursor-pointer"><span class="material-symbols-outlined text-title-lg">present_to_all</span></button>
+      <button type="button" aria-label="Raise hand" class="w-10 h-10 rounded-full bg-light-on-primary/15 hover:bg-light-on-primary/25 flex items-center justify-center cursor-pointer"><span class="material-symbols-outlined text-title-lg">front_hand</span></button>
+      <button type="button" class="px-gutter-md py-2 rounded bg-light-error text-light-on-error font-label text-label-md ml-1 cursor-pointer">End Class</button>
+    </div>
+  </header>
+
+  <!-- Main Teaching Studio Grid -->
+  <main class="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-gutter-sm p-gutter-sm bg-light-primary">
+
+    <!-- Left Whiteboard & Teaching Tools Rail -->
+    <aside class="lg:col-span-1 bg-light-surface-container-lowest text-light-on-surface rounded-lg p-2 flex lg:flex-col items-center justify-between gap-2 overflow-x-auto">
+      <div class="flex lg:flex-col items-center gap-1.5">
+        <button type="button" title="Pen" class="w-10 h-10 rounded bg-light-secondary text-light-on-secondary flex items-center justify-center cursor-pointer"><span class="material-symbols-outlined text-title-lg">edit</span></button>
+        <button type="button" title="Highlighter" class="w-10 h-10 rounded hover:bg-light-surface-container text-light-on-surface-variant flex items-center justify-center cursor-pointer"><span class="material-symbols-outlined text-title-lg">ink_highlighter</span></button>
+        <button type="button" title="Eraser" class="w-10 h-10 rounded hover:bg-light-surface-container text-light-on-surface-variant flex items-center justify-center cursor-pointer"><span class="material-symbols-outlined text-title-lg">ink_eraser</span></button>
+        <button type="button" title="Text" class="w-10 h-10 rounded hover:bg-light-surface-container text-light-on-surface-variant flex items-center justify-center cursor-pointer"><span class="material-symbols-outlined text-title-lg">title</span></button>
+        <button type="button" title="Shapes" class="w-10 h-10 rounded hover:bg-light-surface-container text-light-on-surface-variant flex items-center justify-center cursor-pointer"><span class="material-symbols-outlined text-title-lg">category</span></button>
+        <button type="button" title="Upload PDF or JPG" class="w-10 h-10 rounded hover:bg-light-surface-container text-light-tertiary flex items-center justify-center cursor-pointer"><span class="material-symbols-outlined text-title-lg">upload_file</span></button>
+      </div>
+
+      <!-- Color Swatches -->
+      <div class="flex lg:flex-col items-center gap-1.5 py-2 border-y border-light-outline-variant/40">
+        <button type="button" aria-label="Navy Ink" class="w-5 h-5 rounded-full bg-light-primary ring-2 ring-light-secondary cursor-pointer"></button>
+        <button type="button" aria-label="Royal Blue Ink" class="w-5 h-5 rounded-full bg-light-secondary cursor-pointer"></button>
+        <button type="button" aria-label="Violet Ink" class="w-5 h-5 rounded-full bg-light-tertiary cursor-pointer"></button>
+        <button type="button" aria-label="Crimson Ink" class="w-5 h-5 rounded-full bg-light-error cursor-pointer"></button>
+      </div>
+
+      <div class="flex lg:flex-col items-center gap-1.5">
+        <button type="button" title="Undo" class="w-10 h-10 rounded hover:bg-light-surface-container text-light-on-surface-variant flex items-center justify-center cursor-pointer"><span class="material-symbols-outlined text-title-lg">undo</span></button>
+        <button type="button" title="Redo" class="w-10 h-10 rounded hover:bg-light-surface-container text-light-on-surface-variant flex items-center justify-center cursor-pointer"><span class="material-symbols-outlined text-title-lg">redo</span></button>
+        <button type="button" title="Clear Board" class="w-10 h-10 rounded hover:bg-light-error-container text-light-error flex items-center justify-center cursor-pointer"><span class="material-symbols-outlined text-title-lg">delete_sweep</span></button>
+      </div>
+    </aside>
+
+    <!-- Center Digital Whiteboard + Scientific Teaching Tools -->
+    <section class="lg:col-span-8 flex flex-col gap-gutter-sm">
+      <!-- Teaching Tools Bar -->
+      <div class="bg-light-surface-container-lowest text-light-on-surface rounded-lg px-gutter-md py-2 flex flex-wrap items-center justify-between gap-gutter-sm">
+        <div class="flex flex-wrap items-center gap-1.5">
+          <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant mr-1">TOOLS:</span>
+          <button type="button" onclick="setVlcMode(&#39;science&#39;, this)" class="vlc-mode-btn px-2.5 py-1 rounded-full bg-light-tertiary-container text-light-on-tertiary-container font-label text-label-sm cursor-pointer">Biology Diagrams</button>
+          <button type="button" onclick="setVlcMode(&#39;chem&#39;, this)" class="vlc-mode-btn px-2.5 py-1 rounded-full bg-light-surface-container text-light-on-surface font-label text-label-sm cursor-pointer">Atomic &amp; Bonding Lab</button>
+          <button type="button" onclick="setVlcMode(&#39;math&#39;, this)" class="vlc-mode-btn px-2.5 py-1 rounded-full bg-light-surface-container text-light-on-surface font-label text-label-sm cursor-pointer">Math &amp; Geometry</button>
+          <button type="button" onclick="setVlcMode(&#39;physics&#39;, this)" class="vlc-mode-btn px-2.5 py-1 rounded-full bg-light-surface-container text-light-on-surface font-label text-label-sm cursor-pointer">Newton&#39;s Laws Sim</button>
+          <button type="button" onclick="setVlcMode(&#39;lab&#39;, this)" class="vlc-mode-btn px-2.5 py-1 rounded-full bg-light-secondary text-light-on-secondary font-label text-label-sm inline-flex items-center gap-1 cursor-pointer">
+            <span class="material-symbols-outlined text-[14px]">science</span><span>Science Lab</span>
+          </button>
+        </div>
+        <div class="flex flex-wrap items-center gap-1.5">
+          <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">Board:</span>
+          <button type="button" onclick="setVlcBoard(&#39;white&#39;)" class="px-2 py-0.5 rounded border border-light-outline-variant font-label text-label-sm cursor-pointer">White</button>
+          <button type="button" onclick="setVlcBoard(&#39;graph&#39;)" class="px-2 py-0.5 rounded border border-light-outline-variant font-label text-label-sm cursor-pointer">Graph</button>
+          <button type="button" onclick="setVlcBoard(&#39;lined&#39;)" class="px-2 py-0.5 rounded border border-light-outline-variant font-label text-label-sm cursor-pointer">Lined</button>
+          <button type="button" onclick="setVlcBoard(&#39;black&#39;)" class="px-2 py-0.5 rounded bg-light-primary text-light-on-primary font-label text-label-sm cursor-pointer">Black</button>
+        </div>
+      </div>
+
+      <!-- Interactive Whiteboard Canvas -->
+      <div id="vlc-board" class="flex-1 bg-light-surface-container-lowest text-light-on-surface rounded-lg p-gutter-lg flex flex-col justify-between gap-gutter-md border border-light-outline-variant/40 min-h-96">
+        <div class="flex items-center justify-between border-b border-light-outline-variant/30 pb-2">
+          <span data-design-text-token="title-md" class="font-headline text-title-md text-light-primary">Interactive Whiteboard &amp; STEM Modeling Lab</span>
+          <span class="px-2.5 py-0.5 rounded-full bg-light-secondary-container text-light-on-secondary-container font-label text-label-sm">Live Annotation Mode</span>
+        </div>
+
+        <!-- Biology: 3D Cell Structures, Organelles & Human Physiological Systems -->
+        <div id="vlc-science-view" class="flex-1 grid grid-cols-1 md:grid-cols-12 gap-gutter-md items-stretch">
+          <div class="md:col-span-7 rounded-lg p-gutter-md bg-light-primary text-light-on-primary flex flex-col justify-between gap-gutter-sm">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <span id="vlc-bio-title" data-design-text-token="label-md" class="font-label text-label-md">3D Cell Structure &amp; Organelles</span>
+              <span id="vlc-bio-badge" data-design-text-token="mono-sm" class="font-mono text-mono-sm px-2 py-0.5 rounded bg-light-tertiary text-light-on-tertiary">Mitochondria • Golgi</span>
+            </div>
+            <div class="flex items-center justify-center">
+              <svg id="vlc-bio-svg" viewBox="0 0 280 155" class="w-full max-w-sm h-40 transition-transform duration-state-change">
+                <!-- Eukaryotic Cell Membrane & Organelles -->
+                <ellipse cx="140" cy="78" rx="115" ry="62" fill="#183152" stroke="#B0C8F1" stroke-width="2.5"></ellipse>
+                <circle cx="115" cy="74" r="24" fill="#5A00C6" stroke="#FFFFFF" stroke-width="1.5"></circle>
+                <text x="115" y="78" text-anchor="middle" fill="#FFFFFF" font-size="10" font-weight="600">Nucleus</text>
+                <!-- Mitochondria -->
+                <ellipse cx="195" cy="58" rx="22" ry="11" fill="#BA1A1A" stroke="#FFDAD6" stroke-width="1.5"></ellipse>
+                <text x="195" y="61" text-anchor="middle" fill="#FFFFFF" font-size="8" font-weight="600">Mitochondria</text>
+                <!-- Golgi Body -->
+                <path d="M 165 98 Q 185 90 205 98 M 168 106 Q 185 98 202 106 M 172 114 Q 185 106 198 114" fill="none" stroke="#B7C4FF" stroke-width="3" stroke-linecap="round"></path>
+                <text x="185" y="127" text-anchor="middle" fill="#D5E3FF" font-size="9" font-weight="600">Golgi Body</text>
+              </svg>
+            </div>
+            <div class="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-light-on-primary/15">
+              <label class="flex items-center gap-2 text-label-sm">
+                <span>Rotate 3D</span>
+                <input type="range" min="-25" max="25" value="0" oninput="document.getElementById(&#39;vlc-bio-svg&#39;).style.transform=&#39;rotate(&#39;+this.value+&#39;deg)&#39;" class="w-24">
+              </label>
+              <span id="vlc-bio-note" data-design-text-token="body-sm" class="font-body text-body-sm text-light-primary-container">ATP synthesis (Mitochondria) &amp; protein packaging (Golgi).</span>
+            </div>
+          </div>
+
+          <div class="md:col-span-5 flex flex-col justify-between gap-gutter-sm p-gutter-md rounded-lg bg-light-surface-container-low border border-light-outline-variant/50">
+            <div>
+              <h2 data-design-text-token="label-md" class="font-label text-label-md text-light-primary mb-2">Biology Modules &amp; Systems</h2>
+              <div class="grid grid-cols-2 gap-1.5">
+                <button type="button" onclick="setVlcBioModule(&#39;cell&#39;, this)" class="vlc-bio-btn p-2 rounded bg-light-secondary text-light-on-secondary font-label text-label-sm text-left cursor-pointer">3D Cell &amp; Organelles</button>
+                <button type="button" onclick="setVlcBioModule(&#39;circulatory&#39;, this)" class="vlc-bio-btn p-2 rounded bg-light-surface-container-lowest border border-light-outline-variant text-light-primary font-label text-label-sm text-left cursor-pointer">Circulatory System</button>
+                <button type="button" onclick="setVlcBioModule(&#39;respiratory&#39;, this)" class="vlc-bio-btn p-2 rounded bg-light-surface-container-lowest border border-light-outline-variant text-light-primary font-label text-label-sm text-left cursor-pointer">Respiratory System</button>
+                <button type="button" onclick="setVlcBioModule(&#39;digestive&#39;, this)" class="vlc-bio-btn p-2 rounded bg-light-surface-container-lowest border border-light-outline-variant text-light-primary font-label text-label-sm text-left cursor-pointer">Digestive System</button>
+              </div>
+            </div>
+            <div class="p-2.5 rounded bg-light-surface-container-lowest border border-light-outline-variant/40">
+              <p data-design-text-token="label-sm" class="font-label text-label-sm text-light-secondary">Key Teaching Notes</p>
+              <p id="vlc-bio-detail" data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface mt-1">Mitochondria generate ATP via aerobic respiration; Golgi apparatus modifies and packages proteins into vesicles.</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Math & Geometry Suite View -->
+        <div id="vlc-math-view" class="hidden flex-1 grid grid-cols-1 md:grid-cols-12 gap-gutter-md items-stretch">
+          <div class="md:col-span-7 rounded-lg p-gutter-md bg-light-surface-container-low border border-light-outline-variant/50 flex flex-col justify-between gap-2">
+            <div class="flex items-center justify-between">
+              <span data-design-text-token="label-md" class="font-label text-label-md text-light-primary">Interactive Graph &amp; 2D/3D Geometry</span>
+              <span id="vlc-formula-preview" data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-secondary">y = sin(x) • a² + b² = c²</span>
+            </div>
+            <svg viewBox="0 0 280 140" class="w-full h-40 bg-light-surface-container-lowest rounded border border-light-outline-variant/40">
+              <line x1="15" y1="70" x2="265" y2="70" stroke="#74777F" stroke-width="1.2"></line>
+              <line x1="140" y1="10" x2="140" y2="130" stroke="#74777F" stroke-width="1.2"></line>
+              <path d="M 20 70 Q 80 15 140 70 T 260 70" fill="none" stroke="#1D4ED8" stroke-width="2.5"></path>
+            </svg>
+          </div>
+          <div class="md:col-span-5 flex flex-col gap-gutter-sm">
+            <div class="p-gutter-md rounded-lg bg-light-surface-container-low border border-light-outline-variant/50">
+              <p data-design-text-token="label-md" class="font-label text-label-md text-light-primary mb-1.5">2D &amp; 3D Shape Library</p>
+              <div class="grid grid-cols-3 gap-1 font-label text-label-sm">
+                <span class="p-1.5 rounded bg-light-surface-container-lowest text-center">Triangle</span>
+                <span class="p-1.5 rounded bg-light-surface-container-lowest text-center">Circle</span>
+                <span class="p-1.5 rounded bg-light-surface-container-lowest text-center">Polygon</span>
+                <span class="p-1.5 rounded bg-light-surface-container-lowest text-center">3D Cube</span>
+                <span class="p-1.5 rounded bg-light-surface-container-lowest text-center">Sphere</span>
+                <span class="p-1.5 rounded bg-light-surface-container-lowest text-center">Cylinder</span>
+              </div>
+            </div>
+            <div class="p-gutter-md rounded-lg bg-light-surface-container-low border border-light-outline-variant/50">
+              <p data-design-text-token="label-md" class="font-label text-label-md text-light-primary mb-1">Trig &amp; Geometry Formula Editor</p>
+              <input type="text" value="sin²θ + cos²θ = 1" oninput="document.getElementById(&#39;vlc-formula-preview&#39;).textContent=this.value" class="w-full rounded border-light-outline-variant bg-light-surface-container-lowest font-mono text-mono-sm py-1.5 px-2">
+            </div>
+          </div>
+        </div>
+
+        <!-- Chemistry: Atomic Structure (Rutherford / Bohr) & Molecular Bonding (H2O / CO2) -->
+        <div id="vlc-chem-view" class="hidden flex-1 grid grid-cols-1 md:grid-cols-12 gap-gutter-md items-stretch">
+          <div class="md:col-span-7 rounded-lg p-gutter-md bg-light-primary text-light-on-primary flex flex-col justify-between gap-gutter-sm">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <span id="vlc-atom-title" data-design-text-token="label-md" class="font-label text-label-md">Bohr Atomic Model — Carbon (Z=6)</span>
+              <div class="flex gap-1">
+                <button type="button" onclick="setVlcAtom(&#39;bohr&#39;)" class="px-2 py-0.5 rounded bg-light-secondary text-light-on-secondary font-label text-label-sm cursor-pointer">Bohr</button>
+                <button type="button" onclick="setVlcAtom(&#39;rutherford&#39;)" class="px-2 py-0.5 rounded bg-light-on-primary/15 font-label text-label-sm cursor-pointer">Rutherford</button>
+              </div>
+            </div>
+            <svg id="vlc-atom-svg" viewBox="0 0 260 150" class="w-full h-40">
+              <circle cx="130" cy="75" r="14" fill="#BA1A1A" stroke="#FFFFFF" stroke-width="2"></circle>
+              <text x="130" y="79" text-anchor="middle" fill="#FFFFFF" font-size="10" font-weight="700">6p⁺ 6n⁰</text>
+              <circle cx="130" cy="75" r="36" fill="none" stroke="#B0C8F1" stroke-width="1.5"></circle>
+              <circle cx="130" cy="75" r="60" fill="none" stroke="#B7C4FF" stroke-width="1.5"></circle>
+              <circle cx="166" cy="75" r="4" fill="#D2BBFF"></circle>
+              <circle cx="94" cy="75" r="4" fill="#D2BBFF"></circle>
+              <circle cx="130" cy="15" r="4" fill="#B7C4FF"></circle>
+              <circle cx="190" cy="75" r="4" fill="#B7C4FF"></circle>
+              <circle cx="130" cy="135" r="4" fill="#B7C4FF"></circle>
+              <circle cx="70" cy="75" r="4" fill="#B7C4FF"></circle>
+            </svg>
+            <p id="vlc-atom-desc" data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-primary-container">Quantized shells: K(2), L(4) • 1s² 2s² 2p²</p>
+          </div>
+
+          <div class="md:col-span-5 rounded-lg p-gutter-md bg-light-surface-container-low border border-light-outline-variant/60 flex flex-col justify-between gap-gutter-sm">
+            <div class="flex items-center justify-between">
+              <span data-design-text-token="label-md" class="font-label text-label-md text-light-primary">Molecular Bonding Sim</span>
+              <div class="flex gap-1">
+                <button type="button" onclick="setVlcBond(&#39;h2o&#39;)" class="px-2 py-0.5 rounded bg-light-secondary text-light-on-secondary font-mono text-mono-sm cursor-pointer">H₂O</button>
+                <button type="button" onclick="setVlcBond(&#39;co2&#39;)" class="px-2 py-0.5 rounded bg-light-surface-container text-light-on-surface font-mono text-mono-sm cursor-pointer">CO₂</button>
+              </div>
+            </div>
+            <svg id="vlc-bond-svg" viewBox="0 0 220 120" class="w-full h-32 bg-light-surface-container-lowest rounded border border-light-outline-variant/40">
+              <line x1="110" y1="45" x2="65" y2="85" stroke="#0F294A" stroke-width="4"></line>
+              <line x1="110" y1="45" x2="155" y2="85" stroke="#0F294A" stroke-width="4"></line>
+              <circle cx="110" cy="45" r="18" fill="#BA1A1A"></circle>
+              <text x="110" y="50" text-anchor="middle" fill="#FFFFFF" font-size="12" font-weight="700">O</text>
+              <circle cx="65" cy="85" r="12" fill="#1D4ED8"></circle>
+              <text x="65" y="89" text-anchor="middle" fill="#FFFFFF" font-size="11" font-weight="600">H</text>
+              <circle cx="155" cy="85" r="12" fill="#1D4ED8"></circle>
+              <text x="155" y="89" text-anchor="middle" fill="#FFFFFF" font-size="11" font-weight="600">H</text>
+            </svg>
+            <p id="vlc-bond-desc" data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">H₂O: Polar Covalent • Bent 104.5°</p>
+          </div>
+        </div>
+
+        <!-- Physics: Newton's Laws of Motion Simulation Engine -->
+        <div id="vlc-physics-view" class="hidden flex-1 grid grid-cols-1 md:grid-cols-12 gap-gutter-md items-stretch">
+          <div class="md:col-span-7 rounded-lg p-gutter-md bg-light-surface-container-low border border-light-outline-variant/60 flex flex-col justify-between gap-gutter-sm">
+            <div class="flex items-center justify-between">
+              <span data-design-text-token="label-md" class="font-label text-label-md text-light-primary">Newton&#39;s 2nd Law Engine (F = ma)</span>
+              <span id="vlc-accel-readout" data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-secondary font-semibold tabular-nums">a = 4.00 m/s²</span>
+            </div>
+            <svg viewBox="0 0 300 120" class="w-full h-32 bg-light-surface-container-lowest rounded border border-light-outline-variant/40">
+              <line x1="20" y1="95" x2="280" y2="95" stroke="#74777F" stroke-width="2"></line>
+              <rect x="95" y="50" width="56" height="45" rx="4" fill="#0F294A"></rect>
+              <text id="vlc-mass-label" x="123" y="77" text-anchor="middle" fill="#FFFFFF" font-size="12" font-weight="600">5 kg</text>
+              <line x1="151" y1="72" x2="235" y2="72" stroke="#1D4ED8" stroke-width="4"></line>
+              <polygon points="235,66 248,72 235,78" fill="#1D4ED8"></polygon>
+              <text id="vlc-force-label" x="195" y="62" text-anchor="middle" fill="#1D4ED8" font-size="11" font-weight="700">F = 20 N</text>
+            </svg>
+            <div class="grid grid-cols-2 gap-gutter-sm text-label-sm">
+              <label class="flex flex-col gap-1">
+                <span>Force (N): <strong id="vlc-f-val">20</strong></span>
+                <input id="vlc-f-slider" type="range" min="5" max="100" value="20" oninput="updateVlcNewton()">
+              </label>
+              <label class="flex flex-col gap-1">
+                <span>Mass (kg): <strong id="vlc-m-val">5</strong></span>
+                <input id="vlc-m-slider" type="range" min="1" max="20" value="5" oninput="updateVlcNewton()">
+              </label>
+            </div>
+          </div>
+
+          <div class="md:col-span-5 rounded-lg p-gutter-md bg-light-surface-container-low border border-light-outline-variant/60 flex flex-col justify-between gap-2">
+            <h3 data-design-text-token="label-md" class="font-label text-label-md text-light-primary">Newton&#39;s Three Laws</h3>
+            <div class="p-2 rounded bg-light-surface-container-lowest border border-light-outline-variant/40">
+              <p class="font-label text-label-sm text-light-primary">1st Law (Inertia)</p>
+              <p class="font-body text-body-sm text-light-on-surface-variant">State of rest or uniform motion persists unless net force ≠ 0.</p>
+            </div>
+            <div class="p-2 rounded bg-light-secondary-container/30 border border-light-secondary">
+              <p class="font-label text-label-sm text-light-secondary">2nd Law (F = ma)</p>
+              <p class="font-body text-body-sm text-light-on-surface">Acceleration is directly proportional to net force and inversely to mass.</p>
+            </div>
+            <div class="p-2 rounded bg-light-surface-container-lowest border border-light-outline-variant/40">
+              <p class="font-label text-label-sm text-light-primary">3rd Law (Action-Reaction)</p>
+              <p class="font-body text-body-sm text-light-on-surface-variant">F₁₂ = −F₂₁ • Equal and opposite interaction forces.</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Shared ERI Virtual Science Lab Integration Panel -->
+        <div id="vlc-lab-view" class="hidden flex-1 grid grid-cols-1 md:grid-cols-12 gap-gutter-md items-stretch">
+          <div class="md:col-span-5 rounded-lg p-gutter-md bg-light-surface-container-low border border-light-outline-variant/60 flex flex-col justify-between gap-gutter-sm">
+            <div>
+              <div class="flex items-center justify-between mb-2">
+                <span data-design-text-token="label-md" class="font-label text-label-md text-light-primary">Shared Simulation Library</span>
+                <span class="px-2 py-0.5 rounded-full bg-success-container text-on-success-container font-label text-label-sm">Synced</span>
+              </div>
+              <div class="flex flex-col gap-1.5">
+                <button type="button" onclick="selectClassroomSim(&#39;Physics: Newton 2nd Law (F=ma)&#39;, &#39;Apply force and mass sliders live with students.&#39;)" class="p-2 rounded bg-light-surface-container-lowest border border-light-secondary text-left font-label text-label-sm text-light-primary cursor-pointer">Physics • Newton&#39;s 2nd Law (F = ma)</button>
+                <button type="button" onclick="selectClassroomSim(&#39;Chemistry: 3D H₂O &amp; CO₂ Bonding&#39;, &#39;Rotate 3D covalent molecules and inspect bond angles.&#39;)" class="p-2 rounded bg-light-surface-container-lowest border border-light-outline-variant text-left font-label text-label-sm text-light-on-surface cursor-pointer">Chemistry • 3D Molecular Geometry</button>
+                <button type="button" onclick="selectClassroomSim(&#39;Biology: 3D Eukaryotic Cell &amp; Organelles&#39;, &#39;Zoom and annotate Mitochondria, Nucleus, and Golgi Body.&#39;)" class="p-2 rounded bg-light-surface-container-lowest border border-light-outline-variant text-left font-label text-label-sm text-light-on-surface cursor-pointer">Biology • 3D Cell &amp; Organelles</button>
+              </div>
+            </div>
+
+            <div class="p-2.5 rounded bg-light-surface-container-lowest border border-light-outline-variant/50 flex flex-col gap-1.5">
+              <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-secondary">Classroom Control Mode</span>
+              <div class="grid grid-cols-2 gap-1">
+                <button type="button" id="vlc-mode-teacher" onclick="setLabAccessMode(&#39;teacher&#39;)" class="px-2 py-1.5 rounded bg-light-primary text-light-on-primary font-label text-label-sm cursor-pointer">Teacher Presentation</button>
+                <button type="button" id="vlc-mode-student" onclick="setLabAccessMode(&#39;student&#39;)" class="px-2 py-1.5 rounded bg-light-surface-container text-light-on-surface font-label text-label-sm cursor-pointer">Interactive Student</button>
+              </div>
+              <span id="vlc-lab-access-note" class="font-body text-body-sm text-light-on-surface-variant">Teacher controls simulation; 46 students watch live.</span>
+            </div>
+          </div>
+
+          <div class="md:col-span-7 rounded-lg p-gutter-md bg-light-primary text-light-on-primary flex flex-col justify-between gap-gutter-sm">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <span id="vlc-lab-sim-title" data-design-text-token="label-md" class="font-label text-label-md">Physics: Newton 2nd Law (F=ma)</span>
+              <span class="px-2 py-0.5 rounded-full bg-light-error text-light-on-error font-label text-label-sm">REC + Sim</span>
+            </div>
+            <p id="vlc-lab-sim-desc" class="font-body text-body-sm text-light-primary-container">Apply force and mass sliders live with students.</p>
+            <div class="p-gutter-md rounded bg-light-on-primary/10 flex flex-col gap-2">
+              <label class="flex items-center justify-between gap-2 font-label text-label-sm">
+                <span>Live Parameter Scale</span>
+                <input type="range" min="1" max="100" value="45" class="w-40">
+              </label>
+              <div class="flex flex-wrap gap-1.5 pt-1">
+                <button type="button" class="px-2.5 py-1 rounded bg-light-secondary text-light-on-secondary font-label text-label-sm cursor-pointer">Share to Students</button>
+                <button type="button" class="px-2.5 py-1 rounded bg-light-tertiary text-light-on-tertiary font-label text-label-sm cursor-pointer">Annotate Model</button>
+                <button type="button" onclick="setVlcMode(&#39;science&#39;, document.querySelector(&#39;.vlc-mode-btn&#39;))" class="px-2.5 py-1 rounded bg-light-on-primary/15 text-light-on-primary font-label text-label-sm cursor-pointer">Return to Whiteboard</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Right Video & Live Chat Panel -->
+    <aside class="lg:col-span-3 flex flex-col gap-gutter-sm">
+      <!-- Teacher Video -->
+      <div class="bg-light-surface-container-lowest text-light-on-surface rounded-lg overflow-hidden border border-light-outline-variant/40">
+        <div class="relative h-44 bg-light-surface-container">
+          <img src="https://lh3.googleusercontent.com/aida/ALJJyrDsfnVPLaMoK2oRQZJzEEzACEfq3AO8md_o1uSa8BZwByCKlGpKQGN9XGLgf0fzGkicB4k4exOYC2o3rJl36wHCnoxGCzGrXEM59z4r8codaEUxnChAFeeoHLBLMsintvK56o81XhlBRm6JT1mieUOU28gNHhJS8Cvs0my6viMvQyb4lrO0JdzseGzsu7dgpphwCaECyyErSqWzRm1qFOHtQ_yRhg2d-WnGeAETYaSQ27lUMODSrL1e2a5U" alt="Dr. Rajeshwar Mishra Live" class="w-full h-full object-cover object-top" data-stitch-original-src="f6b4aa269b1a8c20===../../uploads/professional-corporate-portrait-28f8ed.png">
+          <span class="absolute bottom-2 left-2 px-2 py-0.5 rounded bg-light-primary/90 text-light-on-primary font-label text-label-sm">Dr. Mishra (Host)</span>
+        </div>
+        <!-- Student Video Strip -->
+        <div class="p-2 grid grid-cols-3 gap-1.5 bg-light-surface-container-low">
+          <div class="p-2 rounded bg-light-surface-container-lowest text-center">
+            <img src="https://lh3.googleusercontent.com/aida/ALJJyrDu4d8EIWqLvdeIc3oz3PWDCd9P4BroDMCVO2AYKoC691Erf6DTu3CzrHsSOxbAPCC5OmMVSkkzXjaRaqqGb15eIxvia5xYvRI6pygXKxybBc0VADBgRD_3d6w981RDy1sj43QI1VgB9Fh83yII5NL81nv924KNeQtEIL28-lsuCk3vdsDs5YT0CB5B53xgmYfcOLWaNX9OrTwY_Tc045fxaO_Eklyc0Jq3YP5SgTKWZVo1kecJTmD7xYQ" alt="Aarav" class="w-8 h-8 rounded-full mx-auto object-cover" data-stitch-original-src="eeb494ec3d72401e===../../images/student_avatar_1.jpg">
+            <span class="font-label text-label-sm text-light-on-surface block mt-1">Aarav</span>
+          </div>
+          <div class="p-2 rounded bg-light-surface-container-lowest text-center">
+            <div class="w-8 h-8 rounded-full mx-auto bg-light-secondary-container text-light-on-secondary-container flex items-center justify-center font-label text-label-sm">AJ</div>
+            <span class="font-label text-label-sm text-light-on-surface block mt-1">Ananya</span>
+          </div>
+          <div class="p-2 rounded bg-light-surface-container-lowest text-center">
+            <div class="w-8 h-8 rounded-full mx-auto bg-light-tertiary-container text-light-on-tertiary-container flex items-center justify-center font-label text-label-sm">+44</div>
+            <span class="font-label text-label-sm text-light-on-surface block mt-1">Class</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Classroom Chat & Raise Hand -->
+      <div class="flex-1 bg-light-surface-container-lowest text-light-on-surface rounded-lg p-gutter-md flex flex-col justify-between gap-gutter-sm">
+        <div class="flex items-center justify-between border-b border-light-outline-variant/40 pb-2">
+          <span data-design-text-token="title-md" class="font-title text-title-md text-light-primary">Classroom Chat (46)</span>
+          <span class="px-2 py-0.5 rounded-full bg-warning-container text-on-warning-container font-label text-label-sm">2 Hands Raised</span>
+        </div>
+
+        <div class="flex flex-col gap-gutter-xs overflow-y-auto">
+          <div class="p-2 rounded bg-light-surface-container-low">
+            <p data-design-text-token="label-sm" class="font-label text-label-sm text-light-secondary">Ananya Jha (Allalpatti)</p>
+            <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface">Sir, is Bicuspid valve same as Mitral valve?</p>
+          </div>
+          <div class="p-2 rounded bg-light-surface-container-low">
+            <p data-design-text-token="label-sm" class="font-label text-label-sm text-light-tertiary">Rohan Thakur (Online)</p>
+            <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface">Yes! Diagram is super clear today.</p>
+          </div>
+        </div>
+
+        <form class="flex items-center gap-1.5 pt-2 border-t border-light-outline-variant/40" onsubmit="event.preventDefault();">
+          <input type="text" placeholder="Ask a doubt or send note..." class="flex-1 px-3 py-2 rounded border border-light-outline-variant bg-light-surface text-body-sm">
+          <button type="submit" aria-label="Send message" class="p-2 rounded bg-light-secondary text-light-on-secondary cursor-pointer"><span class="material-symbols-outlined text-title-md">send</span></button>
+        </form>
+      </div>
+    </aside>
+  </main>
+
+  <script>
+    function setVlcMode(mode, btn) {
+      document.querySelectorAll('.vlc-mode-btn').forEach(b => {
+        b.className = 'vlc-mode-btn px-2.5 py-1 rounded-full bg-light-surface-container text-light-on-surface font-label text-label-sm cursor-pointer';
+      });
+      if (btn) btn.className = 'vlc-mode-btn px-2.5 py-1 rounded-full bg-light-secondary text-light-on-secondary font-label text-label-sm cursor-pointer';
+
+      ['science', 'chem', 'math', 'physics', 'lab'].forEach(id => {
+        const el = document.getElementById('vlc-' + id + '-view');
+        if (el) el.classList.toggle('hidden', id !== mode);
+      });
+    }
+
+    function selectClassroomSim(title, desc) {
+      document.getElementById('vlc-lab-sim-title').textContent = title;
+      document.getElementById('vlc-lab-sim-desc').textContent = desc;
+    }
+
+    function setLabAccessMode(mode) {
+      const tBtn = document.getElementById('vlc-mode-teacher');
+      const sBtn = document.getElementById('vlc-mode-student');
+      const note = document.getElementById('vlc-lab-access-note');
+      if (mode === 'teacher') {
+        tBtn.className = 'px-2 py-1.5 rounded bg-light-primary text-light-on-primary font-label text-label-sm cursor-pointer';
+        sBtn.className = 'px-2 py-1.5 rounded bg-light-surface-container text-light-on-surface font-label text-label-sm cursor-pointer';
+        note.textContent = 'Teacher controls simulation; 46 students watch live.';
+      } else {
+        sBtn.className = 'px-2 py-1.5 rounded bg-light-tertiary text-light-on-tertiary font-label text-label-sm cursor-pointer';
+        tBtn.className = 'px-2 py-1.5 rounded bg-light-surface-container text-light-on-surface font-label text-label-sm cursor-pointer';
+        note.textContent = 'Students can independently manipulate permitted controls.';
+      }
+    }
+
+    function setVlcAtom(model) {
+      const title = document.getElementById('vlc-atom-title');
+      const desc = document.getElementById('vlc-atom-desc');
+      const svg = document.getElementById('vlc-atom-svg');
+      if (model === 'rutherford') {
+        title.textContent = 'Rutherford Nuclear Model — Gold Foil / Carbon';
+        desc.textContent = 'Dense positively charged nucleus surrounded by orbiting electrons';
+        svg.innerHTML =
+          '<circle cx="130" cy="75" r="10" fill="#BA1A1A" stroke="#FFFFFF" stroke-width="2"/>' +
+          '<ellipse cx="130" cy="75" rx="70" ry="25" transform="rotate(25 130 75)" fill="none" stroke="#B0C8F1" stroke-width="1.5"/>' +
+          '<ellipse cx="130" cy="75" rx="70" ry="25" transform="rotate(-35 130 75)" fill="none" stroke="#D2BBFF" stroke-width="1.5"/>' +
+          '<circle cx="195" cy="95" r="4" fill="#B7C4FF"/><circle cx="72" cy="52" r="4" fill="#D2BBFF"/>';
+      } else {
+        title.textContent = 'Bohr Atomic Model — Carbon (Z=6)';
+        desc.textContent = 'Quantized shells: K(2), L(4) • 1s² 2s² 2p²';
+        svg.innerHTML =
+          '<circle cx="130" cy="75" r="14" fill="#BA1A1A" stroke="#FFFFFF" stroke-width="2"/>' +
+          '<text x="130" y="79" text-anchor="middle" fill="#FFFFFF" font-size="10" font-weight="700">6p⁺ 6n⁰</text>' +
+          '<circle cx="130" cy="75" r="36" fill="none" stroke="#B0C8F1" stroke-width="1.5"/>' +
+          '<circle cx="130" cy="75" r="60" fill="none" stroke="#B7C4FF" stroke-width="1.5"/>' +
+          '<circle cx="166" cy="75" r="4" fill="#D2BBFF"/><circle cx="94" cy="75" r="4" fill="#D2BBFF"/>' +
+          '<circle cx="130" cy="15" r="4" fill="#B7C4FF"/><circle cx="190" cy="75" r="4" fill="#B7C4FF"/>' +
+          '<circle cx="130" cy="135" r="4" fill="#B7C4FF"/><circle cx="70" cy="75" r="4" fill="#B7C4FF"/>';
+      }
+    }
+
+    function setVlcBond(mol) {
+      const svg = document.getElementById('vlc-bond-svg');
+      const desc = document.getElementById('vlc-bond-desc');
+      if (mol === 'co2') {
+        svg.innerHTML =
+          '<line x1="55" y1="60" x2="110" y2="60" stroke="#0F294A" stroke-width="6"/>' +
+          '<line x1="110" y1="60" x2="165" y2="60" stroke="#0F294A" stroke-width="6"/>' +
+          '<circle cx="110" cy="60" r="16" fill="#0F294A"/><text x="110" y="65" text-anchor="middle" fill="#FFFFFF" font-size="12" font-weight="700">C</text>' +
+          '<circle cx="55" cy="60" r="16" fill="#BA1A1A"/><text x="55" y="65" text-anchor="middle" fill="#FFFFFF" font-size="12" font-weight="700">O</text>' +
+          '<circle cx="165" cy="60" r="16" fill="#BA1A1A"/><text x="165" y="65" text-anchor="middle" fill="#FFFFFF" font-size="12" font-weight="700">O</text>';
+        desc.textContent = 'CO₂: Double Covalent (O=C=O) • Linear 180°';
+      } else {
+        svg.innerHTML =
+          '<line x1="110" y1="45" x2="65" y2="85" stroke="#0F294A" stroke-width="4"/>' +
+          '<line x1="110" y1="45" x2="155" y2="85" stroke="#0F294A" stroke-width="4"/>' +
+          '<circle cx="110" cy="45" r="18" fill="#BA1A1A"/><text x="110" y="50" text-anchor="middle" fill="#FFFFFF" font-size="12" font-weight="700">O</text>' +
+          '<circle cx="65" cy="85" r="12" fill="#1D4ED8"/><text x="65" y="89" text-anchor="middle" fill="#FFFFFF" font-size="11" font-weight="600">H</text>' +
+          '<circle cx="155" cy="85" r="12" fill="#1D4ED8"/><text x="155" y="89" text-anchor="middle" fill="#FFFFFF" font-size="11" font-weight="600">H</text>';
+        desc.textContent = 'H₂O: Polar Covalent • Bent 104.5°';
+      }
+    }
+
+    function updateVlcNewton() {
+      const f = parseFloat(document.getElementById('vlc-f-slider').value);
+      const m = parseFloat(document.getElementById('vlc-m-slider').value);
+      const a = (f / m).toFixed(2);
+      document.getElementById('vlc-f-val').textContent = f;
+      document.getElementById('vlc-m-val').textContent = m;
+      document.getElementById('vlc-accel-readout').textContent = 'a = ' + a + ' m/s²';
+      document.getElementById('vlc-mass-label').textContent = m + ' kg';
+      document.getElementById('vlc-force-label').textContent = 'F = ' + f + ' N';
+    }
+
+    function setVlcBoard(style) {
+      const board = document.getElementById('vlc-board');
+      board.style.backgroundImage = '';
+      board.style.backgroundSize = '';
+      if (style === 'black') {
+        board.className = 'flex-1 bg-dark-surface-container-lowest text-dark-on-surface rounded-lg p-gutter-lg flex flex-col justify-between gap-gutter-md border border-light-outline-variant/40 min-h-96';
+      } else {
+        board.className = 'flex-1 bg-light-surface-container-lowest text-light-on-surface rounded-lg p-gutter-lg flex flex-col justify-between gap-gutter-md border border-light-outline-variant/40 min-h-96';
+        if (style === 'graph') {
+          board.style.backgroundImage = 'linear-gradient(to right, rgba(29,78,216,0.08) 1px, transparent 1px), linear-gradient(to bottom, rgba(29,78,216,0.08) 1px, transparent 1px)';
+          board.style.backgroundSize = '20px 20px';
+        } else if (style === 'lined') {
+          board.style.backgroundImage = 'linear-gradient(to bottom, rgba(15,41,74,0.1) 1px, transparent 1px)';
+          board.style.backgroundSize = '100% 24px';
+        }
+      }
+    }
+
+    function setVlcBioModule(mod, btn) {
+      document.querySelectorAll('.vlc-bio-btn').forEach(b => {
+        b.className = 'vlc-bio-btn p-2 rounded bg-light-surface-container-lowest border border-light-outline-variant text-light-primary font-label text-label-sm text-left cursor-pointer';
+      });
+      if (btn) btn.className = 'vlc-bio-btn p-2 rounded bg-light-secondary text-light-on-secondary font-label text-label-sm text-left cursor-pointer';
+
+      const title = document.getElementById('vlc-bio-title');
+      const badge = document.getElementById('vlc-bio-badge');
+      const note = document.getElementById('vlc-bio-note');
+      const detail = document.getElementById('vlc-bio-detail');
+      const svg = document.getElementById('vlc-bio-svg');
+
+      if (mod === 'circulatory') {
+        title.textContent = 'Circulatory System — Human Heart';
+        badge.textContent = '72 BPM • Double Loop';
+        note.textContent = 'Pulmonary & systemic blood flow with valve action.';
+        detail.textContent = 'Right Atrium receives deoxygenated blood via Vena Cava; Left Ventricle pumps oxygenated blood through the Aorta.';
+        svg.innerHTML =
+          '<path d="M140 135 C90 112 70 80 78 52 C86 30 118 32 140 52 C162 32 194 30 202 52 C210 80 190 112 140 135 Z" fill="#BA1A1A" stroke="#FFFFFF" stroke-width="2"/>' +
+          '<line x1="140" y1="54" x2="140" y2="130" stroke="#FFFFFF" stroke-width="2" stroke-dasharray="4 3"/>' +
+          '<text x="108" y="82" text-anchor="middle" fill="#FFFFFF" font-size="10" font-weight="600">RA / RV</text>' +
+          '<text x="172" y="82" text-anchor="middle" fill="#FFFFFF" font-size="10" font-weight="600">LA / LV</text>';
+      } else if (mod === 'respiratory') {
+        title.textContent = 'Respiratory System — Lungs & Alveoli';
+        badge.textContent = 'O₂ / CO₂ Exchange';
+        note.textContent = 'Trachea, bronchioles & alveolar gas diffusion.';
+        detail.textContent = 'Diaphragm contraction lowers thoracic pressure; oxygen diffuses across thin alveolar walls into pulmonary capillaries.';
+        svg.innerHTML =
+          '<line x1="140" y1="18" x2="140" y2="55" stroke="#D5E3FF" stroke-width="6"/>' +
+          '<ellipse cx="105" cy="88" rx="34" ry="44" fill="#1D4ED8" stroke="#FFFFFF" stroke-width="2"/>' +
+          '<ellipse cx="175" cy="88" rx="34" ry="44" fill="#1D4ED8" stroke="#FFFFFF" stroke-width="2"/>' +
+          '<text x="105" y="92" text-anchor="middle" fill="#FFFFFF" font-size="10" font-weight="600">Right Lung</text>' +
+          '<text x="175" y="92" text-anchor="middle" fill="#FFFFFF" font-size="10" font-weight="600">Left Lung</text>';
+      } else if (mod === 'digestive') {
+        title.textContent = 'Digestive System — GI Tract & Enzymes';
+        badge.textContent = 'pH 1.5 – 8.0';
+        note.textContent = 'Peristalsis, gastric acid & villi nutrient absorption.';
+        detail.textContent = 'Amylase begins starch digestion in the mouth; pepsin breaks proteins in the stomach; villi absorb nutrients in the small intestine.';
+        svg.innerHTML =
+          '<path d="M140 16 L140 48 Q115 62 125 82 Q155 95 140 115 Q110 130 155 135" fill="none" stroke="#D2BBFF" stroke-width="10" stroke-linecap="round"/>' +
+          '<text x="178" y="75" fill="#FFFFFF" font-size="10" font-weight="600">Stomach (HCl)</text>' +
+          '<text x="178" y="122" fill="#D5E3FF" font-size="10" font-weight="600">Small Intestine</text>';
+      } else {
+        title.textContent = '3D Cell Structure & Organelles';
+        badge.textContent = 'Mitochondria • Golgi';
+        note.textContent = 'ATP synthesis (Mitochondria) & protein packaging (Golgi).';
+        detail.textContent = 'Mitochondria generate ATP via aerobic respiration; Golgi apparatus modifies and packages proteins into vesicles.';
+        svg.innerHTML =
+          '<ellipse cx="140" cy="78" rx="115" ry="62" fill="#183152" stroke="#B0C8F1" stroke-width="2.5"/>' +
+          '<circle cx="115" cy="74" r="24" fill="#5A00C6" stroke="#FFFFFF" stroke-width="1.5"/>' +
+          '<text x="115" y="78" text-anchor="middle" fill="#FFFFFF" font-size="10" font-weight="600">Nucleus</text>' +
+          '<ellipse cx="195" cy="58" rx="22" ry="11" fill="#BA1A1A" stroke="#FFDAD6" stroke-width="1.5"/>' +
+          '<text x="195" y="61" text-anchor="middle" fill="#FFFFFF" font-size="8" font-weight="600">Mitochondria</text>' +
+          '<path d="M 165 98 Q 185 90 205 98 M 168 106 Q 185 98 202 106 M 172 114 Q 185 106 198 114" fill="none" stroke="#B7C4FF" stroke-width="3" stroke-linecap="round"/>' +
+          '<text x="185" y="127" text-anchor="middle" fill="#D5E3FF" font-size="9" font-weight="600">Golgi Body</text>';
+      }
+    }
+  </script>
+
+
+</body></html>

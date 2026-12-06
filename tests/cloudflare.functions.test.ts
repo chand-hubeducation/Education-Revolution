@@ -1,0 +1,1334 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { DatabaseSync, SQLInputValue } from 'node:sqlite';
+import { onRequest } from '../functions/api/[[route]]';
+import { hashPasswordArgon2id, hashPasswordPbkdf2, verifySessionToken } from '../functions/_lib/security';
+import { CloudflareEnv, D1Database, D1PreparedStatement, PagesEventContext } from '../functions/_lib/types';
+import { verifyPassword as verifyExpressPassword } from '../server/security';
+
+class SqliteD1Prepared implements D1PreparedStatement {
+  private values: SQLInputValue[] = [];
+  constructor(private db: DatabaseSync, private sql: string) {}
+
+  bind(...values: unknown[]): D1PreparedStatement {
+    this.values = values.map((v) => (v === undefined ? null : (v as SQLInputValue)));
+    return this;
+  }
+
+  async first<T = Record<string, unknown>>(colName?: string): Promise<T | null> {
+    const row = this.db.prepare(this.sql).get(...this.values) as Record<string, unknown> | undefined;
+    if (!row) return null;
+    if (colName) return (row[colName] as T) ?? null;
+    return row as T;
+  }
+
+  async run<T = Record<string, unknown>>() {
+    const info = this.db.prepare(this.sql).run(...this.values);
+    return {
+      success: true,
+      meta: { changes: Number(info.changes ?? 0), last_row_id: Number(info.lastInsertRowid ?? 0) },
+      results: [] as T[],
+    };
+  }
+
+  async all<T = Record<string, unknown>>() {
+    const rows = this.db.prepare(this.sql).all(...this.values) as T[];
+    return { results: rows, success: true, meta: {} };
+  }
+}
+
+function createInMemoryD1(): D1Database {
+  const sqlite = new DatabaseSync(':memory:');
+  return {
+    prepare(query: string) {
+      return new SqliteD1Prepared(sqlite, query);
+    },
+    async batch<T = unknown>(statements: D1PreparedStatement[]) {
+      sqlite.exec('BEGIN');
+      try {
+        const out: Array<{ results?: T[]; success: boolean }> = [];
+        for (const stmt of statements) {
+          const res = await stmt.run<T>();
+          out.push({ success: res.success, results: res.results });
+        }
+        sqlite.exec('COMMIT');
+        return out;
+      } catch (err) {
+        sqlite.exec('ROLLBACK');
+        throw err;
+      }
+    },
+    async exec(query: string) {
+      const t0 = Date.now();
+      sqlite.exec(query);
+      return { count: 1, duration: Date.now() - t0 };
+    },
+  };
+}
+
+async function callCf(
+  env: CloudflareEnv,
+  method: string,
+  routePath: string,
+  options?: { body?: unknown; headers?: Record<string, string>; rawBody?: string }
+): Promise<Response> {
+  const headers = new Headers(options?.headers || {});
+  let body: string | undefined;
+  if (options?.rawBody !== undefined) {
+    body = options.rawBody;
+    if (!headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
+  } else if (options?.body !== undefined) {
+    body = JSON.stringify(options.body);
+    if (!headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
+  }
+
+  const req = new Request(`https://eri-darbhanga.pages.dev${routePath}`, {
+    method,
+    headers,
+    body,
+  });
+
+  const ctx: PagesEventContext<CloudflareEnv> = {
+    request: req,
+    env,
+    params: { route: routePath.replace(/^\/api\/?/, '').split('/').filter(Boolean) },
+  };
+  return onRequest(ctx);
+}
+
+interface CapturedResendEmail {
+  to: string[];
+  subject: string;
+  html: string;
+  otpCode: string | null;
+}
+
+async function activateCfAccountViaEmailOtp(
+  env: CloudflareEnv,
+  getEmails: () => CapturedResendEmail[],
+  params: { phoneNumber: string; countryCode?: string; email?: string; password: string; rememberMe?: boolean }
+) {
+  const beforeCount = getEmails().length;
+  const reqOtp = await callCf(env, 'POST', '/api/auth/activate/request-otp', {
+    body: {
+      phoneNumber: params.phoneNumber,
+      countryCode: params.countryCode || '+91',
+      email: params.email,
+    },
+  });
+  assert.equal(reqOtp.status, 200);
+  const reqData = (await reqOtp.json()) as { challengeId: string; sent: boolean; maskedEmail?: string };
+  assert.equal(reqData.sent, true);
+
+  const emails = getEmails();
+  assert.ok(emails.length > beforeCount, 'Expected Resend OTP email to be dispatched');
+  const otpCode = emails[emails.length - 1].otpCode;
+  assert.ok(otpCode && /^\d{6}$/.test(otpCode), 'Expected 6-digit OTP code in Resend email body');
+
+  const verRes = await callCf(env, 'POST', '/api/auth/activate/verify-otp', {
+    body: {
+      challengeId: reqData.challengeId,
+      phoneNumber: params.phoneNumber,
+      countryCode: params.countryCode || '+91',
+      otpCode,
+    },
+  });
+  assert.equal(verRes.status, 200);
+  const verData = (await verRes.json()) as { verified: boolean; verificationToken: string };
+  assert.equal(verData.verified, true);
+
+  const compRes = await callCf(env, 'POST', '/api/auth/activate/complete', {
+    body: {
+      verificationToken: verData.verificationToken,
+      phoneNumber: params.phoneNumber,
+      countryCode: params.countryCode || '+91',
+      password: params.password,
+      confirmPassword: params.password,
+      rememberMe: params.rememberMe,
+    },
+  });
+  assert.equal(compRes.status, 200);
+  const compCookie = compRes.headers.get('set-cookie') || '';
+  const compData = (await compRes.json()) as {
+    activated: boolean;
+    token: string;
+    csrfToken: string;
+    user: { uid: string; role: string; activationStatus?: string };
+  };
+  assert.equal(compData.activated, true);
+  return { ...compData, setCookie: compCookie };
+}
+
+describe('Cloudflare Pages Functions Backend Audit & Parity', () => {
+  it('contains zero Node-only imports or process.env access inside /functions/', () => {
+    const fnDir = path.resolve(process.cwd(), 'functions');
+    const files: string[] = [];
+    const walk = (dir: string) => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) walk(full);
+        else if (entry.name.endsWith('.ts')) files.push(full);
+      }
+    };
+    walk(fnDir);
+    assert.ok(files.length >= 4);
+
+    for (const file of files) {
+      const content = fs.readFileSync(file, 'utf8');
+      assert.ok(!/from\s+['"]node:/.test(content), `Found forbidden node:* import in ${file}`);
+      assert.ok(!/\bprocess\.env\b/.test(content), `Found forbidden process.env reference in ${file}`);
+    }
+  });
+
+  it('fails closed when SESSION_SECRET is missing or too short and keeps PBKDF2 cross-compatible with Express', async () => {
+    const db = createInMemoryD1();
+    const envNoSecret: CloudflareEnv = { DB: db };
+
+    const healthRes = await callCf(envNoSecret, 'GET', '/api/health');
+    assert.equal(healthRes.status, 200);
+    const healthJson = (await healthRes.json()) as {
+      runtime: string;
+      databaseConnected: boolean;
+      sessionSecretConfigured: boolean;
+    };
+    assert.equal(healthJson.runtime, 'cloudflare-pages-functions');
+    assert.equal(healthJson.databaseConnected, true);
+    assert.equal(healthJson.sessionSecretConfigured, false);
+
+    // Token verification must fail closed without valid secret
+    assert.equal(await verifySessionToken(envNoSecret, 'a.b.c'), null);
+    assert.equal(await verifySessionToken({ DB: db, SESSION_SECRET: 'too_short' }, 'a.b.c'), null);
+
+    // Admin setup must not issue a session when SESSION_SECRET is absent
+    const setupFail = await callCf(envNoSecret, 'POST', '/api/auth/admin/setup', {
+      body: {
+        phoneNumber: '7319785754',
+        countryCode: '+91',
+        fullName: 'Super Admin',
+        password: 'AdminPass@2026',
+        confirmPassword: 'AdminPass@2026',
+      },
+    });
+    assert.ok(setupFail.status >= 400);
+
+    // Cross-runtime PBKDF2 compatibility: hash minted on Edge Web Crypto verifies in Express Node crypto
+    const edgeHash = await hashPasswordPbkdf2('CrossRuntimePass@2026');
+    assert.ok(edgeHash.startsWith('$pbkdf2-sha256$100000$'));
+    assert.equal(await verifyExpressPassword('CrossRuntimePass@2026', edgeHash), true);
+    assert.equal(await verifyExpressPassword('WrongPass@2026', edgeHash), false);
+  });
+
+  it('runs D1 migrations 0001-0004 and supports Argon2id, PBKDF2 upgrade, CSRF, Email OTP activation & recovery, mobile+password login, Resend, WhatsApp, LiveKit, health probe, and D1 rate limiting', async () => {
+    const db = createInMemoryD1();
+    const migrationSql = fs.readFileSync(path.resolve(process.cwd(), 'migrations/0001_eri_schema.sql'), 'utf8');
+    const hardeningSql = fs.readFileSync(path.resolve(process.cwd(), 'migrations/0002_auth_hardening.sql'), 'utf8');
+    const masterUpgradeSql = fs.readFileSync(path.resolve(process.cwd(), 'migrations/0003_master_upgrade.sql'), 'utf8');
+    const emailOtpSql = fs.readFileSync(path.resolve(process.cwd(), 'migrations/0004_secure_email_otp_auth.sql'), 'utf8');
+    await db.exec(migrationSql);
+    await db.exec(hardeningSql);
+    await db.exec(masterUpgradeSql);
+    await db.exec(emailOtpSql);
+
+    // Ensure Argon2id on Edge Web Worker verifies cleanly in Express Node runtime too
+    const edgeArgon = await hashPasswordArgon2id('ArgonEdgeParity@2026');
+    assert.ok(edgeArgon.startsWith('$argon2id$'));
+    assert.equal(await verifyExpressPassword('ArgonEdgeParity@2026', edgeArgon), true);
+
+    const env: CloudflareEnv = {
+      DB: db,
+      SESSION_SECRET: 'cloudflare_edge_test_session_secret_2026',
+      FIREBASE_PROJECT_ID: 'industrious-dimension-50z9n',
+      RESEND_API_KEY: 're_cf_secret_key',
+      NOTIFY_FROM_EMAIL: 'noreply@eri.edu.in',
+      ADMIN_ALERT_EMAIL: 'educationrevolution90@gmail.com',
+      WHATSAPP_ACCESS_TOKEN: 'EAAG_cf_secret_wa_token',
+      WHATSAPP_PHONE_NUMBER_ID: '9988776655',
+      LIVEKIT_URL: 'wss://eri-edge.livekit.cloud',
+      LIVEKIT_API_KEY: 'LKCFKey',
+      LIVEKIT_API_SECRET: 'LKCFSecret_SuperLong_2026',
+      GEMINI_API_KEY: 'AIza_cf_secret_gemini',
+      RAZORPAY_KEY_ID: 'rzp_cf_key',
+      RAZORPAY_KEY_SECRET: 'CF_RZP_SECRET',
+      RAZORPAY_WEBHOOK_SECRET: 'CF_RZP_WEBHOOK_SECRET',
+    };
+
+    const origFetch = globalThis.fetch;
+    const capturedEmails: CapturedResendEmail[] = [];
+
+    try {
+      // 1. Capabilities confirm Resend Email OTP ONLY (no SMS OTP), Admin-Assisted fallback, disabled Razorpay, and ready LiveKit & Resend
+      const capsRes = await callCf(env, 'GET', '/api/auth/capabilities');
+      assert.equal(capsRes.status, 200);
+      const caps = (await capsRes.json()) as Record<string, unknown>;
+      assert.equal(caps.emailOtpEnabled, true);
+      assert.equal(caps.emailOtpConfigured, true);
+      assert.deepEqual(caps.emailOtpPurposeOnly, ['activation', 'password_recovery']);
+      assert.equal(caps.publicStudentSelfRegistrationDisabled, true);
+      assert.equal(caps.adminAssistedResetEnabled, true);
+      assert.equal(caps.razorpayEnabled, false);
+      assert.equal(caps.livekitEnabled, true);
+      assert.equal(caps.emailNotificationsConfigured, true);
+      assert.ok(!('smsOtpConfigured' in caps));
+      assert.ok(!('twilioEnabled' in caps));
+      assert.ok(!('msg91Enabled' in caps));
+
+      // Legacy SMS OTP routes permanently disabled (410 Gone)
+      const otpDisabledRes = await callCf(env, 'POST', '/api/auth/student/send-otp', {
+        body: { phoneNumber: '9876543210', countryCode: '+91', purpose: 'student_register' },
+      });
+      assert.equal(otpDisabledRes.status, 410);
+
+      // Non-local HTTP submission rejected on password route (403)
+      const insecureCf = await onRequest({
+        request: new Request('http://eri-darbhanga.pages.dev/api/auth/admin/setup', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-forwarded-proto': 'http' },
+          body: JSON.stringify({ phoneNumber: '7319785754', password: 'AdminPass@2026', confirmPassword: 'AdminPass@2026' }),
+        }),
+        env,
+        params: { route: ['auth', 'admin', 'setup'] },
+      });
+      assert.equal(insecureCf.status, 403);
+
+      // 2. Super Admin setup sets HttpOnly eri_session + eri_csrf cookies and stores Argon2id hash
+      const setupRes = await callCf(env, 'POST', '/api/auth/admin/setup', {
+        body: {
+          phoneNumber: '7319785754',
+          countryCode: '+91',
+          fullName: 'Chand Sir CF',
+          password: 'AdminPass@2026',
+          confirmPassword: 'AdminPass@2026',
+        },
+      });
+      assert.equal(setupRes.status, 201);
+      const setCookie = setupRes.headers.get('set-cookie') || '';
+      assert.ok(setCookie.includes('eri_session='));
+      assert.ok(setCookie.includes('eri_csrf='));
+      assert.ok(setCookie.includes('HttpOnly'));
+      const setupJson = (await setupRes.json()) as { token: string; csrfToken: string; user: { role: string } };
+      assert.equal(setupJson.user.role, 'admin');
+
+      const adminHashRow = await db
+        .prepare('SELECT password_hash FROM auth_accounts WHERE uid = ?')
+        .bind('admin_super_7319785754')
+        .first<{ password_hash: string }>();
+      assert.ok(adminHashRow?.password_hash.startsWith('$argon2id$'));
+
+      // 3. Install mocked outbound fetch capturing Resend Email OTP payloads
+      globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url === 'https://api.resend.com/domains') {
+          return new Response(JSON.stringify({ data: [{ name: 'eri.edu.in', status: 'verified' }] }), { status: 200 });
+        }
+        if (url === 'https://api.resend.com/emails') {
+          let payload: { to?: string[]; subject?: string; html?: string; text?: string } = {};
+          try {
+            if (typeof init?.body === 'string') payload = JSON.parse(init.body);
+          } catch {
+            // ignore
+          }
+          const bodyStr = `${payload.text || ''}\n${payload.subject || ''}\n${payload.html || ''}`;
+          const otpMatch =
+            (payload.text || '').match(/Verification Code:\s*(\d{6})/) ||
+            (payload.subject || '').match(/OTP:\s*(\d{6})/) ||
+            (payload.html || '').match(/>\s*(\d{6})\s*</);
+          capturedEmails.push({
+            to: Array.isArray(payload.to) ? payload.to : [],
+            subject: String(payload.subject || ''),
+            html: bodyStr,
+            otpCode: otpMatch ? otpMatch[1] : null,
+          });
+          return new Response(JSON.stringify({ id: 're_cf_msg_101' }), { status: 200 });
+        }
+        if (url.startsWith('https://graph.facebook.com/v21.0/9988776655?')) {
+          return new Response(JSON.stringify({ id: '9988776655', verified_name: 'ERI Official' }), { status: 200 });
+        }
+        if (url === 'https://graph.facebook.com/v21.0/9988776655/messages') {
+          return new Response(JSON.stringify({ messages: [{ id: 'wamid.cf.7788' }] }), { status: 200 });
+        }
+        if (url.startsWith('https://eri-edge.livekit.cloud')) {
+          return new Response('', { status: 200 });
+        }
+        if (url.startsWith('https://generativelanguage.googleapis.com/')) {
+          return new Response(JSON.stringify({ models: [{ name: 'models/gemini-2.5-flash' }] }), { status: 200 });
+        }
+        if (url.startsWith('https://www.googleapis.com/service_accounts/v1/jwk/')) {
+          return new Response(JSON.stringify({ keys: [{ kid: 'cf_k1' }] }), { status: 200 });
+        }
+        if (url === 'https://api.razorpay.com/v1/orders') {
+          return new Response(JSON.stringify({ id: 'order_cf_555', amount: 150000, currency: 'INR' }), { status: 200 });
+        }
+        return origFetch(input, init);
+      }) as typeof fetch;
+
+      // Public self-registration is permanently closed (403 SELF_REGISTRATION_DISABLED)
+      const selfRegBlocked = await callCf(env, 'POST', '/api/auth/student/register', {
+        body: { fullName: 'Blocked SelfReg', phoneNumber: '9876543210', password: 'EdgePass@2026' },
+      });
+      assert.equal(selfRegBlocked.status, 403);
+      assert.equal(((await selfRegBlocked.json()) as { code: string }).code, 'SELF_REGISTRATION_DISABLED');
+
+      // Admin pre-registers Priya without temporary password -> First-Time Gmail OTP activation -> 7-day Remember Me session
+      const priyaPreReg = await callCf(env, 'POST', '/api/admin/students', {
+        headers: { Authorization: `Bearer ${setupJson.token}` },
+        body: {
+          fullName: 'Priya Edge Student',
+          phoneNumber: '9876543210',
+          countryCode: '+91',
+          email: 'priya.edge@gmail.com',
+          admissionNumber: 'ERI-ADM-EDGE1',
+          guardianName: 'Ramesh Kumar',
+          classId: 'Class 12',
+          subject: 'Biology',
+          branchId: 'sobhan',
+        },
+      });
+      assert.equal(priyaPreReg.status, 201);
+      const priyaText = await priyaPreReg.text();
+      assert.ok(!priyaText.includes('password_hash'));
+      assert.ok(!priyaText.includes('temporaryPassword'));
+      const priyaPreJson = JSON.parse(priyaText) as {
+        studentId: string;
+        admissionNumber: string;
+        activationStatus: string;
+      };
+      assert.equal(priyaPreJson.admissionNumber, 'ERI-ADM-EDGE1');
+      assert.equal(priyaPreJson.activationStatus, 'pending_activation');
+
+      // Login before first-time activation blocked 403 ACCOUNT_PENDING_ACTIVATION
+      const preActLogin = await callCf(env, 'POST', '/api/auth/login', {
+        body: { phoneNumber: '9876543210', countryCode: '+91', password: 'EdgePass@2026' },
+      });
+      assert.equal(preActLogin.status, 403);
+      assert.equal(((await preActLogin.json()) as { code: string }).code, 'ACCOUNT_PENDING_ACTIVATION');
+
+      // Complete activation via Resend Gmail OTP & verify 60s resend cooldown
+      const regJson = await activateCfAccountViaEmailOtp(env, () => capturedEmails, {
+        phoneNumber: '9876543210',
+        countryCode: '+91',
+        email: 'priya.edge@gmail.com',
+        password: 'EdgePass@2026',
+        rememberMe: true,
+      });
+      assert.ok(regJson.setCookie.includes('Max-Age=604800'), 'Remember me must issue 7-day cookie');
+      await new Promise((r) => setTimeout(r, 15));
+      assert.ok(
+        capturedEmails.some((e) => e.to.includes('priya.edge@gmail.com') && e.html.toLowerCase().includes('activated')),
+        'Expected Resend security confirmation email after activation'
+      );
+
+      // Cookie-based change-password without CSRF fails 403; with CSRF succeeds 200 & revokes old token
+      const stuCookieHeader = `eri_session=${encodeURIComponent(regJson.token)}; eri_csrf=${encodeURIComponent(regJson.csrfToken)}`;
+      const csrfFailRes = await callCf(env, 'POST', '/api/auth/change-password', {
+        headers: { Cookie: stuCookieHeader },
+        body: {
+          currentPassword: 'EdgePass@2026',
+          newPassword: 'EdgePassNew@2026',
+          confirmPassword: 'EdgePassNew@2026',
+        },
+      });
+      assert.equal(csrfFailRes.status, 403);
+
+      const csrfOkRes = await callCf(env, 'POST', '/api/auth/change-password', {
+        headers: { Cookie: stuCookieHeader, 'X-CSRF-Token': regJson.csrfToken },
+        body: {
+          currentPassword: 'EdgePass@2026',
+          newPassword: 'EdgePassNew@2026',
+          confirmPassword: 'EdgePassNew@2026',
+        },
+      });
+      assert.equal(csrfOkRes.status, 200);
+
+      const postRevoke = await callCf(env, 'GET', '/api/student/me', {
+        headers: { Authorization: `Bearer ${regJson.token}` },
+      });
+      assert.equal(postRevoke.status, 401);
+
+      // Re-login with new password
+      const stuLogin = await callCf(env, 'POST', '/api/auth/student/login', {
+        body: { phoneNumber: '9876543210', countryCode: '+91', password: 'EdgePassNew@2026' },
+      });
+      assert.equal(stuLogin.status, 200);
+      const stuJson = (await stuLogin.json()) as { token: string };
+
+      // Seed legacy PBKDF2 account in D1 and confirm login transparently upgrades hash to $argon2id$
+      const legacyHash = await hashPasswordPbkdf2('EdgeLegacy@2026');
+      const nowIso = new Date().toISOString();
+      await db
+        .prepare(
+          `INSERT INTO auth_accounts (
+            uid, student_id, full_name, phone_e164, country_code, email, password_hash,
+            role, permissions_json, branch_id, branch_scope, curriculum, registration_method,
+            phone_verified, email_verified, admission_status, account_status, token_version, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, '+91', NULL, ?, 'student', '["view_self_profile"]', 'sobhan', 'none', 'cbse', 'legacy', 0, 0, 'Admitted', 'active', 1, ?, ?)`
+        )
+        .bind('stu_cf_legacy', 'ERI-CF-LEG', 'CF Legacy Student', '+919111122222', legacyHash, nowIso, nowIso)
+        .run();
+
+      const legacyLogin = await callCf(env, 'POST', '/api/auth/student/login', {
+        body: { phoneNumber: '9111122222', countryCode: '+91', password: 'EdgeLegacy@2026' },
+      });
+      assert.equal(legacyLogin.status, 200);
+      const upgradedRow = await db
+        .prepare('SELECT password_hash FROM auth_accounts WHERE uid = ?')
+        .bind('stu_cf_legacy')
+        .first<{ password_hash: string }>();
+      assert.ok(upgradedRow?.password_hash.startsWith('$argon2id$'));
+
+      // Progressive lockout on 5 failed logins -> 429
+      for (let i = 0; i < 5; i += 1) {
+        const failRes = await callCf(env, 'POST', '/api/auth/student/login', {
+          body: { phoneNumber: '9111122222', countryCode: '+91', password: 'WrongPassword@1' },
+        });
+        assert.equal(failRes.status, 401);
+      }
+      const lockedRes = await callCf(env, 'POST', '/api/auth/student/login', {
+        body: { phoneNumber: '9111122222', countryCode: '+91', password: 'EdgeLegacy@2026' },
+      });
+      assert.equal(lockedRes.status, 429);
+
+      // Passwordless teacher pre-registration + Gmail OTP activation + branch-scoped roster
+      const badTeacher = await callCf(env, 'POST', '/api/admin/teachers', {
+        headers: { Authorization: `Bearer ${setupJson.token}` },
+        body: {
+          fullName: 'Faculty Bad',
+          phoneNumber: '9811199999',
+          email: 'bad.faculty@eri.edu.in',
+          password: 'NeverSetByAdmin@1',
+        },
+      });
+      assert.equal(badTeacher.status, 400);
+
+      const goodTeacher = await callCf(env, 'POST', '/api/admin/teachers', {
+        headers: { Authorization: `Bearer ${setupJson.token}` },
+        body: {
+          fullName: 'Faculty Edge',
+          phoneNumber: '9811122334',
+          email: 'faculty.edge@eri.edu.in',
+          branchId: 'sobhan',
+          subject: 'Biology',
+        },
+      });
+      assert.equal(goodTeacher.status, 201);
+      const tCreatedText = await goodTeacher.text();
+      assert.ok(!tCreatedText.includes('onboardingToken'));
+      assert.ok(!tCreatedText.includes('temporaryPassword'));
+
+      await activateCfAccountViaEmailOtp(env, () => capturedEmails, {
+        phoneNumber: '9811122334',
+        countryCode: '+91',
+        password: 'FacultyEdgePass@2026',
+      });
+
+      const tLogin = await callCf(env, 'POST', '/api/auth/teacher/login', {
+        body: { phoneNumber: '9811122334', countryCode: '+91', password: 'FacultyEdgePass@2026' },
+      });
+      assert.equal(tLogin.status, 200);
+      const tToken = ((await tLogin.json()) as { token: string }).token;
+
+      const tRoster = await callCf(env, 'GET', '/api/teacher/students', {
+        headers: { Authorization: `Bearer ${tToken}` },
+      });
+      assert.equal(tRoster.status, 200);
+      const tRosterText = await tRoster.text();
+      assert.ok(!tRosterText.includes('password_hash'));
+      assert.ok(!tRosterText.includes('+919876543210'));
+
+      // Forgot Password via Resend Gmail OTP (with 60s cooldown, wrong-OTP attempt tracking & session revocation)
+      const forgotReq = await callCf(env, 'POST', '/api/auth/forgot-password/request-otp', {
+        body: { phoneNumber: '9876543210', countryCode: '+91' },
+      });
+      assert.equal(forgotReq.status, 200);
+      const forgotReqJson = (await forgotReq.json()) as { challengeId: string; sent: boolean; maskedEmail?: string };
+      assert.equal(forgotReqJson.sent, true);
+      assert.ok(forgotReqJson.maskedEmail?.includes('@'));
+      const forgotOtp = capturedEmails[capturedEmails.length - 1].otpCode!;
+      assert.ok(/^\d{6}$/.test(forgotOtp));
+
+      // Resend cooldown enforced (429 Retry-After)
+      const forgotCooldown = await callCf(env, 'POST', '/api/auth/forgot-password/request-otp', {
+        body: { phoneNumber: '9876543210', countryCode: '+91' },
+      });
+      assert.equal(forgotCooldown.status, 429);
+
+      // Verify OTP & reset password
+      const forgotVerify = await callCf(env, 'POST', '/api/auth/forgot-password/verify-otp', {
+        body: { challengeId: forgotReqJson.challengeId, phoneNumber: '9876543210', countryCode: '+91', otpCode: forgotOtp },
+      });
+      assert.equal(forgotVerify.status, 200);
+      const resetTok = ((await forgotVerify.json()) as { resetToken: string }).resetToken;
+
+      const forgotReset = await callCf(env, 'POST', '/api/auth/forgot-password/reset', {
+        body: {
+          resetToken: resetTok,
+          phoneNumber: '9876543210',
+          countryCode: '+91',
+          newPassword: 'EdgeOtpRecovered@2026',
+          confirmPassword: 'EdgeOtpRecovered@2026',
+        },
+      });
+      assert.equal(forgotReset.status, 200);
+
+      // Also test Admin-assisted password reset queue fallback -> approve -> complete
+      const reqReset = await callCf(env, 'POST', '/api/auth/password-reset/request', {
+        body: { identifier: '9876543210', countryCode: '+91', note: 'Parent phone verified' },
+      });
+      assert.equal(reqReset.status, 200);
+
+      const listResets = await callCf(env, 'GET', '/api/admin/password-resets', {
+        headers: { Authorization: `Bearer ${setupJson.token}` },
+      });
+      assert.equal(listResets.status, 200);
+      const listJson = (await listResets.json()) as { requests: Array<{ request_id: string; status: string }> };
+      const pending = listJson.requests.find((r) => r.status === 'pending');
+      assert.ok(pending);
+
+      const approveReset = await callCf(env, 'POST', `/api/admin/password-resets/${pending.request_id}/approve`, {
+        headers: { Authorization: `Bearer ${setupJson.token}` },
+      });
+      assert.equal(approveReset.status, 200);
+      const approvedBody = (await approveReset.json()) as { resetToken: string };
+
+      const completeReset = await callCf(env, 'POST', '/api/auth/password-reset/complete', {
+        body: {
+          resetToken: approvedBody.resetToken,
+          newPassword: 'EdgeStudentRecovered@2026',
+          confirmPassword: 'EdgeStudentRecovered@2026',
+        },
+      });
+      assert.equal(completeReset.status, 200);
+
+      // Old student token revoked -> refresh login for downstream service tests
+      assert.equal(
+        (
+          await callCf(env, 'GET', '/api/student/me', {
+            headers: { Authorization: `Bearer ${stuJson.token}` },
+          })
+        ).status,
+        401
+      );
+      const freshStuLogin = await callCf(env, 'POST', '/api/auth/student/login', {
+        body: { phoneNumber: '9876543210', countryCode: '+91', password: 'EdgeStudentRecovered@2026' },
+      });
+      assert.equal(freshStuLogin.status, 200);
+      const freshStuToken = ((await freshStuLogin.json()) as { token: string }).token;
+
+      // 4. Admin health probe verifies active integrations (without Twilio/MSG91) and zero secret leaks
+      assert.equal(
+        (
+          await callCf(env, 'POST', '/api/admin/integrations/health/probe', {
+            headers: { Authorization: `Bearer ${freshStuToken}` },
+          })
+        ).status,
+        403
+      );
+
+      const probeRes = await callCf(env, 'POST', '/api/admin/integrations/health/probe', {
+        headers: { Authorization: `Bearer ${setupJson.token}` },
+      });
+      assert.equal(probeRes.status, 200);
+      const probeText = await probeRes.text();
+      assert.ok(!probeText.toLowerCase().includes('twilio'), 'Health response must not contain removed Twilio');
+      assert.ok(!probeText.toLowerCase().includes('msg91'), 'Health response must not contain removed MSG91');
+      for (const secret of [
+        're_cf_secret_key',
+        'EAAG_cf_secret_wa_token',
+        'LKCFSecret_SuperLong_2026',
+        'AIza_cf_secret_gemini',
+        'CF_RZP_SECRET',
+        'CF_RZP_WEBHOOK_SECRET',
+      ]) {
+        assert.ok(!probeText.includes(secret), `Cloudflare health probe leaked secret: ${secret}`);
+      }
+      const probeData = JSON.parse(probeText) as {
+        runtime: string;
+        services: Array<{ id: string; operational: string }>;
+      };
+      assert.equal(probeData.runtime, 'cloudflare-pages-functions');
+      assert.equal(probeData.services.find((s) => s.id === 'database')?.operational, 'operational');
+      assert.equal(probeData.services.find((s) => s.id === 'resend')?.operational, 'operational');
+      assert.equal(probeData.services.find((s) => s.id === 'whatsapp')?.operational, 'operational');
+      assert.equal(probeData.services.find((s) => s.id === 'livekit')?.operational, 'operational');
+      assert.equal(probeData.services.find((s) => s.id === 'razorpay')?.operational, 'disabled');
+
+      // 5. Resend admin test email & WhatsApp dispatch confirmation
+      const emailTest = await callCf(env, 'POST', '/api/admin/email/test', {
+        headers: { Authorization: `Bearer ${setupJson.token}` },
+      });
+      assert.equal(emailTest.status, 200);
+      assert.equal(((await emailTest.json()) as { messageId: string }).messageId, 're_cf_msg_101');
+
+      const waOk = await callCf(env, 'POST', '/api/whatsapp/dispatch', {
+        headers: { Authorization: `Bearer ${setupJson.token}` },
+        body: { toPhone: '919876543210', message: 'Admission approved' },
+      });
+      assert.equal(waOk.status, 200);
+      assert.equal(((await waOk.json()) as { messageId: string }).messageId, 'wamid.cf.7788');
+
+      // 6. LiveKit Edge Web Crypto HS256 JWT minting
+      const lkRes = await callCf(env, 'POST', '/api/livekit/token', {
+        headers: { Authorization: `Bearer ${freshStuToken}` },
+        body: { roomName: 'class-12-bio' },
+      });
+      assert.equal(lkRes.status, 200);
+      const lkJson = (await lkRes.json()) as { token: string; canPublish: boolean };
+      assert.equal(lkJson.canPublish, false);
+      const [h, p, s] = lkJson.token.split('.');
+      const checkSig = crypto
+        .createHmac('sha256', env.LIVEKIT_API_SECRET!)
+        .update(`${h}.${p}`)
+        .digest('base64')
+        .replace(/\+/g, '-')
+        .replace(/\//g, '_')
+        .replace(/=+$/g, '');
+      assert.equal(s, checkSig);
+
+      // 7. Optional Razorpay stays 503 when disabled, persists order & webhook when RAZORPAY_ENABLED='true'
+      assert.equal(
+        (
+          await callCf(env, 'POST', '/api/payments/razorpay/create-order', {
+            headers: { Authorization: `Bearer ${freshStuToken}` },
+            body: { amountInr: 1500 },
+          })
+        ).status,
+        503
+      );
+
+      env.RAZORPAY_ENABLED = 'true';
+      const rzpOrderRes = await callCf(env, 'POST', '/api/payments/razorpay/create-order', {
+        headers: { Authorization: `Bearer ${freshStuToken}` },
+        body: { amountInr: 1500 },
+      });
+      assert.equal(rzpOrderRes.status, 200);
+      const rzpOrder = (await rzpOrderRes.json()) as { order: { id: string } };
+      assert.equal(rzpOrder.order.id, 'order_cf_555');
+
+      const sigValid = crypto
+        .createHmac('sha256', env.RAZORPAY_KEY_SECRET!)
+        .update('order_cf_555|pay_cf_1')
+        .digest('hex');
+      const verifyPayRes = await callCf(env, 'POST', '/api/payments/razorpay/verify-signature', {
+        headers: { Authorization: `Bearer ${freshStuToken}` },
+        body: { razorpay_order_id: 'order_cf_555', razorpay_payment_id: 'pay_cf_1', razorpay_signature: sigValid },
+      });
+      assert.equal(verifyPayRes.status, 200);
+
+      const whBody = JSON.stringify({
+        event: 'payment.captured',
+        payload: { payment: { entity: { id: 'pay_cf_1', order_id: 'order_cf_555' } } },
+      });
+      const whSig = crypto.createHmac('sha256', env.RAZORPAY_WEBHOOK_SECRET!).update(whBody).digest('hex');
+      const whRes = await callCf(env, 'POST', '/api/payments/razorpay/webhook', {
+        headers: { 'x-razorpay-signature': whSig },
+        rawBody: whBody,
+      });
+      assert.equal(whRes.status, 200);
+
+      const savedOrder = await db
+        .prepare('SELECT status, signature_verified, payment_id FROM payment_orders WHERE order_id = ?')
+        .bind('order_cf_555')
+        .first<{ status: string; signature_verified: number; payment_id: string }>();
+      assert.equal(savedOrder?.status, 'paid');
+      assert.equal(savedOrder?.signature_verified, 1);
+      assert.equal(savedOrder?.payment_id, 'pay_cf_1');
+
+      // 8. D1 rate limiter enforces 429 after maxRequests across password-reset requests
+      let gotRateLimited = false;
+      for (let i = 0; i < 6; i += 1) {
+        const res = await callCf(env, 'POST', '/api/auth/password-reset/request', {
+          headers: { 'cf-connecting-ip': '203.0.113.77' },
+          body: { identifier: `987650000${i}`, countryCode: '+91' },
+        });
+        if (res.status === 429) {
+          gotRateLimited = true;
+          assert.ok(Number(res.headers.get('retry-after')) >= 1);
+          break;
+        }
+      }
+      assert.equal(gotRateLimited, true);
+      const rateRow = await db
+        .prepare('SELECT hits_json FROM rate_limits WHERE bucket_key = ?')
+        .bind('pwr_request:203.0.113.77')
+        .first<{ hits_json: string }>();
+      assert.equal(JSON.parse(rateRow?.hits_json || '[]').length, 5);
+
+      // 9. Master Upgrade Phase 1 D1 parity: branch_manager pre-registration + Gmail OTP activation, safe backup, 13-module feature flags
+      const badMgrIssueTemp = await callCf(env, 'POST', '/api/admin/staff', {
+        headers: { Authorization: `Bearer ${setupJson.token}` },
+        body: {
+          role: 'branch_manager',
+          fullName: 'Bad Temp Manager',
+          phoneNumber: '9822200000',
+          email: 'bad.temp.mgr@eri.edu.in',
+          branchId: 'allalpatti',
+          issueTemporaryPassword: true,
+        },
+      });
+      assert.equal(badMgrIssueTemp.status, 400);
+
+      const mgrCreateRes = await callCf(env, 'POST', '/api/admin/staff', {
+        headers: { Authorization: `Bearer ${setupJson.token}` },
+        body: {
+          role: 'branch_manager',
+          fullName: 'Allalpatti CF Manager',
+          phoneNumber: '9822233445',
+          email: 'cf.manager@eri.edu.in',
+          branchId: 'allalpatti',
+        },
+      });
+      assert.equal(mgrCreateRes.status, 201);
+      const mgrCreated = (await mgrCreateRes.json()) as {
+        activationStatus: string;
+        staff: { role: string; branchId: string; activationStatus?: string };
+      };
+      assert.ok(!('temporaryPassword' in mgrCreated));
+      assert.equal(mgrCreated.activationStatus, 'pending_activation');
+      assert.equal(mgrCreated.staff.role, 'branch_manager');
+      assert.equal(mgrCreated.staff.branchId, 'allalpatti');
+
+      await activateCfAccountViaEmailOtp(env, () => capturedEmails, {
+        phoneNumber: '9822233445',
+        countryCode: '+91',
+        password: 'CfManagerPass@2026',
+      });
+
+      const mgrLoginRes = await callCf(env, 'POST', '/api/auth/login', {
+        body: { phoneNumber: '9822233445', countryCode: '+91', password: 'CfManagerPass@2026', roleHint: 'admin' },
+      });
+      assert.equal(mgrLoginRes.status, 200);
+      const mgrToken = ((await mgrLoginRes.json()) as { token: string }).token;
+
+      // Sobhan student should not be visible or editable by Allalpatti manager
+      const mgrStudentsRes = await callCf(env, 'GET', '/api/admin/students', {
+        headers: { Authorization: `Bearer ${mgrToken}` },
+      });
+      assert.equal(mgrStudentsRes.status, 200);
+      const mgrStudents = (await mgrStudentsRes.json()) as { students: Array<{ branch_id: string }> };
+      assert.equal(mgrStudents.students.length, 0);
+      assert.equal(
+        (await callCf(env, 'GET', '/api/admin/backup', { headers: { Authorization: `Bearer ${mgrToken}` } })).status,
+        403
+      );
+
+      // Super Admin backup succeeds and omits password hashes & tokens
+      const cfBackupRes = await callCf(env, 'GET', '/api/admin/backup', {
+        headers: { Authorization: `Bearer ${setupJson.token}` },
+      });
+      assert.equal(cfBackupRes.status, 200);
+      const cfBackupJson = (await cfBackupRes.json()) as { tables: Record<string, unknown[]> };
+      const cfTablesText = JSON.stringify(cfBackupJson.tables);
+      assert.ok(!cfTablesText.includes('password_hash'));
+      assert.ok(!cfTablesText.includes('$argon2id$'));
+      assert.ok(!cfTablesText.includes('token_hash'));
+      assert.ok(!cfTablesText.includes('otp_challenges'));
+
+      // 13 Feature flags & visibility rules on D1
+      const cfFlagsRes = await callCf(env, 'GET', '/api/feature-flags');
+      assert.equal(cfFlagsRes.status, 200);
+      const cfFlags = (await cfFlagsRes.json()) as { flags: Array<{ featureKey: string }> };
+      assert.equal(cfFlags.flags.length, 13);
+
+      const cfFlagPut = await callCf(env, 'PUT', '/api/admin/feature-flags', {
+        headers: { Authorization: `Bearer ${setupJson.token}` },
+        body: {
+          featureKey: 'virtual_labs',
+          mode: 'paid',
+          enabled: true,
+          visibilityRules: { classes: ['Class 12'], boards: ['CBSE'], branches: ['sobhan'], batches: [] },
+        },
+      });
+      assert.equal(cfFlagPut.status, 200);
+      const cfFlagPutJson = (await cfFlagPut.json()) as {
+        flags: Array<{ featureKey: string; mode: string; visibilityRules: { classes: string[] } }>;
+      };
+      const cfLabs = cfFlagPutJson.flags.find((f) => f.featureKey === 'virtual_labs');
+      assert.equal(cfLabs?.mode, 'paid');
+      assert.deepEqual(cfLabs?.visibilityRules.classes, ['Class 12']);
+
+      // 10. Master Upgrade Phase 2 D1 parity: Extended Enquiry CRM, Batches, Manual Student Onboarding & Fee Ledger
+      const cfEnq1 = await callCf(env, 'POST', '/api/enquiries', {
+        body: {
+          studentName: 'CF Lead One',
+          guardianName: 'CF Guardian',
+          phone: '9988001122',
+          program: 'Class 12 Biology',
+          board: 'Other',
+          otherBoard: 'ICSE Board',
+          district: 'Darbhanga',
+          state: 'Bihar',
+          subjects: ['Biology'],
+          branchName: 'Sobhan Branch',
+          studyMode: 'Offline Classroom',
+        },
+      });
+      assert.equal(cfEnq1.status, 201);
+      const cfEnq1Json = (await cfEnq1.json()) as { enquiryId: string };
+
+      const cfBatchCreate = await callCf(env, 'POST', '/api/batches', {
+        headers: { Authorization: `Bearer ${setupJson.token}` },
+        body: { name: 'CF-Bio-1', branchId: 'sobhan', classLevel: 'Class 12', board: 'CBSE', capacity: 1 },
+      });
+      assert.equal(cfBatchCreate.status, 201);
+
+      const cfConv = await callCf(env, 'POST', `/api/admin/enquiries/${cfEnq1Json.enquiryId}/convert`, {
+        headers: { Authorization: `Bearer ${setupJson.token}` },
+        body: { branchId: 'sobhan', classId: 'Class 12', batchId: 'CF-Bio-1' },
+      });
+      assert.equal(cfConv.status, 201);
+
+      const cfManualStu = await callCf(env, 'POST', '/api/admin/students', {
+        headers: { Authorization: `Bearer ${setupJson.token}` },
+        body: {
+          fullName: 'CF Manual Scholar',
+          phoneNumber: '9988003344',
+          email: 'cf.manual@gmail.com',
+          branchId: 'sobhan',
+          classId: 'Class 12',
+          batchId: 'CF-Bio-1',
+          feeAmount: 4000,
+          discountAmount: 500,
+          paidAmount: 1500,
+        },
+      });
+      assert.equal(cfManualStu.status, 201);
+      const cfManualData = (await cfManualStu.json()) as {
+        studentId: string;
+        admissionNumber: string;
+        activationStatus: string;
+        batchCapacityWarning: string | null;
+      };
+      assert.ok(cfManualData.admissionNumber.startsWith('ERI-ADM-'));
+      assert.equal(cfManualData.activationStatus, 'pending_activation');
+      assert.ok(!('temporaryPassword' in cfManualData));
+      assert.ok(cfManualData.batchCapacityWarning?.includes('CF-Bio-1'));
+
+      const cfLedger = (await (
+        await callCf(env, 'GET', `/api/fees/ledger?studentId=${cfManualData.studentId}`, {
+          headers: { Authorization: `Bearer ${setupJson.token}` },
+        })
+      ).json()) as { entries: Array<{ ledgerId: string; status: string; dueAmount: number }> };
+      assert.equal(cfLedger.entries.length, 1);
+      assert.equal(cfLedger.entries[0].status, 'Partial');
+      assert.equal(cfLedger.entries[0].dueAmount, 2000);
+
+      const cfPayFinish = await callCf(env, 'PATCH', `/api/fees/ledger/${cfLedger.entries[0].ledgerId}`, {
+        headers: { Authorization: `Bearer ${setupJson.token}` },
+        body: { addPaymentAmount: 2000, paymentMethod: 'Cash / Counter' },
+      });
+      assert.equal(cfPayFinish.status, 200);
+      const cfPayJson = (await cfPayFinish.json()) as { entry: { status: string; dueAmount: number } };
+      assert.equal(cfPayJson.entry.status, 'Paid');
+      assert.equal(cfPayJson.entry.dueAmount, 0);
+
+      // Phase 3 Cloudflare Parity: Analytics, Teacher Zero-Financial Privacy, Attendance & Student Dashboard
+      const cfAnalytics = await callCf(env, 'GET', '/api/admin/analytics', {
+        headers: { Authorization: `Bearer ${setupJson.token}` },
+      });
+      assert.equal(cfAnalytics.status, 200);
+      const cfAnJson = (await cfAnalytics.json()) as {
+        counts: { totalStudents: number };
+        feeTotals: { totalCollected: number };
+      };
+      assert.ok(cfAnJson.counts.totalStudents >= 2);
+      assert.equal(cfAnJson.feeTotals.totalCollected, 3500);
+
+      const cfTeacherRes = await callCf(env, 'POST', '/api/admin/staff', {
+        headers: { Authorization: `Bearer ${setupJson.token}` },
+        body: {
+          role: 'teacher',
+          fullName: 'CF Faculty P3',
+          phoneNumber: '9833344556',
+          email: 'cf.teacher.p3@eri.edu.in',
+          subject: 'Biology',
+          branchId: 'sobhan',
+        },
+      });
+      assert.equal(cfTeacherRes.status, 201);
+      await activateCfAccountViaEmailOtp(env, () => capturedEmails, {
+        phoneNumber: '9833344556',
+        countryCode: '+91',
+        password: 'CfTeacherP3Pass@2026',
+      });
+
+      const cfTLogin = (await (
+        await callCf(env, 'POST', '/api/auth/teacher/login', {
+          body: { phoneNumber: '9833344556', countryCode: '+91', password: 'CfTeacherP3Pass@2026' },
+        })
+      ).json()) as { token: string };
+
+      const cfTDash = await callCf(env, 'GET', '/api/teacher/dashboard', {
+        headers: { Authorization: `Bearer ${cfTLogin.token}` },
+      });
+      assert.equal(cfTDash.status, 200);
+      const cfTDashRaw = await cfTDash.text();
+      assert.ok(!cfTDashRaw.includes('feeStatus'));
+      assert.ok(!cfTDashRaw.includes('feeAmount'));
+      assert.ok(!cfTDashRaw.includes('feePaid'));
+
+      const cfAttPost = await callCf(env, 'POST', '/api/attendance', {
+        headers: { Authorization: `Bearer ${cfTLogin.token}` },
+        body: {
+          dateKey: '2026-12-01',
+          batchId: 'CF-Bio-1',
+          branchId: 'sobhan',
+          records: [{ studentId: cfManualData.studentId, studentName: 'CF Manual Scholar', status: 'Present' }],
+        },
+      });
+      assert.equal(cfAttPost.status, 200);
+
+      await activateCfAccountViaEmailOtp(env, () => capturedEmails, {
+        phoneNumber: '9988003344',
+        countryCode: '+91',
+        password: 'CfManualStuPass@2026',
+      });
+
+      const cfStuLogin = (await (
+        await callCf(env, 'POST', '/api/auth/student/login', {
+          body: { phoneNumber: '9988003344', countryCode: '+91', password: 'CfManualStuPass@2026' },
+        })
+      ).json()) as { token: string };
+
+      const cfFlagRestrictLabs = await callCf(env, 'PUT', '/api/admin/feature-flags', {
+        headers: { Authorization: `Bearer ${setupJson.token}` },
+        body: {
+          featureKey: 'labs',
+          mode: 'free',
+          enabled: true,
+          visibilityRules: { classes: [], boards: [], branches: ['allalpatti'], batches: [] },
+        },
+      });
+      assert.equal(cfFlagRestrictLabs.status, 200);
+
+      const cfStuDashRes = await callCf(env, 'GET', '/api/student/dashboard', {
+        headers: { Authorization: `Bearer ${cfStuLogin.token}` },
+      });
+      assert.equal(cfStuDashRes.status, 200);
+      const cfStuDash = (await cfStuDashRes.json()) as {
+        attendanceSummary: { attendancePct: number };
+        feeSummary: { feePaid: number; feeStatus: string };
+        effectiveFeatures: Array<{ featureKey: string; visibleToStudent: boolean }>;
+      };
+      assert.equal(cfStuDash.attendanceSummary.attendancePct, 100);
+      assert.equal(cfStuDash.feeSummary.feePaid, 3500);
+      assert.equal(cfStuDash.feeSummary.feeStatus, 'Paid');
+      assert.equal(cfStuDash.effectiveFeatures.find((f) => f.featureKey === 'labs')?.visibleToStudent, false);
+
+      // 11. Master Upgrade Phase 4 D1 parity: 6-type Question Bank import, Dual-Mode Practice/Live Test, negative marking & subjective grading
+      const cfCsv = [
+        'questionType,subject,classLevel,board,topic,difficulty,marks,negativeMarks,prompt,options,matchPairs,correctAnswer,explanation,rubric',
+        'mcq,Physics,Class 12,CBSE,Optics,Easy,2,0.5,Unit of refractive index?,Dimensionless|Meter|Second|Watt,,0,Ratio of speeds.,',
+        'true_false,Biology,Class 10,CBSE,Cells,Easy,1,0.25,Ribosomes synthesize proteins.,,,true,Site of translation.,',
+        'fill_blank,Chemistry,Class 10,CBSE,Acids,Medium,2,0.5,Chemical formula of water is ____.,,,H2O|h2o,Two H and one O.,',
+        'short_answer,Physics,Class 12,CBSE,Current,Medium,2,0,SI unit of resistance?,,,ohm,V/I = R,',
+        'long_answer,Biology,Class 12,CBSE,Genetics,Hard,5,0,Explain Central Dogma.,,,DNA -> RNA -> Protein,Award 5M for full flow',
+        'matching,Chemistry,Class 11,CBSE,Elements,Medium,4,0.5,Match symbols.,,Gold=Au|Silver=Ag,Gold=Au|Silver=Ag,Latin names,',
+      ].join('\n');
+
+      const cfImportRes = await callCf(env, 'POST', '/api/question-bank/import', {
+        headers: { Authorization: `Bearer ${cfTLogin.token}` },
+        body: { csvText: cfCsv },
+      });
+      assert.equal(cfImportRes.status, 201);
+      const cfImport = (await cfImportRes.json()) as {
+        importedCount: number;
+        questions: Array<{ questionId: string; questionType: string }>;
+      };
+      assert.equal(cfImport.importedCount, 6);
+      const cfQIds = cfImport.questions.map((q) => q.questionId);
+      const cfMcqId = cfImport.questions.find((q) => q.questionType === 'mcq')!.questionId;
+      const cfLongId = cfImport.questions.find((q) => q.questionType === 'long_answer')!.questionId;
+      const cfMatchId = cfImport.questions.find((q) => q.questionType === 'matching')!.questionId;
+
+      const cfLiveExamRes = await callCf(env, 'POST', '/api/exams', {
+        headers: { Authorization: `Bearer ${cfTLogin.token}` },
+        body: {
+          title: 'CF Live Test Phase 4',
+          mode: 'live_test',
+          branchId: 'sobhan',
+          classLevel: 'Class 12',
+          board: 'CBSE',
+          subject: 'Science',
+          durationMinutes: 30,
+          negativeMarking: true,
+          showAnswersAfterClose: false,
+          questionIds: cfQIds,
+        },
+      });
+      assert.equal(cfLiveExamRes.status, 201);
+      const cfLiveExamId = ((await cfLiveExamRes.json()) as { exam: { examId: string } }).exam.examId;
+
+      const cfStartLive = await callCf(env, 'POST', `/api/exams/${cfLiveExamId}/start`, {
+        headers: { Authorization: `Bearer ${cfStuLogin.token}` },
+        body: {},
+      });
+      assert.equal(cfStartLive.status, 200);
+      const cfStartRaw = await cfStartLive.text();
+      assert.ok(!cfStartRaw.includes('correctAnswer'));
+      const cfAttemptId = (JSON.parse(cfStartRaw) as { attempt: { attemptId: string } }).attempt.attemptId;
+
+      // Practice check blocked 403 on Live Test
+      const cfLiveCheckBlocked = await callCf(env, 'POST', `/api/exams/attempts/${cfAttemptId}/check`, {
+        headers: { Authorization: `Bearer ${cfStuLogin.token}` },
+        body: { questionId: cfMcqId, answer: 0 },
+      });
+      assert.equal(cfLiveCheckBlocked.status, 403);
+
+      // Submit Live Test (wrong MCQ = -0.5, matching correct = +4 => autoScore 3.5)
+      const cfSubmitLive = await callCf(env, 'POST', `/api/exams/attempts/${cfAttemptId}/submit`, {
+        headers: { Authorization: `Bearer ${cfStuLogin.token}` },
+        body: {
+          answers: {
+            [cfMcqId]: 2,
+            [cfMatchId]: { Gold: 'Au', Silver: 'Ag' },
+            [cfLongId]: 'DNA transcribes to mRNA and translates into protein.',
+          },
+        },
+      });
+      assert.equal(cfSubmitLive.status, 200);
+      const cfSubmitJson = (await cfSubmitLive.json()) as {
+        answerKeyHidden: boolean;
+        attempt: { autoScore: number; evaluationStatus: string };
+      };
+      assert.equal(cfSubmitJson.answerKeyHidden, true);
+      assert.equal(cfSubmitJson.attempt.autoScore, 3.5);
+      assert.equal(cfSubmitJson.attempt.evaluationStatus, 'pending_review');
+
+      const cfGradeRes = await callCf(env, 'POST', `/api/exams/attempts/${cfAttemptId}/grade`, {
+        headers: { Authorization: `Bearer ${cfTLogin.token}` },
+        body: { grades: { [cfLongId]: { marks: 4, feedback: 'Accurate flow!' } } },
+      });
+      assert.equal(cfGradeRes.status, 200);
+      const cfGradeJson = (await cfGradeRes.json()) as {
+        attempt: { manualScore: number; totalScore: number; evaluationStatus: string };
+      };
+      assert.equal(cfGradeJson.attempt.manualScore, 4);
+      assert.equal(cfGradeJson.attempt.totalScore, 7.5);
+      assert.equal(cfGradeJson.attempt.evaluationStatus, 'graded');
+
+      // 12. Master Upgrade Phase 5 D1 parity: Live Classes, Multi-Page Whiteboard, Timetable, Materials, Videos & Assignments
+      const cfLcRes = await callCf(env, 'POST', '/api/live-classes', {
+        headers: { Authorization: `Bearer ${cfTLogin.token}` },
+        body: { title: 'CF Live Optics', subject: 'Physics', classLevel: 'Class 12', status: 'live' },
+      });
+      assert.equal(cfLcRes.status, 201);
+      const cfLcId = ((await cfLcRes.json()) as { session: { sessionId: string } }).session.sessionId;
+
+      const cfWbPut = await callCf(env, 'PUT', `/api/live-classes/${cfLcId}/whiteboard`, {
+        headers: { Authorization: `Bearer ${cfTLogin.token}` },
+        body: {
+          currentPage: 1,
+          pages: [
+            { pageId: 'cf-p1', title: 'Page 1', background: 'white', strokes: [] },
+            {
+              pageId: 'cf-p2',
+              title: 'Page 2',
+              background: 'graph',
+              strokes: [{ id: 'stk1', tool: 'rect', color: '#BA1A1A', width: 4, points: [{ x: 10, y: 10 }, { x: 80, y: 60 }] }],
+            },
+          ],
+        },
+      });
+      assert.equal(cfWbPut.status, 200);
+      const cfWbGet = (await (
+        await callCf(env, 'GET', `/api/live-classes/${cfLcId}/whiteboard`, {
+          headers: { Authorization: `Bearer ${cfStuLogin.token}` },
+        })
+      ).json()) as { whiteboard: { currentPage: number; pages: Array<{ pageId: string }> } };
+      assert.equal(cfWbGet.whiteboard.currentPage, 1);
+      assert.equal(cfWbGet.whiteboard.pages.length, 2);
+
+      const cfMsgRes = await callCf(env, 'POST', `/api/live-classes/${cfLcId}/messages`, {
+        headers: { Authorization: `Bearer ${cfStuLogin.token}` },
+        body: { body: 'Question on Snell Law', messageType: 'chat' },
+      });
+      assert.equal(cfMsgRes.status, 201);
+
+      const cfAttLcRes = await callCf(env, 'POST', `/api/live-classes/${cfLcId}/attendance`, {
+        headers: { Authorization: `Bearer ${cfStuLogin.token}` },
+        body: { status: 'Present' },
+      });
+      assert.equal(cfAttLcRes.status, 201);
+
+      const cfTtRes = await callCf(env, 'POST', '/api/timetable', {
+        headers: { Authorization: `Bearer ${cfTLogin.token}` },
+        body: {
+          branchId: 'sobhan',
+          batchId: 'CF-Bio-1',
+          classLevel: 'Class 12',
+          subject: 'Physics',
+          dayOfWeek: 'Sat',
+          startTimeIst: '10:00 AM',
+          endTimeIst: '11:30 AM',
+        },
+      });
+      assert.equal(cfTtRes.status, 201);
+
+      const cfMatRes = await callCf(env, 'POST', '/api/materials', {
+        headers: { Authorization: `Bearer ${cfTLogin.token}` },
+        body: { title: 'CF Optics Guide', classLevel: 'Class 12', subject: 'Physics', materialType: 'PDF Notes' },
+      });
+      assert.equal(cfMatRes.status, 201);
+
+      const cfVidRes = await callCf(env, 'POST', '/api/videos', {
+        headers: { Authorization: `Bearer ${cfTLogin.token}` },
+        body: { title: 'CF Ray Optics Video', classLevel: 'Class 12', subject: 'Physics' },
+      });
+      assert.equal(cfVidRes.status, 201);
+      const cfVidId = ((await cfVidRes.json()) as { video: { videoId: string } }).video.videoId;
+      const cfVpRes = await callCf(env, 'POST', '/api/videos/progress', {
+        headers: { Authorization: `Bearer ${cfStuLogin.token}` },
+        body: { videoId: cfVidId, progressPct: 100, bookmarked: true, notes: 'Lensmaker formula mastered' },
+      });
+      assert.equal(cfVpRes.status, 200);
+
+      const cfAsgRes = await callCf(env, 'POST', '/api/assignments', {
+        headers: { Authorization: `Bearer ${cfTLogin.token}` },
+        body: {
+          title: 'CF Optics Numericals',
+          classLevel: 'Class 12',
+          batchId: 'CF-Bio-1',
+          subject: 'Physics',
+          dueDate: '2026-12-21',
+          maxMarks: 30,
+        },
+      });
+      assert.equal(cfAsgRes.status, 201);
+      const cfAsgId = ((await cfAsgRes.json()) as { assignment: { assignmentId: string } }).assignment.assignmentId;
+
+      const cfSubRes = await callCf(env, 'POST', `/api/assignments/${cfAsgId}/submit`, {
+        headers: { Authorization: `Bearer ${cfStuLogin.token}` },
+        body: { submissionText: '1/f = (n - 1)(1/R1 - 1/R2)' },
+      });
+      assert.equal(cfSubRes.status, 201);
+      const cfSubId = ((await cfSubRes.json()) as { submission: { submissionId: string } }).submission.submissionId;
+
+      const cfGradeAsg = await callCf(env, 'POST', `/api/assignments/submissions/${cfSubId}/grade`, {
+        headers: { Authorization: `Bearer ${cfTLogin.token}` },
+        body: { marksAwarded: 28, teacherFeedback: 'Spot on derivation!' },
+      });
+      assert.equal(cfGradeAsg.status, 200);
+      const cfStuAsgList = (await (
+        await callCf(env, 'GET', '/api/assignments', {
+          headers: { Authorization: `Bearer ${cfStuLogin.token}` },
+        })
+      ).json()) as { assignments: Array<{ assignmentId: string; mySubmission?: { marksAwarded: number } }> };
+      assert.equal(
+        cfStuAsgList.assignments.find((a) => a.assignmentId === cfAsgId)?.mySubmission?.marksAwarded,
+        28
+      );
+
+      // 13. Master Upgrade Phase 6 D1 parity: 56 Virtual Labs across 4 subjects, filtering, RBAC & observations
+      const cfSimsRes = await callCf(env, 'GET', '/api/simulations', {
+        headers: { Authorization: `Bearer ${cfStuLogin.token}` },
+      });
+      assert.equal(cfSimsRes.status, 200);
+      const cfSimsJson = (await cfSimsRes.json()) as {
+        stats: { total: number; physics: number; chemistry: number; biology: number; mathematics: number };
+      };
+      assert.equal(cfSimsJson.stats.total, 56);
+      assert.equal(cfSimsJson.stats.physics, 14);
+      assert.equal(cfSimsJson.stats.chemistry, 12);
+      assert.equal(cfSimsJson.stats.biology, 17);
+      assert.equal(cfSimsJson.stats.mathematics, 13);
+
+      const cfStuCreateBlocked = await callCf(env, 'POST', '/api/simulations', {
+        headers: { Authorization: `Bearer ${cfStuLogin.token}` },
+        body: { title: 'Blocked Sim', subject: 'Mathematics', classRange: 'Class 10' },
+      });
+      assert.equal(cfStuCreateBlocked.status, 403);
+
+      const cfStaffSim = await callCf(env, 'POST', '/api/simulations', {
+        headers: { Authorization: `Bearer ${cfTLogin.token}` },
+        body: { title: 'CF Conic Section Lab', subject: 'Mathematics', classRange: 'Class 11', mode: '2D' },
+      });
+      assert.equal(cfStaffSim.status, 201);
+
+      const cfObsRes = await callCf(env, 'POST', '/api/simulations/observations', {
+        headers: { Authorization: `Bearer ${cfStuLogin.token}` },
+        body: {
+          simulationId: 'sim-mat-01',
+          observationText: 'Verified sin^2 + cos^2 = 1 across 4 quadrants.',
+          parameters: { angleDeg: 60 },
+        },
+      });
+      assert.equal(cfObsRes.status, 201);
+
+      const cfSimDetail = (await (
+        await callCf(env, 'GET', '/api/simulations/sim-mat-01', {
+          headers: { Authorization: `Bearer ${cfStuLogin.token}` },
+        })
+      ).json()) as { observations: Array<{ observationText: string }> };
+      assert.ok(cfSimDetail.observations.some((o) => o.observationText.includes('quadrants')));
+
+      // 14. Master Upgrade Phase 7 D1 parity: Scheduled Announcements, In-App Notifications, CMS & Visibility
+      const cfFutureIso = new Date(Date.now() + 7 * 86400000).toISOString();
+      const cfAnnLive = await callCf(env, 'POST', '/api/announcements', {
+        headers: { Authorization: `Bearer ${setupJson.token}` },
+        body: {
+          title: 'CF Phase 7 Science Olympiad Orientation',
+          category: 'Academic Event',
+          body: 'Live orientation for CBSE & IGCSE batches.',
+          branchId: 'all',
+          audience: 'all',
+          pinned: true,
+        },
+      });
+      assert.equal(cfAnnLive.status, 201);
+      const cfAnnLiveJson = (await cfAnnLive.json()) as { notifiedCount: number };
+      assert.ok(cfAnnLiveJson.notifiedCount >= 1);
+
+      const cfAnnFuture = await callCf(env, 'POST', '/api/announcements', {
+        headers: { Authorization: `Bearer ${setupJson.token}` },
+        body: {
+          title: 'CF Phase 7 Future Scheduled Notice',
+          category: 'Notice',
+          body: 'Hidden until scheduled timestamp.',
+          publishAt: cfFutureIso,
+        },
+      });
+      assert.equal(cfAnnFuture.status, 201);
+
+      const cfStuNotifs = (await (
+        await callCf(env, 'GET', '/api/in-app-notifications', {
+          headers: { Authorization: `Bearer ${cfStuLogin.token}` },
+        })
+      ).json()) as { notifications: Array<{ title: string }>; unreadCount: number };
+      assert.ok(cfStuNotifs.unreadCount >= 1);
+      assert.ok(cfStuNotifs.notifications.some((n) => n.title === 'CF Phase 7 Science Olympiad Orientation'));
+
+      await callCf(env, 'POST', '/api/in-app-notifications/read', {
+        headers: { Authorization: `Bearer ${cfStuLogin.token}` },
+        body: { notifIds: 'all' },
+      });
+
+      const cfCmsRes = await callCf(env, 'POST', '/api/cms/items', {
+        headers: { Authorization: `Bearer ${setupJson.token}` },
+        body: {
+          sectionType: 'faq',
+          title: 'CF Online Global Batch Schedule?',
+          body: 'Classes run across IST, GST, GMT, SGT, and EST slots.',
+        },
+      });
+      assert.equal(cfCmsRes.status, 201);
+
+      await callCf(env, 'PUT', '/api/site/visibility', {
+        headers: { Authorization: `Bearer ${setupJson.token}` },
+        body: { sections: [{ sectionKey: 'faqs', visible: true }] },
+      });
+
+      const cfPublicData = (await (await callCf(env, 'GET', '/api/public/site-data')).json()) as {
+        scheduledNotices: Array<{ title: string }>;
+        cmsItems: Array<{ title: string }>;
+      };
+      assert.ok(cfPublicData.scheduledNotices.some((n) => n.title === 'CF Phase 7 Science Olympiad Orientation'));
+      assert.ok(!cfPublicData.scheduledNotices.some((n) => n.title === 'CF Phase 7 Future Scheduled Notice'));
+      assert.ok(cfPublicData.cmsItems.some((i) => i.title === 'CF Online Global Batch Schedule?'));
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+  });
+});
+

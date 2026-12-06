@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" role="img" aria-label="Education Revolution Institute Logo">
+  <rect width="400" height="400" rx="48" fill="#F7F6F2"/>
+  <defs>
+    <path id="eri-arch" d="M 92,190 A 108,108 0 0,1 308,190"/>
+  </defs>
+
+  <!-- Arched Title -->
+  <text fill="#102846" font-family="system-ui, -apple-system, 'Segoe UI', Arial, sans-serif" font-size="25" font-weight="800" letter-spacing="1.6">
+    <textPath href="#eri-arch" startOffset="50%" text-anchor="middle">EDUCATION REVOLUTION</textPath>
+  </text>
+
+  <!-- Apple Stem & Leaf -->
+  <path d="M 199,115 C 199,106 202,99 207,95" fill="none" stroke="#3D2B1F" stroke-width="3.2" stroke-linecap="round"/>
+  <path d="M 203,107 C 211,96 226,95 230,104 C 221,112 210,113 203,107 Z" fill="#2A7A4C"/>
+  <path d="M 204,107 C 212,104 220,103 228,104" fill="none" stroke="#1E5B37" stroke-width="1.2"/>
+
+  <!-- Red Apple -->
+  <path d="M 200,116 C 188,109 167,114 166,133 C 165,152 178,167 192,167 C 196,167 198,165 200,165 C 202,165 204,167 208,167 C 222,167 235,152 234,133 C 233,114 212,109 200,116 Z" fill="#C92A2A"/>
+  <!-- Apple Subtle Highlight -->
+  <path d="M 176,125 C 172,131 172,140 176,147" fill="none" stroke="#F06565" stroke-width="3" stroke-linecap="round" opacity="0.65"/>
+
+  <!-- Top Green Book -->
+  <rect x="136" y="167" width="128" height="21" rx="7" fill="#1F6E43"/>
+  <rect x="142" y="170.5" width="121" height="14" rx="4" fill="#F4F2EC"/>
+  <path d="M 150,174.5 L 258,174.5 M 150,178 L 258,178 M 150,181.5 L 258,181.5" stroke="#B7C4B9" stroke-width="1.1"/>
+  <rect x="136" y="167" width="22" height="21" rx="7" fill="#1F6E43"/>
+  <path d="M 148,167 L 148,188" stroke="#155030" stroke-width="1.5"/>
+
+  <!-- Bottom Amber/Gold & Terracotta Book -->
+  <rect x="130" y="189" width="144" height="24" rx="8" fill="#E39A2D"/>
+  <path d="M 130,197 C 130,192 134,189 139,189 L 195,189 C 201,189 205,193 205,201 C 205,209 201,213 195,213 L 139,213 C 134,213 130,210 130,205 Z" fill="#C8462A"/>
+  <rect x="136" y="193" width="60" height="16" rx="5" fill="#F4F2EC"/>
+  <path d="M 142,197 L 192,197 M 142,201 L 192,201 M 142,205 L 192,205" stroke="#D5C8BE" stroke-width="1.1"/>
+  <path d="M 195,189 L 201,189 L 201,213 L 195,213 Z" fill="#B53B21"/>
+
+  <!-- Knowledge Rays above Open Book -->
+  <g stroke="#102846" stroke-width="3.6" stroke-linecap="round">
+    <line x1="158" y1="246" x2="141" y2="233"/>
+    <line x1="176" y1="241" x2="167" y2="225"/>
+    <line x1="200" y1="239" x2="200" y2="221"/>
+    <line x1="224" y1="241" x2="233" y2="225"/>
+    <line x1="242" y1="246" x2="259" y2="233"/>
+  </g>
+
+  <!-- Open Navy Book & Pages -->
+  <path d="M 121,278 C 147,279 178,281 200,287 C 222,281 253,279 279,278" fill="none" stroke="#102846" stroke-width="6" stroke-linecap="round"/>
+  <path d="M 129,275 C 145,263 176,262 200,279 C 224,262 255,263 271,275 L 266,258 C 248,252 222,253 200,271 C 178,253 152,252 134,258 Z" fill="#EAE6DC" stroke="#102846" stroke-width="1.4" stroke-linejoin="round"/>
+  <line x1="200" y1="271" x2="200" y2="284" stroke="#102846" stroke-width="2"/>
+  <path d="M 139,264 C 158,260 179,264 195,274 M 136,270 C 157,266 178,269 195,279" fill="none" stroke="#B4ADA0" stroke-width="1.2"/>
+  <path d="M 261,264 C 242,260 221,264 205,274 M 264,270 C 243,266 222,269 205,279" fill="none" stroke="#B4ADA0" stroke-width="1.2"/>
+
+  <!-- Tagline -->
+  <text x="200" y="330" text-anchor="middle" fill="#102846" font-family="'Brush Script MT', 'Segoe Script', 'Snell Roundhand', Georgia, cursive" font-style="italic" font-weight="700" font-size="30" letter-spacing="0.4">
+    shape your future today
+  </text>
+</svg>

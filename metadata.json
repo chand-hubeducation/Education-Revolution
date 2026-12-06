@@ -1,0 +1,6 @@
+{
+  "name": "Education Revolution Institute",
+  "description": "Multi-branch EdTech institute platform featuring Public Website, Student & International Portals, Teacher & Admin ERP, Live Whiteboard Classroom, CBT Proctored Exams, Video Lectures, Study Material Library, and 2D/3D Virtual Science Labs.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

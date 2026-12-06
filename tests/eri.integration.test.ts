@@ -1,0 +1,3344 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import bcrypt from 'bcryptjs';
+import { createServerApp, verifyRazorpayHmac } from '../server';
+import { hashPasswordPbkdf2 } from '../functions/_lib/security';
+import { resolveFeatureAccess } from '../src/services/accessService';
+import { AccessMode, FeatureKey, UserAccountProfile } from '../src/types';
+
+const BASE_USER: UserAccountProfile = {
+  uid: 'stu_1042',
+  email: 'aarav@example.com',
+  displayName: 'Aarav Kumar',
+  role: 'student',
+  curriculum: 'cbse',
+  branchId: 'sobhan',
+  batchId: 'Bio-A',
+  timezone: 'IST',
+  accountStatus: 'active',
+  enrollmentStatus: 'pending_review',
+  emailVerified: true,
+};
+
+const DEFAULT_CONFIG: Record<FeatureKey, AccessMode> = {
+  notes: 'free',
+  tests: 'paid',
+  live: 'paid',
+  labs: 'free',
+  videos: 'paid',
+  recordings: 'locked',
+};
+
+interface CapturedResendEmail {
+  to: string[];
+  subject: string;
+  html: string;
+  otpCode: string | null;
+}
+
+function installResendOtpMock() {
+  const origFetch = globalThis.fetch;
+  const origResendKey = process.env.RESEND_API_KEY;
+  const origFromEmail = process.env.NOTIFY_FROM_EMAIL;
+  const emails: CapturedResendEmail[] = [];
+
+  process.env.RESEND_API_KEY = 're_test_eri_otp_key';
+  process.env.NOTIFY_FROM_EMAIL = 'noreply@eri.edu.in';
+
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (url === 'https://api.resend.com/emails') {
+      let payload: { to?: string[]; subject?: string; html?: string; text?: string } = {};
+      try {
+        if (typeof init?.body === 'string') payload = JSON.parse(init.body);
+      } catch {
+        // ignore parse errors
+      }
+      const combined = `${payload.text || ''}\n${payload.subject || ''}\n${payload.html || ''}`;
+      const match =
+        (payload.text || '').match(/Verification Code:\s*(\d{6})/) ||
+        (payload.subject || '').match(/OTP:\s*(\d{6})/) ||
+        (payload.html || '').match(/>\s*(\d{6})\s*</);
+      emails.push({
+        to: Array.isArray(payload.to) ? payload.to : [],
+        subject: String(payload.subject || ''),
+        html: combined,
+        otpCode: match ? match[1] : null,
+      });
+      return new Response(JSON.stringify({ id: `re_mock_${emails.length}` }), { status: 200 });
+    }
+    return origFetch(input, init);
+  }) as typeof fetch;
+
+  return {
+    emails,
+    origFetch,
+    restore() {
+      globalThis.fetch = origFetch;
+      if (origResendKey === undefined) delete process.env.RESEND_API_KEY;
+      else process.env.RESEND_API_KEY = origResendKey;
+      if (origFromEmail === undefined) delete process.env.NOTIFY_FROM_EMAIL;
+      else process.env.NOTIFY_FROM_EMAIL = origFromEmail;
+    },
+  };
+}
+
+async function activateExpressViaEmailOtp(
+  baseUrl: string,
+  emails: CapturedResendEmail[],
+  params: { phoneNumber: string; countryCode?: string; email?: string; password: string; rememberMe?: boolean }
+) {
+  const before = emails.length;
+  const reqRes = await fetch(`${baseUrl}/api/auth/activate/request-otp`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      phoneNumber: params.phoneNumber,
+      countryCode: params.countryCode || '+91',
+      email: params.email,
+    }),
+  });
+  assert.equal(reqRes.status, 200);
+  const reqData = (await reqRes.json()) as { challengeId: string; sent: boolean };
+  assert.equal(reqData.sent, true);
+  assert.ok(emails.length > before, 'Expected Resend activation OTP email');
+  const otpCode = emails[emails.length - 1].otpCode;
+  assert.ok(otpCode && /^\d{6}$/.test(otpCode), 'Expected 6-digit OTP code in email');
+
+  const verRes = await fetch(`${baseUrl}/api/auth/activate/verify-otp`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      challengeId: reqData.challengeId,
+      phoneNumber: params.phoneNumber,
+      countryCode: params.countryCode || '+91',
+      otpCode,
+    }),
+  });
+  assert.equal(verRes.status, 200);
+  const verData = (await verRes.json()) as { verified: boolean; verificationToken: string };
+  assert.equal(verData.verified, true);
+
+  const compRes = await fetch(`${baseUrl}/api/auth/activate/complete`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      verificationToken: verData.verificationToken,
+      phoneNumber: params.phoneNumber,
+      countryCode: params.countryCode || '+91',
+      password: params.password,
+      confirmPassword: params.password,
+      rememberMe: params.rememberMe,
+    }),
+  });
+  assert.equal(compRes.status, 200);
+  const setCookie = compRes.headers.get('set-cookie') || '';
+  const compData = (await compRes.json()) as {
+    activated: boolean;
+    token: string;
+    csrfToken: string;
+    user: { uid: string; role: string; branchId: string };
+  };
+  assert.equal(compData.activated, true);
+  return { ...compData, setCookie };
+}
+
+async function createAndActivateStudentExpress(
+  baseUrl: string,
+  adminToken: string,
+  emails: CapturedResendEmail[],
+  params: {
+    fullName: string;
+    phoneNumber: string;
+    email: string;
+    countryCode?: string;
+    guardianName?: string;
+    classId?: string;
+    branchId?: string;
+    batchId?: string;
+    board?: string;
+    feeAmount?: number;
+    discountAmount?: number;
+    paidAmount?: number;
+    admissionNumber?: string;
+    password: string;
+    rememberMe?: boolean;
+  }
+) {
+  const createRes = await fetch(`${baseUrl}/api/admin/students`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+    body: JSON.stringify({
+      fullName: params.fullName,
+      phoneNumber: params.phoneNumber,
+      countryCode: params.countryCode || '+91',
+      email: params.email,
+      guardianName: params.guardianName || 'Guardian',
+      classId: params.classId || 'Class 12',
+      branchId: params.branchId || 'sobhan',
+      batchId: params.batchId || 'Bio-A',
+      board: params.board || 'CBSE',
+      feeAmount: params.feeAmount,
+      discountAmount: params.discountAmount,
+      paidAmount: params.paidAmount,
+      admissionNumber: params.admissionNumber,
+    }),
+  });
+  assert.equal(createRes.status, 201);
+  const created = (await createRes.json()) as {
+    studentId: string;
+    admissionNumber: string;
+    activationStatus: string;
+  };
+  assert.equal(created.activationStatus, 'pending_activation');
+  assert.ok(!('temporaryPassword' in created));
+
+  const activated = await activateExpressViaEmailOtp(baseUrl, emails, {
+    phoneNumber: params.phoneNumber,
+    countryCode: params.countryCode || '+91',
+    email: params.email,
+    password: params.password,
+    rememberMe: params.rememberMe,
+  });
+  return { ...activated, studentId: created.studentId, admissionNumber: created.admissionNumber };
+}
+
+describe('Phase 4 — Central Feature Access Resolver', () => {
+  it('allows free modules and blocks locked modules regardless of enrollment', () => {
+    const notes = resolveFeatureAccess({
+      featureKey: 'notes',
+      globalConfig: DEFAULT_CONFIG,
+      user: BASE_USER,
+    });
+    assert.equal(notes.allowed, true);
+    assert.equal(notes.status, 'free');
+
+    const recordings = resolveFeatureAccess({
+      featureKey: 'recordings',
+      globalConfig: DEFAULT_CONFIG,
+      user: { ...BASE_USER, enrollmentStatus: 'enrolled' },
+    });
+    assert.equal(recordings.allowed, false);
+    assert.equal(recordings.status, 'locked');
+  });
+
+  it('requires enrollment for paid modules unless admin_granted or purchased', () => {
+    const unpaidTests = resolveFeatureAccess({
+      featureKey: 'tests',
+      globalConfig: DEFAULT_CONFIG,
+      user: BASE_USER,
+    });
+    assert.equal(unpaidTests.allowed, false);
+    assert.equal(unpaidTests.status, 'paid');
+
+    const enrolledTests = resolveFeatureAccess({
+      featureKey: 'tests',
+      globalConfig: DEFAULT_CONFIG,
+      user: { ...BASE_USER, enrollmentStatus: 'enrolled' },
+    });
+    assert.equal(enrolledTests.allowed, true);
+    assert.equal(enrolledTests.status, 'purchased');
+
+    const grantedTests = resolveFeatureAccess({
+      featureKey: 'tests',
+      globalConfig: DEFAULT_CONFIG,
+      user: BASE_USER,
+      grants: [
+        {
+          grantId: 'g1',
+          studentUid: 'stu_1042',
+          resourceId: 'tests',
+          resourceType: 'test',
+          status: 'admin_granted',
+          grantedBy: 'admin_1',
+        },
+      ],
+    });
+    assert.equal(grantedTests.allowed, true);
+    assert.equal(grantedTests.status, 'admin_granted');
+  });
+
+  it('rejects expired access grants', () => {
+    const expired = resolveFeatureAccess({
+      featureKey: 'tests',
+      globalConfig: DEFAULT_CONFIG,
+      user: BASE_USER,
+      grants: [
+        {
+          grantId: 'g_exp',
+          studentUid: 'stu_1042',
+          resourceId: 'tests',
+          resourceType: 'test',
+          status: 'purchased',
+          grantedBy: 'admin_1',
+          expiresAt: '2020-01-01T00:00:00.000Z',
+        },
+      ],
+    });
+    assert.equal(expired.allowed, false);
+    assert.equal(expired.status, 'expired');
+  });
+});
+
+describe('Phase 9 — Razorpay HMAC Verification & Disabled-in-Phase-2 Guards', () => {
+  it('validates authentic HMAC-SHA256 Razorpay webhook signatures and rejects forged ones', () => {
+    const secret = 'test_webhook_secret_123';
+    const body = JSON.stringify({ event: 'payment.captured', payload: { payment: { entity: { id: 'pay_1' } } } });
+    const sig = crypto.createHmac('sha256', secret).update(body).digest('hex');
+
+    assert.equal(verifyRazorpayHmac(body, sig, secret), true);
+    assert.equal(verifyRazorpayHmac(body, '0'.repeat(sig.length), secret), false);
+    assert.equal(verifyRazorpayHmac(body, sig, 'wrong_secret'), false);
+  });
+
+  it('enforces Bearer / session auth on protected routes and disables Razorpay in Phase 2', async () => {
+    const app = createServerApp({ dbPath: ':memory:' });
+    const server = http.createServer(app);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+    const address = server.address();
+    assert.ok(address && typeof address === 'object');
+    const baseUrl = `http://127.0.0.1:${address.port}`;
+
+    try {
+      const healthRes = await fetch(`${baseUrl}/api/health`);
+      assert.equal(healthRes.status, 200);
+      const healthData = (await healthRes.json()) as { status: string };
+      assert.equal(healthData.status, 'ok');
+
+      const capRes = await fetch(`${baseUrl}/api/auth/capabilities`);
+      assert.equal(capRes.status, 200);
+      const capData = (await capRes.json()) as { razorpayEnabled: boolean };
+      assert.equal(capData.razorpayEnabled, false);
+
+      const aiRes = await fetch(`${baseUrl}/api/ai/generate-questions`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ subject: 'Biology', topic: 'Heart' }),
+      });
+      assert.equal(aiRes.status, 401);
+
+      const waRes = await fetch(`${baseUrl}/api/whatsapp/dispatch`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ toPhone: '9835244120', message: 'Test' }),
+      });
+      assert.equal(waRes.status, 401);
+
+      const rzpRes = await fetch(`${baseUrl}/api/payments/razorpay/create-order`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ amountInr: 2500 }),
+      });
+      assert.equal(rzpRes.status, 401);
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+});
+
+describe('Module 11 — Strict Password Privacy, Argon2id Auth, Email OTP Activation & Recovery, & Teacher RBAC', () => {
+  it('enforces 410 on legacy SMS OTP routes, HTTPS & CSRF guards, Argon2id + legacy upgrades, lockouts, change-password, Email OTP teacher onboarding & recovery', async () => {
+    const tmpDbPath = path.join(os.tmpdir(), `eri-auth-test-${Date.now()}-${Math.random().toString(16).slice(2)}.sqlite`);
+    const app = createServerApp({ dbPath: tmpDbPath });
+    const server = http.createServer(app);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+    const addr = server.address() as { port: number };
+    const baseUrl = `http://127.0.0.1:${addr.port}`;
+    const resendMock = installResendOtpMock();
+
+    try {
+      // 1. Capabilities advertise Resend Email OTP ONLY (for activation & recovery), no SMS OTP
+      const capRes = await fetch(`${baseUrl}/api/auth/capabilities`);
+      assert.equal(capRes.status, 200);
+      const capData = (await capRes.json()) as Record<string, unknown>;
+      assert.equal(capData.emailOtpEnabled, true);
+      assert.equal(capData.emailOtpConfigured, true);
+      assert.deepEqual(capData.emailOtpPurposeOnly, ['activation', 'password_recovery']);
+      assert.equal(capData.publicStudentSelfRegistrationDisabled, true);
+      assert.equal(capData.adminAssistedResetEnabled, true);
+      assert.ok(!('smsOtpConfigured' in capData));
+
+      // All 6 legacy SMS OTP endpoints return 410 Gone
+      for (const otpRoute of [
+        '/api/auth/admin/forgot-password',
+        '/api/auth/admin/reset-password',
+        '/api/auth/student/send-otp',
+        '/api/auth/student/verify-otp',
+        '/api/auth/student/forgot-password',
+        '/api/auth/student/reset-password',
+      ]) {
+        const res = await fetch(`${baseUrl}${otpRoute}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ phoneNumber: '9876543210', countryCode: '+91' }),
+        });
+        assert.equal(res.status, 410, `Expected 410 Gone on legacy OTP route ${otpRoute}`);
+      }
+
+      // 2. Non-local HTTP rejection (403) vs localhost acceptance
+      const insecureHttpRes = await fetch(`${baseUrl}/api/auth/student/login`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Host: 'eri.edu.in',
+          'X-Forwarded-Host': 'eri.edu.in',
+          'X-Forwarded-Proto': 'http',
+        },
+        body: JSON.stringify({ phoneNumber: '7319785754', password: 'AdminPass@2026' }),
+      });
+      assert.equal(insecureHttpRes.status, 403);
+
+      // 3. Initial admin status false, unauthorized setup 403, authorized Super Admin setup 201
+      const st1 = (await (await fetch(`${baseUrl}/api/auth/admin/status`)).json()) as { initialized: boolean };
+      assert.equal(st1.initialized, false);
+
+      const nonAuthSetup = await fetch(`${baseUrl}/api/auth/admin/setup`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          phoneNumber: '9999999999',
+          countryCode: '+91',
+          fullName: 'Fake Admin',
+          password: 'Password@123',
+          confirmPassword: 'Password@123',
+        }),
+      });
+      assert.equal(nonAuthSetup.status, 403);
+
+      const setupRes = await fetch(`${baseUrl}/api/auth/admin/setup`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          phoneNumber: '7319785754',
+          countryCode: '+91',
+          fullName: 'Chand Sir Admin',
+          password: 'AdminPass@2026',
+          confirmPassword: 'AdminPass@2026',
+        }),
+      });
+      assert.equal(setupRes.status, 201);
+      const setupRawText = await setupRes.text();
+      assert.ok(!setupRawText.includes('AdminPass@2026'));
+      assert.ok(!setupRawText.includes('$argon2id$'));
+      const setupData = JSON.parse(setupRawText) as {
+        token: string;
+        csrfToken: string;
+        user: { role: string; permissions: string[] };
+      };
+      assert.equal(setupData.user.role, 'admin');
+      assert.deepEqual(setupData.user.permissions, ['*']);
+
+      const setCookies = setupRes.headers.getSetCookie?.() || [setupRes.headers.get('set-cookie') || ''];
+      const cookieHeader = setCookies.map((c) => c.split(';')[0]).filter(Boolean).join('; ');
+      assert.ok(cookieHeader.includes('eri_session='));
+      assert.ok(cookieHeader.includes('eri_csrf='));
+
+      // Duplicate admin setup rejected (409)
+      const dupSetup = await fetch(`${baseUrl}/api/auth/admin/setup`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          phoneNumber: '7319785754',
+          countryCode: '+91',
+          fullName: 'Duplicate',
+          password: 'AdminPass@2026',
+          confirmPassword: 'AdminPass@2026',
+        }),
+      });
+      assert.equal(dupSetup.status, 409);
+
+      // 4. CSRF enforcement on cookie-authenticated mutations
+      const csrfFail = await fetch(`${baseUrl}/api/auth/change-password`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Cookie: cookieHeader,
+        },
+        body: JSON.stringify({
+          currentPassword: 'AdminPass@2026',
+          newPassword: 'AdminPassChanged@2026',
+          confirmPassword: 'AdminPassChanged@2026',
+        }),
+      });
+      assert.equal(csrfFail.status, 403);
+
+      // Wrong current password rejected (401) even with valid CSRF
+      const wrongCurPass = await fetch(`${baseUrl}/api/auth/change-password`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Cookie: cookieHeader,
+          'X-CSRF-Token': setupData.csrfToken,
+        },
+        body: JSON.stringify({
+          currentPassword: 'WrongCurrent@1',
+          newPassword: 'AdminPassChanged@2026',
+          confirmPassword: 'AdminPassChanged@2026',
+        }),
+      });
+      assert.equal(wrongCurPass.status, 401);
+
+      // Valid change-password succeeds & revokes prior Bearer token
+      const changePassOk = await fetch(`${baseUrl}/api/auth/change-password`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Cookie: cookieHeader,
+          'X-CSRF-Token': setupData.csrfToken,
+        },
+        body: JSON.stringify({
+          currentPassword: 'AdminPass@2026',
+          newPassword: 'AdminPassChanged@2026',
+          confirmPassword: 'AdminPassChanged@2026',
+        }),
+      });
+      assert.equal(changePassOk.status, 200);
+      const changedData = (await changePassOk.json()) as { token: string; sessionsRevoked: boolean };
+      assert.equal(changedData.sessionsRevoked, true);
+
+      const oldTokenCheck = await fetch(`${baseUrl}/api/admin/notifications`, {
+        headers: { Authorization: `Bearer ${setupData.token}` },
+      });
+      assert.equal(oldTokenCheck.status, 401);
+
+      const newTokenCheck = await fetch(`${baseUrl}/api/admin/notifications`, {
+        headers: { Authorization: `Bearer ${changedData.token}` },
+      });
+      assert.equal(newTokenCheck.status, 200);
+
+      // 5. Verify DB stores Argon2id hash and upgrades legacy PBKDF2 & bcrypt hashes on login
+      const dbInspect = new DatabaseSync(tmpDbPath);
+      const adminRow = dbInspect
+        .prepare('SELECT password_hash FROM auth_accounts WHERE uid = ?')
+        .get('admin_super_7319785754') as { password_hash: string };
+      assert.ok(adminRow.password_hash.startsWith('$argon2id$'));
+
+      const pbkdf2Legacy = await hashPasswordPbkdf2('LegacyPbkdf2@2026');
+      const nowIso = new Date().toISOString();
+      dbInspect
+        .prepare(
+          `INSERT INTO auth_accounts (
+            uid, student_id, full_name, phone_e164, country_code, email, password_hash,
+            role, permissions_json, branch_id, branch_scope, curriculum, registration_method,
+            phone_verified, email_verified, admission_status, account_status, token_version, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, '+91', NULL, ?, 'student', '["view_self_profile"]', 'sobhan', 'none', 'cbse', 'legacy', 0, 0, 'Admitted', 'active', 1, ?, ?)`
+        )
+        .run('stu_legacy_pbkdf2', 'ERI-LEG-01', 'Legacy PBKDF2 Student', '+919000011111', pbkdf2Legacy, nowIso, nowIso);
+
+      const bcryptLegacy = await bcrypt.hash('LegacyBcrypt@2026', 8);
+      dbInspect
+        .prepare(
+          `INSERT INTO auth_accounts (
+            uid, student_id, full_name, phone_e164, country_code, email, password_hash,
+            role, permissions_json, branch_id, branch_scope, curriculum, registration_method,
+            phone_verified, email_verified, admission_status, account_status, token_version, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, '+91', NULL, ?, 'student', '["view_self_profile"]', 'sobhan', 'none', 'cbse', 'legacy', 0, 0, 'Admitted', 'active', 1, ?, ?)`
+        )
+        .run('stu_legacy_bcrypt', 'ERI-LEG-02', 'Legacy Bcrypt Student', '+919000022222', bcryptLegacy, nowIso, nowIso);
+
+      const pbkLogin = await fetch(`${baseUrl}/api/auth/student/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phoneNumber: '9000011111', countryCode: '+91', password: 'LegacyPbkdf2@2026' }),
+      });
+      assert.equal(pbkLogin.status, 200);
+      const upgradedPbk = dbInspect
+        .prepare('SELECT password_hash FROM auth_accounts WHERE uid = ?')
+        .get('stu_legacy_pbkdf2') as { password_hash: string };
+      assert.ok(upgradedPbk.password_hash.startsWith('$argon2id$'));
+
+      const bcryptLogin = await fetch(`${baseUrl}/api/auth/student/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phoneNumber: '9000022222', countryCode: '+91', password: 'LegacyBcrypt@2026' }),
+      });
+      assert.equal(bcryptLogin.status, 200);
+      const upgradedBcrypt = dbInspect
+        .prepare('SELECT password_hash FROM auth_accounts WHERE uid = ?')
+        .get('stu_legacy_bcrypt') as { password_hash: string };
+      assert.ok(upgradedBcrypt.password_hash.startsWith('$argon2id$'));
+      dbInspect.close();
+
+      // 6. Progressive lockout after 5 failed attempts -> 429 + Retry-After
+      for (let i = 0; i < 5; i += 1) {
+        const failAttempt = await fetch(`${baseUrl}/api/auth/student/login`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ phoneNumber: '9000011111', countryCode: '+91', password: 'WrongPassword@99' }),
+        });
+        assert.equal(failAttempt.status, 401);
+      }
+      const lockedAttempt = await fetch(`${baseUrl}/api/auth/student/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phoneNumber: '9000011111', countryCode: '+91', password: 'LegacyPbkdf2@2026' }),
+      });
+      assert.equal(lockedAttempt.status, 429);
+      assert.ok(Number(lockedAttempt.headers.get('retry-after')) >= 1);
+
+      // 7. Passwordless Teacher Pre-Registration, Gmail OTP Activation, RBAC, Permissions & Branch-Scoped Roster
+      const rejectAdminAssignedPass = await fetch(`${baseUrl}/api/admin/teachers`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${changedData.token}` },
+        body: JSON.stringify({
+          fullName: 'Dr. Test Faculty',
+          phoneNumber: '9811100001',
+          email: 'faculty.sobhan@eri.edu.in',
+          branchId: 'sobhan',
+          password: 'AdminShouldNeverSetThis@1',
+        }),
+      });
+      assert.equal(rejectAdminAssignedPass.status, 400);
+
+      const createTeacherRes = await fetch(`${baseUrl}/api/admin/teachers`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${changedData.token}` },
+        body: JSON.stringify({
+          fullName: 'Prof. Yusuf Khan',
+          email: 'yusuf.sobhan@eri.edu.in',
+          phoneNumber: '9811122233',
+          subject: 'Chemistry & Biology',
+          branchId: 'sobhan',
+        }),
+      });
+      assert.equal(createTeacherRes.status, 201);
+      const teacherRaw = await createTeacherRes.text();
+      assert.ok(!teacherRaw.includes('onboardingToken'));
+      assert.ok(!teacherRaw.includes('temporaryPassword'));
+      const teacherCreated = JSON.parse(teacherRaw) as {
+        teacher: { uid: string; hasPasswordSet: boolean; activationStatus?: string };
+        activationStatus: string;
+      };
+      assert.equal(teacherCreated.teacher.hasPasswordSet, false);
+      assert.equal(teacherCreated.activationStatus, 'pending_activation');
+
+      // Teacher cannot login before completing First-Time Gmail OTP activation (403 ACCOUNT_PENDING_ACTIVATION)
+      const preSetupLogin = await fetch(`${baseUrl}/api/auth/teacher/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phoneNumber: '9811122233', countryCode: '+91', password: 'TeacherPass@2026' }),
+      });
+      assert.equal(preSetupLogin.status, 403);
+      assert.equal(((await preSetupLogin.json()) as { code: string }).code, 'ACCOUNT_PENDING_ACTIVATION');
+
+      // Teacher completes self-chosen password via Resend Gmail OTP activation
+      const reqT = await fetch(`${baseUrl}/api/auth/activate/request-otp`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phoneNumber: '9811122233', countryCode: '+91' }),
+      });
+      assert.equal(reqT.status, 200);
+      const tChallengeId = ((await reqT.json()) as { challengeId: string }).challengeId;
+      const tOtpCode = resendMock.emails[resendMock.emails.length - 1].otpCode!;
+      assert.ok(resendMock.emails[resendMock.emails.length - 1].to.includes('yusuf.sobhan@eri.edu.in'));
+
+      const verT = await fetch(`${baseUrl}/api/auth/activate/verify-otp`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phoneNumber: '9811122233', countryCode: '+91', challengeId: tChallengeId, otpCode: tOtpCode }),
+      });
+      assert.equal(verT.status, 200);
+      const tVerToken = ((await verT.json()) as { verificationToken: string }).verificationToken;
+
+      const compT = await fetch(`${baseUrl}/api/auth/activate/complete`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          verificationToken: tVerToken,
+          phoneNumber: '9811122233',
+          countryCode: '+91',
+          password: 'TeacherPass@2026',
+          confirmPassword: 'TeacherPass@2026',
+        }),
+      });
+      assert.equal(compT.status, 200);
+
+      // Replay fails (single-use)
+      const replayOnboard = await fetch(`${baseUrl}/api/auth/activate/complete`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          verificationToken: tVerToken,
+          phoneNumber: '9811122233',
+          countryCode: '+91',
+          password: 'TeacherPass2@2026',
+          confirmPassword: 'TeacherPass2@2026',
+        }),
+      });
+      assert.equal(replayOnboard.status, 400);
+
+      // Normal teacher login uses mobile + password with zero OTP
+      const teacherLogin = await fetch(`${baseUrl}/api/auth/teacher/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phoneNumber: '9811122233', countryCode: '+91', password: 'TeacherPass@2026' }),
+      });
+      assert.equal(teacherLogin.status, 200);
+      const teacherAuth = (await teacherLogin.json()) as { token: string };
+
+      const rosterRes = await fetch(`${baseUrl}/api/teacher/students`, {
+        headers: { Authorization: `Bearer ${teacherAuth.token}` },
+      });
+      assert.equal(rosterRes.status, 200);
+      const rosterText = await rosterRes.text();
+      assert.ok(!rosterText.includes('password_hash'));
+      assert.ok(!rosterText.includes('+919000011111'));
+      const rosterJson = JSON.parse(rosterText) as { students: Array<{ branchId: string; fullName: string }> };
+      assert.ok(rosterJson.students.every((s) => s.branchId === 'sobhan'));
+
+      // Remove generate_questions permission from teacher -> /api/ai/generate-questions returns 403
+      const patchPermRes = await fetch(`${baseUrl}/api/admin/teachers/${teacherCreated.teacher.uid}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${changedData.token}` },
+        body: JSON.stringify({ permissions: ['view_assigned_students'] }),
+      });
+      assert.equal(patchPermRes.status, 200);
+
+      const deniedAiRes = await fetch(`${baseUrl}/api/ai/generate-questions`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${teacherAuth.token}` },
+        body: JSON.stringify({ subject: 'Biology', topic: 'Respiration' }),
+      });
+      assert.equal(deniedAiRes.status, 403);
+    } finally {
+      resendMock.restore();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      if (fs.existsSync(tmpDbPath)) fs.unlinkSync(tmpDbPath);
+    }
+  });
+
+  it('validates disabled public registration, admin pre-registration + Email OTP activation, Forgot Password OTP recovery, public enquiry idempotency & approvals', async () => {
+    const app = createServerApp({ dbPath: ':memory:' });
+    const server = http.createServer(app);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+    const addr = server.address() as { port: number };
+    const baseUrl = `http://127.0.0.1:${addr.port}`;
+    const resendMock = installResendOtpMock();
+
+    try {
+      const adminSetup = (await (
+        await fetch(`${baseUrl}/api/auth/admin/setup`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            phoneNumber: '7319785754',
+            countryCode: '+91',
+            fullName: 'Super Admin',
+            password: 'AdminPass@2026',
+            confirmPassword: 'AdminPass@2026',
+          }),
+        })
+      ).json()) as { token: string };
+
+      // 1. Public enquiry submission + idempotent duplicate protection
+      const enqPayload = {
+        studentName: 'Rohan Jha',
+        phone: '9835200123',
+        program: 'Class 11–12 (Biology Wing)',
+        branchName: 'Sobhan Branch (Deeh Tola)',
+        studyMode: 'Offline Classroom',
+      };
+      const enq1 = await fetch(`${baseUrl}/api/enquiries`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(enqPayload),
+      });
+      assert.equal(enq1.status, 201);
+      const enq1Data = (await enq1.json()) as { applicationId: string };
+
+      const enq2 = await fetch(`${baseUrl}/api/enquiries`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(enqPayload),
+      });
+      assert.equal(enq2.status, 200);
+      assert.equal(((await enq2.json()) as { deduplicated: boolean }).deduplicated, true);
+
+      // 2. Public Indian Student self-registration is blocked 403 SELF_REGISTRATION_DISABLED
+      const publicSelfReg = await fetch(`${baseUrl}/api/auth/student/register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          fullName: 'Ananya Kumari',
+          phoneNumber: '9123456780',
+          countryCode: '+91',
+          password: 'StudentPass@2026',
+          confirmPassword: 'StudentPass@2026',
+        }),
+      });
+      assert.equal(publicSelfReg.status, 403);
+      assert.equal(((await publicSelfReg.json()) as { code: string }).code, 'SELF_REGISTRATION_DISABLED');
+
+      // Admin pre-registers Ananya (phone + email, zero admin password)
+      const preRegRes = await fetch(`${baseUrl}/api/admin/students`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminSetup.token}` },
+        body: JSON.stringify({
+          fullName: 'Ananya Kumari',
+          phoneNumber: '9123456780',
+          countryCode: '+91',
+          email: 'ananya.kumari@gmail.com',
+          admissionNumber: 'ERI-ADM-2026-001',
+          guardianName: 'Manoj Kumar',
+          classId: 'Class 12',
+          subject: 'Biology (Boards + NEET)',
+          branchId: 'sobhan',
+          academicSession: '2026-27',
+        }),
+      });
+      assert.equal(preRegRes.status, 201);
+      const preRegText = await preRegRes.text();
+      assert.ok(!preRegText.includes('password_hash'), 'API must never leak password_hash');
+      assert.ok(!preRegText.includes('temporaryPassword'), 'API must never generate temporaryPassword');
+      const preRegData = JSON.parse(preRegText) as {
+        studentId: string;
+        admissionNumber: string;
+        activationStatus: string;
+        student: { uid: string };
+      };
+      assert.equal(preRegData.admissionNumber, 'ERI-ADM-2026-001');
+      assert.equal(preRegData.activationStatus, 'pending_activation');
+
+      // Duplicate mobile blocked (409)
+      const dupPreReg = await fetch(`${baseUrl}/api/admin/students`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminSetup.token}` },
+        body: JSON.stringify({
+          fullName: 'Ananya Clone',
+          phoneNumber: '9123456780',
+          countryCode: '+91',
+          email: 'ananya.clone@gmail.com',
+          branchId: 'sobhan',
+        }),
+      });
+      assert.equal(dupPreReg.status, 409);
+
+      // Request & verify Gmail OTP -> weak password rejected (400), strong password activates & logs in
+      const reqAct = await fetch(`${baseUrl}/api/auth/activate/request-otp`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phoneNumber: '9123456780', countryCode: '+91' }),
+      });
+      assert.equal(reqAct.status, 200);
+      const actReqJson = (await reqAct.json()) as { challengeId: string };
+      const actOtp = resendMock.emails[resendMock.emails.length - 1].otpCode!;
+
+      // Cooldown check (429 within 60s)
+      const reqActCooldown = await fetch(`${baseUrl}/api/auth/activate/request-otp`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phoneNumber: '9123456780', countryCode: '+91' }),
+      });
+      assert.equal(reqActCooldown.status, 429);
+
+      const verAct = await fetch(`${baseUrl}/api/auth/activate/verify-otp`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ challengeId: actReqJson.challengeId, phoneNumber: '9123456780', countryCode: '+91', otpCode: actOtp }),
+      });
+      assert.equal(verAct.status, 200);
+      const actVerTok = ((await verAct.json()) as { verificationToken: string }).verificationToken;
+
+      const weakActivate = await fetch(`${baseUrl}/api/auth/activate/complete`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          verificationToken: actVerTok,
+          phoneNumber: '9123456780',
+          countryCode: '+91',
+          password: 'Password123',
+          confirmPassword: 'Password123',
+        }),
+      });
+      assert.equal(weakActivate.status, 400);
+
+      const compAct = await fetch(`${baseUrl}/api/auth/activate/complete`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          verificationToken: actVerTok,
+          phoneNumber: '9123456780',
+          countryCode: '+91',
+          password: 'StudentPass@2026',
+          confirmPassword: 'StudentPass@2026',
+          rememberMe: true,
+        }),
+      });
+      assert.equal(compAct.status, 200);
+      const actSetCookie = compAct.headers.get('set-cookie') || '';
+      assert.ok(actSetCookie.includes('Max-Age=604800'));
+      const compActText = await compAct.text();
+      assert.ok(!compActText.includes('StudentPass@2026'));
+      assert.ok(!compActText.includes('password_hash'));
+      const regData = JSON.parse(compActText) as { token: string; user: { uid: string } };
+
+      // 3. International student Email & Mobile direct-password registration
+      const intlReg = await fetch(`${baseUrl}/api/auth/international/register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          method: 'email',
+          fullName: 'Zara Global',
+          email: 'zara.global@example.com',
+          country: 'United Arab Emirates',
+          countryCode: '+971',
+          phoneNumber: '501234567',
+          classId: 'IGCSE Grade 10',
+          subject: 'Biology 0610',
+          learningMode: 'Live Interactive Online',
+          password: 'IntlPass@2026',
+          confirmPassword: 'IntlPass@2026',
+        }),
+      });
+      assert.equal(intlReg.status, 201);
+      const intlData = (await intlReg.json()) as {
+        token: string;
+        applicationId: string;
+        user: { branchId: string; role: string };
+      };
+      assert.equal(intlData.user.branchId, 'online-global');
+      assert.equal(intlData.user.role, 'international_student');
+
+      // 4. Forgot Password via Resend Gmail OTP (non-enumerating, 5 wrong OTP lockout, session revocation)
+      const forgotUnknown = await fetch(`${baseUrl}/api/auth/forgot-password/request-otp`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phoneNumber: '9999900000', countryCode: '+91' }),
+      });
+      assert.equal(forgotUnknown.status, 200);
+      const unknownJson = (await forgotUnknown.json()) as { sent: boolean; message: string; maskedEmail?: string };
+      assert.equal(unknownJson.sent, true);
+      assert.equal(unknownJson.maskedEmail, undefined);
+
+      const forgotValid = await fetch(`${baseUrl}/api/auth/forgot-password/request-otp`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phoneNumber: '9123456780', countryCode: '+91' }),
+      });
+      assert.equal(forgotValid.status, 200);
+      const forgotValidJson = (await forgotValid.json()) as { challengeId: string; maskedEmail?: string };
+      assert.ok(forgotValidJson.maskedEmail?.includes('@gmail.com'));
+      const forgotOtp = resendMock.emails[resendMock.emails.length - 1].otpCode!;
+
+      // Test wrong OTP attempt tracking (5th bad attempt locks challenge 429)
+      for (let i = 0; i < 4; i += 1) {
+        const badOtp = await fetch(`${baseUrl}/api/auth/forgot-password/verify-otp`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            challengeId: forgotValidJson.challengeId,
+            phoneNumber: '9123456780',
+            countryCode: '+91',
+            otpCode: '000000',
+          }),
+        });
+        assert.equal(badOtp.status, 400);
+      }
+      const fifthBadOtp = await fetch(`${baseUrl}/api/auth/forgot-password/verify-otp`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          challengeId: forgotValidJson.challengeId,
+          phoneNumber: '9123456780',
+          countryCode: '+91',
+          otpCode: forgotOtp === '000000' ? '111111' : '000000',
+        }),
+      });
+      assert.equal(fifthBadOtp.status, 429);
+
+      // Test Admin Forgot Password via Resend Email OTP -> educationrevolution90@gmail.com
+      const adminForgotReq = await fetch(`${baseUrl}/api/auth/forgot-password/request-otp`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phoneNumber: '7319785754', countryCode: '+91' }),
+      });
+      assert.equal(adminForgotReq.status, 200);
+      assert.ok(resendMock.emails[resendMock.emails.length - 1].to.includes('educationrevolution90@gmail.com'));
+      const adminForgotChall = ((await adminForgotReq.json()) as { challengeId: string }).challengeId;
+      const adminForgotOtp = resendMock.emails[resendMock.emails.length - 1].otpCode!;
+      const adminForgotVer = await fetch(`${baseUrl}/api/auth/forgot-password/verify-otp`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ challengeId: adminForgotChall, phoneNumber: '7319785754', countryCode: '+91', otpCode: adminForgotOtp }),
+      });
+      assert.equal(adminForgotVer.status, 200);
+      const adminResetTok = ((await adminForgotVer.json()) as { resetToken: string }).resetToken;
+      const adminForgotDone = await fetch(`${baseUrl}/api/auth/forgot-password/reset`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          resetToken: adminResetTok,
+          phoneNumber: '7319785754',
+          countryCode: '+91',
+          newPassword: 'AdminRecovered@2026',
+          confirmPassword: 'AdminRecovered@2026',
+        }),
+      });
+      assert.equal(adminForgotDone.status, 200);
+      const freshAdminLogin = (await (
+        await fetch(`${baseUrl}/api/auth/login`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ phoneNumber: '7319785754', countryCode: '+91', password: 'AdminRecovered@2026', roleHint: 'admin' }),
+        })
+      ).json()) as { token: string };
+      adminSetup.token = freshAdminLogin.token;
+
+      // Also verify Admin-assisted recovery fallback queue on Ananya
+      const resetReqValid = await fetch(`${baseUrl}/api/auth/password-reset/request`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ identifier: '9123456780', countryCode: '+91', note: 'Class 12 Biology parent verified' }),
+      });
+      assert.equal(resetReqValid.status, 200);
+
+      const queueRes = await fetch(`${baseUrl}/api/admin/password-resets`, {
+        headers: { Authorization: `Bearer ${adminSetup.token}` },
+      });
+      assert.equal(queueRes.status, 200);
+      const queueRaw = await queueRes.text();
+      assert.ok(!queueRaw.includes('token_hash'));
+      const queueJson = JSON.parse(queueRaw) as { requests: Array<{ request_id: string; status: string }> };
+      const pendingReq = queueJson.requests.find((r) => r.status === 'pending');
+      assert.ok(pendingReq);
+
+      const approveResetRes = await fetch(
+        `${baseUrl}/api/admin/password-resets/${pendingReq.request_id}/approve`,
+        {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${adminSetup.token}` },
+        }
+      );
+      assert.equal(approveResetRes.status, 200);
+      const approvedReset = (await approveResetRes.json()) as { resetToken: string; resetPath: string };
+      assert.ok(approvedReset.resetPath.startsWith('/#/login?resetToken='));
+
+      const completeResetRes = await fetch(`${baseUrl}/api/auth/password-reset/complete`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          resetToken: approvedReset.resetToken,
+          newPassword: 'StudentRecovered@2026',
+          confirmPassword: 'StudentRecovered@2026',
+        }),
+      });
+      assert.equal(completeResetRes.status, 200);
+
+      // Student's prior token is revoked (401) & old password fails (401); new password works (200)
+      const revokedStuCheck = await fetch(`${baseUrl}/api/student/me`, {
+        headers: { Authorization: `Bearer ${regData.token}` },
+      });
+      assert.equal(revokedStuCheck.status, 401);
+
+      const oldPassStu = await fetch(`${baseUrl}/api/auth/student/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phoneNumber: '9123456780', countryCode: '+91', password: 'StudentPass@2026' }),
+      });
+      assert.equal(oldPassStu.status, 401);
+
+      const newPassStu = await fetch(`${baseUrl}/api/auth/student/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phoneNumber: '9123456780', countryCode: '+91', password: 'StudentRecovered@2026' }),
+      });
+      assert.equal(newPassStu.status, 200);
+      const freshStuToken = ((await newPassStu.json()) as { token: string }).token;
+
+      // 5. Student self-only isolation & cross-role RBAC enforcement
+      const stuMe = await fetch(`${baseUrl}/api/student/me`, {
+        headers: { Authorization: `Bearer ${freshStuToken}` },
+      });
+      assert.equal(stuMe.status, 200);
+      const stuMeData = (await stuMe.json()) as { profile: { uid: string } };
+      assert.equal(stuMeData.profile.uid, regData.user.uid);
+
+      const studentAdminAttempt = await fetch(`${baseUrl}/api/admin/notifications`, {
+        headers: { Authorization: `Bearer ${freshStuToken}` },
+      });
+      assert.equal(studentAdminAttempt.status, 403);
+
+      const studentAiAttempt = await fetch(`${baseUrl}/api/ai/generate-questions`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${freshStuToken}` },
+        body: JSON.stringify({ subject: 'Biology', topic: 'Cell' }),
+      });
+      assert.equal(studentAiAttempt.status, 403);
+
+      // 6. Admin Notification Center counts, read toggle, convert enquiry, approve & reject
+      const notifRes = await fetch(`${baseUrl}/api/admin/notifications`, {
+        headers: { Authorization: `Bearer ${adminSetup.token}` },
+      });
+      assert.equal(notifRes.status, 200);
+      const notifData = (await notifRes.json()) as {
+        notifications: Array<{ notification_id: string }>;
+        counts: { unreadCount: number; newEnquiriesCount: number; pendingApprovalsCount: number };
+      };
+      assert.ok(notifData.notifications.length >= 3);
+      assert.equal(notifData.counts.newEnquiriesCount, 1);
+
+      const markReadRes = await fetch(
+        `${baseUrl}/api/admin/notifications/${notifData.notifications[0].notification_id}/read`,
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminSetup.token}` },
+          body: JSON.stringify({ read: true }),
+        }
+      );
+      assert.equal(markReadRes.status, 200);
+
+      const convertRes = await fetch(`${baseUrl}/api/admin/admissions/${enq1Data.applicationId}/convert`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminSetup.token}` },
+        body: JSON.stringify({ branchId: 'sobhan', batchId: 'Bio-A' }),
+      });
+      assert.equal(convertRes.status, 200);
+      assert.equal(((await convertRes.json()) as { admissionStatus: string }).admissionStatus, 'Admitted');
+
+      const rejectRes = await fetch(`${baseUrl}/api/admin/admissions/${intlData.applicationId}/reject`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminSetup.token}` },
+        body: JSON.stringify({ reason: 'Incomplete documents' }),
+      });
+      assert.equal(rejectRes.status, 200);
+
+      // Rejected student: wrong password returns generic 401 (no status disclosure), correct password returns 403
+      const rejectedWrongPass = await fetch(`${baseUrl}/api/auth/international/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: 'zara.global@example.com', password: 'WrongPassword@1' }),
+      });
+      assert.equal(rejectedWrongPass.status, 401);
+
+      const rejectedLogin = await fetch(`${baseUrl}/api/auth/international/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: 'zara.global@example.com', password: 'IntlPass@2026' }),
+      });
+      assert.equal(rejectedLogin.status, 403);
+
+      // 7. Admin deactivates Indian student -> login blocked (403)
+      const deactivateRes = await fetch(`${baseUrl}/api/admin/students/${preRegData.studentId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminSetup.token}` },
+        body: JSON.stringify({ accountStatus: 'suspended', admissionStatus: 'Inactive' }),
+      });
+      assert.equal(deactivateRes.status, 200);
+
+      const suspendedLogin = await fetch(`${baseUrl}/api/auth/student/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phoneNumber: '9123456780', countryCode: '+91', password: 'StudentRecovered@2026' }),
+      });
+      assert.equal(suspendedLogin.status, 403);
+    } finally {
+      resendMock.restore();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+});
+
+describe('Schema & Blueprint Completeness Check', () => {
+  it('keeps firebase-blueprint.json synchronized with core firestore.rules collections', () => {
+    const blueprint = JSON.parse(
+      fs.readFileSync(path.resolve(process.cwd(), 'firebase-blueprint.json'), 'utf8')
+    ) as { firestore: Record<string, unknown> };
+    const rules = fs.readFileSync(path.resolve(process.cwd(), 'firestore.rules'), 'utf8');
+
+    const expectedPaths = [
+      '/users/{userId}',
+      '/users/{userId}/private/{docId}',
+      '/admins/{userId}',
+      '/teachers/{teacherId}',
+      '/branches/{branchId}',
+      '/students/{studentId}',
+      '/featureConfig/{featureKey}',
+      '/accessGrants/{grantId}',
+      '/pricingPlans/{planId}',
+      '/feeRecords/{recordId}',
+      '/announcements/{announcementId}',
+      '/publicEnquiries/{enquiryId}',
+      '/notifications/{notificationId}',
+      '/admissionApplications/{applicationId}',
+      '/auditLogs/{logId}',
+      '/lectures/{lectureId}',
+      '/studyMaterials/{materialId}',
+      '/assignments/{assignmentId}',
+      '/attendance/{attendanceId}',
+      '/questionBanks/{questionId}',
+      '/examSessions/{sessionId}',
+      '/integrityEvents/{eventId}',
+      '/studentProgress/{progressId}',
+      '/simulations/{simId}',
+      '/simulationObservations/{obsId}',
+      '/liveRooms/{roomId}/messages/{msgId}',
+      '/campaigns/{campaignId}',
+      '/payments/{paymentId}',
+    ];
+
+    for (const p of expectedPaths) {
+      assert.ok(blueprint.firestore[p], `Missing blueprint collection: ${p}`);
+      const collectionRoot = p.split('/')[1];
+      assert.match(rules, new RegExp(`match /${collectionRoot}`), `Missing rule match for /${collectionRoot}`);
+    }
+  });
+});
+
+describe('Homepage CMS, Sample Test Grading & Admin Content RBAC', () => {
+  it('serves verified public site-data without leaking sample answers, grades sample tests, enforces auth & RBAC on CMS routes', async () => {
+    const app = createServerApp({ dbPath: ':memory:' });
+    const server = http.createServer(app);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+    const addr = server.address() as { port: number };
+    const baseUrl = `http://127.0.0.1:${addr.port}`;
+
+    const resendMock = installResendOtpMock();
+    const origFetch = resendMock.origFetch;
+    const uploadedPathsToCleanup: string[] = [];
+
+    try {
+      // 1. Public site data loads authentic branches, teachers, posters, courses, notices, and questions without correct_idx
+      const siteRes = await origFetch(`${baseUrl}/api/public/site-data`);
+      assert.equal(siteRes.status, 200);
+      const siteText = await siteRes.text();
+      assert.ok(!siteText.includes('correct_idx'), 'Public endpoint must never leak answer key');
+      assert.ok(!siteText.includes('correctIdx'), 'Public endpoint must never leak correctIdx');
+
+      const siteData = JSON.parse(siteText) as {
+        branches: Array<{ id: string; name: string; mapsUrl: string }>;
+        contact: { phonePrimary: string; whatsappNumber: string; email: string };
+        posters: Array<{ id: string; title: string }>;
+        courses: Array<{ id: string; title: string }>;
+        teachers: Array<{ id: string; name: string }>;
+        videos: Array<{ id: string; title: string }>;
+        announcements: Array<{ id: string; title: string }>;
+        sampleTestQuestions: Array<{ id: string; subject: string; prompt: string; options: string[] }>;
+      };
+
+      assert.ok(siteData.branches.some((b) => b.name.includes('Sobhan')));
+      assert.ok(siteData.branches.some((b) => b.name.includes('Allalpatti')));
+      assert.equal(siteData.contact.email, 'educationrevolution90@gmail.com');
+      assert.ok(siteData.teachers.some((t) => t.name.includes('Chand')));
+      assert.ok(siteData.teachers.some((t) => t.name.toLowerCase().includes('yusuf')));
+      assert.ok(siteData.posters.some((p) => p.title.includes('Respiration')));
+      assert.ok(siteData.courses.length >= 3);
+      assert.ok(siteData.videos.length >= 3);
+      assert.ok(siteData.announcements.length >= 3);
+      assert.ok(siteData.sampleTestQuestions.length >= 5);
+
+      // 2. Sample test grading works server-side and validates input
+      const badSampleRes = await origFetch(`${baseUrl}/api/public/sample-test/submit`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ studentName: 'Test', answers: 'invalid' }),
+      });
+      assert.equal(badSampleRes.status, 400);
+
+      const sampleAnswers: Record<string, number> = {};
+      siteData.sampleTestQuestions.forEach((q) => {
+        sampleAnswers[q.id] = 0;
+      });
+      const sampleRes = await origFetch(`${baseUrl}/api/public/sample-test/submit`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          studentName: 'Aarav Scholar',
+          classLevel: 'Class 10',
+          answers: sampleAnswers,
+        }),
+      });
+      assert.equal(sampleRes.status, 201);
+      const sampleBody = (await sampleRes.json()) as {
+        attemptId: string;
+        score: number;
+        maxScore: number;
+        percentage: number;
+        results: Array<{ id: string; correctIdx: number; explanation: string; isCorrect: boolean }>;
+      };
+      assert.ok(sampleBody.attemptId.startsWith('st_attempt_'));
+      assert.equal(sampleBody.maxScore, siteData.sampleTestQuestions.length);
+      assert.equal(sampleBody.results.length, siteData.sampleTestQuestions.length);
+      assert.ok(typeof sampleBody.results[0].correctIdx === 'number');
+      assert.ok(sampleBody.results[0].explanation.length > 0);
+
+      // 3. Public enquiry persists board & message cleanly
+      const enqRes = await origFetch(`${baseUrl}/api/enquiries`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          studentName: 'Meera Kumari',
+          phone: '9876501234',
+          program: 'Class 10',
+          board: 'CBSE',
+          branchName: 'Allalpatti Branch',
+          message: 'Looking for afternoon Science batch.',
+        }),
+      });
+      assert.equal(enqRes.status, 201);
+
+      // 4. Student learning-access auth gate rejects unauthenticated
+      const unauthLearning = await origFetch(`${baseUrl}/api/student/learning-access`);
+      assert.equal(unauthLearning.status, 401);
+
+      // Setup Admin & Student for RBAC checks
+      const adminSetup = (await (
+        await origFetch(`${baseUrl}/api/auth/admin/setup`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            phoneNumber: '7319785754',
+            countryCode: '+91',
+            fullName: 'Super Admin',
+            password: 'AdminPass@2026',
+            confirmPassword: 'AdminPass@2026',
+          }),
+        })
+      ).json()) as { token: string };
+
+      const stuReg = await createAndActivateStudentExpress(baseUrl, adminSetup.token, resendMock.emails, {
+        fullName: 'Rahul Student',
+        phoneNumber: '9800112233',
+        email: 'rahul.student@gmail.com',
+        guardianName: 'Suresh',
+        classId: 'Class 10',
+        branchId: 'sobhan',
+        password: 'StudentPass@2026',
+      });
+
+      // Authenticated student can inspect unlocked modules
+      const authLearning = await origFetch(`${baseUrl}/api/student/learning-access`, {
+        headers: { Authorization: `Bearer ${stuReg.token}` },
+      });
+      assert.equal(authLearning.status, 200);
+      const authLearningBody = (await authLearning.json()) as { authorized: boolean; unlockedModules: Array<{ id: string }> };
+      assert.equal(authLearningBody.authorized, true);
+      assert.ok(authLearningBody.unlockedModules.some((m) => m.id === 'videos'));
+
+      // 5. Unauthenticated & Student tokens blocked on Admin CMS endpoints
+      const unauthCms = await origFetch(`${baseUrl}/api/admin/site-config/contact`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: 'hacked@example.com' }),
+      });
+      assert.equal(unauthCms.status, 401);
+
+      const studentCms = await origFetch(`${baseUrl}/api/admin/content/courses`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${stuReg.token}` },
+        body: JSON.stringify({ title: 'Unauthorized Course' }),
+      });
+      assert.equal(studentCms.status, 403);
+
+      // 6. Admin CMS validation & CRUD updates reflect immediately on public site-data
+      const badBranchUrl = await origFetch(`${baseUrl}/api/admin/site-config/branches`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminSetup.token}` },
+        body: JSON.stringify({
+          branches: [
+            {
+              id: 'sobhan',
+              name: 'Sobhan Branch',
+              address: 'Sobhan, Darbhanga',
+              mapsUrl: 'javascript:alert(1)',
+            },
+          ],
+        }),
+      });
+      assert.equal(badBranchUrl.status, 400);
+
+      const goodContact = await origFetch(`${baseUrl}/api/admin/site-config/contact`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminSetup.token}` },
+        body: JSON.stringify({
+          phonePrimary: '+91 7319785754',
+          whatsappNumber: '917319785754',
+          email: 'educationrevolution90@gmail.com',
+          youtubeUrl: 'https://youtube.com/@educationrevolutioninstitute',
+          instagramUrl: 'https://instagram.com/educationrevolutioninstitute',
+        }),
+      });
+      assert.equal(goodContact.status, 200);
+
+      // Reject non-image data URI upload
+      const badPoster = await origFetch(`${baseUrl}/api/admin/content/posters`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminSetup.token}` },
+        body: JSON.stringify({
+          title: 'Invalid Script Upload',
+          imageBase64: 'data:text/html;base64,PHNjcmlwdD4=',
+        }),
+      });
+      assert.equal(badPoster.status, 400);
+
+      // Valid PNG 1x1 poster upload persists to /uploads/eri_*.png and can be deleted
+      const tinyPngBase64 =
+        'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+      const goodPoster = await origFetch(`${baseUrl}/api/admin/content/posters`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminSetup.token}` },
+        body: JSON.stringify({
+          title: '2026 Scholarship Notice',
+          subtitle: 'Sobhan & Allalpatti Admissions',
+          badge: 'Verified Notice',
+          imageBase64: tinyPngBase64,
+        }),
+      });
+      assert.equal(goodPoster.status, 201);
+      const posterResp = (await goodPoster.json()) as {
+        id: string;
+        posters: Array<{ id: string; imageUrl: string }>;
+      };
+      const createdPoster = posterResp.posters.find((p) => p.id === posterResp.id);
+      assert.ok(createdPoster && createdPoster.imageUrl.startsWith('/uploads/eri_'));
+      uploadedPathsToCleanup.push(path.resolve(process.cwd(), 'public', createdPoster.imageUrl.replace(/^\//, '')));
+
+      const addCourse = await origFetch(`${baseUrl}/api/admin/content/courses`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminSetup.token}` },
+        body: JSON.stringify({
+          tag: 'Class 9',
+          title: 'Foundation Science Test Batch',
+          boards: 'CBSE | BSEB',
+          highlights: ['Weekly MCQ Practice', 'Concept Notes'],
+        }),
+      });
+      assert.equal(addCourse.status, 201);
+      const courseResp = (await addCourse.json()) as { id: string };
+
+      const addAnn = await origFetch(`${baseUrl}/api/admin/content/announcements`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminSetup.token}` },
+        body: JSON.stringify({
+          title: 'Sunday Science Doubt Clinic',
+          category: 'Campus Notice',
+          body: 'Open at Sobhan Campus from 8 AM.',
+        }),
+      });
+      assert.equal(addAnn.status, 201);
+      const annResp = (await addAnn.json()) as { id: string };
+
+      // Verify public site-data now includes uploaded/created records
+      const updatedSite = (await (await origFetch(`${baseUrl}/api/public/site-data`)).json()) as {
+        contact: { youtubeUrl: string; instagramUrl: string };
+        posters: Array<{ id: string }>;
+        courses: Array<{ id: string }>;
+        announcements: Array<{ id: string }>;
+      };
+      assert.equal(updatedSite.contact.youtubeUrl, 'https://youtube.com/@educationrevolutioninstitute');
+      assert.ok(updatedSite.posters.some((p) => p.id === posterResp.id));
+      assert.ok(updatedSite.courses.some((c) => c.id === courseResp.id));
+      assert.ok(updatedSite.announcements.some((a) => a.id === annResp.id));
+
+      // Cleanup deletes via Admin API
+      assert.equal(
+        (
+          await origFetch(`${baseUrl}/api/admin/content/posters/${posterResp.id}`, {
+            method: 'DELETE',
+            headers: { Authorization: `Bearer ${adminSetup.token}` },
+          })
+        ).status,
+        200
+      );
+      assert.equal(
+        (
+          await origFetch(`${baseUrl}/api/admin/content/courses/${courseResp.id}`, {
+            method: 'DELETE',
+            headers: { Authorization: `Bearer ${adminSetup.token}` },
+          })
+        ).status,
+        200
+      );
+      assert.equal(
+        (
+          await origFetch(`${baseUrl}/api/admin/content/announcements/${annResp.id}`, {
+            method: 'DELETE',
+            headers: { Authorization: `Bearer ${adminSetup.token}` },
+          })
+        ).status,
+        200
+      );
+    } finally {
+      resendMock.restore();
+      for (const filePath of uploadedPathsToCleanup) {
+        if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+      }
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+});
+
+describe('Integration Security & Provider Verification (Express Parity)', () => {
+  it('enforces Resend Email OTP, disabled-by-default Razorpay, Admin health RBAC without Twilio/MSG91, zero secret leaks, LiveKit JWTs, Resend & WhatsApp confirmation, and optional Razorpay orders', async () => {
+    const app = createServerApp({ dbPath: ':memory:' });
+    const server = http.createServer(app);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+    const addr = server.address() as { port: number };
+    const baseUrl = `http://127.0.0.1:${addr.port}`;
+
+    const envKeys = [
+      'RESEND_API_KEY',
+      'NOTIFY_FROM_EMAIL',
+      'ADMIN_ALERT_EMAIL',
+      'WHATSAPP_ACCESS_TOKEN',
+      'WHATSAPP_PHONE_NUMBER_ID',
+      'LIVEKIT_URL',
+      'LIVEKIT_API_KEY',
+      'LIVEKIT_API_SECRET',
+      'RAZORPAY_ENABLED',
+      'RAZORPAY_KEY_ID',
+      'RAZORPAY_KEY_SECRET',
+      'RAZORPAY_WEBHOOK_SECRET',
+      'GEMINI_API_KEY',
+    ] as const;
+    const savedEnv: Record<string, string | undefined> = {};
+    for (const k of envKeys) savedEnv[k] = process.env[k];
+    const origFetch = globalThis.fetch;
+
+    try {
+      // 1. Even if Razorpay keys are populated, Razorpay stays disabled unless RAZORPAY_ENABLED === 'true'
+      delete process.env.RAZORPAY_ENABLED;
+      process.env.RAZORPAY_KEY_ID = 'rzp_test_key123';
+      process.env.RAZORPAY_KEY_SECRET = 'SECRET_RZP_KEY';
+      process.env.RAZORPAY_WEBHOOK_SECRET = 'SECRET_RZP_WEBHOOK';
+      process.env.RESEND_API_KEY = 're_SECRET_RESEND_KEY';
+      process.env.NOTIFY_FROM_EMAIL = 'noreply@eri.edu.in';
+      process.env.ADMIN_ALERT_EMAIL = 'educationrevolution90@gmail.com';
+      process.env.WHATSAPP_ACCESS_TOKEN = 'EAAG_SECRET_WA_TOKEN';
+      process.env.WHATSAPP_PHONE_NUMBER_ID = '1092837465';
+      process.env.LIVEKIT_URL = 'wss://eri-classroom.livekit.cloud';
+      process.env.LIVEKIT_API_KEY = 'APILiveKitKey';
+      process.env.LIVEKIT_API_SECRET = 'SUPER_SECRET_LIVEKIT_SIGNING_KEY';
+      process.env.GEMINI_API_KEY = 'AIza_SECRET_GEMINI';
+
+      const smsBlocked = await origFetch(`${baseUrl}/api/auth/student/send-otp`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phoneNumber: '9876543210', countryCode: '+91', purpose: 'student_register' }),
+      });
+      assert.equal(smsBlocked.status, 410);
+
+      const caps = (await (await origFetch(`${baseUrl}/api/auth/capabilities`)).json()) as Record<string, unknown>;
+      assert.equal(caps.emailOtpEnabled, true);
+      assert.equal(caps.emailOtpConfigured, true);
+      assert.equal(caps.razorpayEnabled, false);
+      assert.equal(caps.livekitEnabled, true);
+      assert.ok(!('smsOtpConfigured' in caps));
+      assert.ok(!('twilioEnabled' in caps));
+      assert.ok(!('msg91Enabled' in caps));
+
+      // Setup Admin and register an international student for RBAC tests
+      const adminSetup = (await (
+        await origFetch(`${baseUrl}/api/auth/admin/setup`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            phoneNumber: '7319785754',
+            countryCode: '+91',
+            fullName: 'Super Admin',
+            password: 'AdminPass@2026',
+            confirmPassword: 'AdminPass@2026',
+          }),
+        })
+      ).json()) as { token: string };
+
+      const studentSetup = (await (
+        await origFetch(`${baseUrl}/api/auth/international/register`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            method: 'email',
+            fullName: 'Student ProbeCheck',
+            email: 'student.probe@example.com',
+            country: 'United Kingdom',
+            countryCode: '+44',
+            phoneNumber: '7700900123',
+            classId: 'A-Level',
+            subject: 'Biology',
+            learningMode: 'Live Interactive Online',
+            password: 'StudentPass@2026',
+            confirmPassword: 'StudentPass@2026',
+          }),
+        })
+      ).json()) as { token: string; user: { uid: string } };
+
+      // 2. Integration status & Admin health endpoints enforce strict RBAC
+      assert.equal((await origFetch(`${baseUrl}/api/integrations/status`)).status, 401);
+      assert.equal(
+        (
+          await origFetch(`${baseUrl}/api/integrations/status`, {
+            headers: { Authorization: `Bearer ${studentSetup.token}` },
+          })
+        ).status,
+        403
+      );
+      assert.equal(
+        (
+          await origFetch(`${baseUrl}/api/integrations/status`, {
+            headers: { Authorization: `Bearer ${adminSetup.token}` },
+          })
+        ).status,
+        200
+      );
+
+      assert.equal((await origFetch(`${baseUrl}/api/admin/integrations/health`)).status, 401);
+      assert.equal(
+        (
+          await origFetch(`${baseUrl}/api/admin/integrations/health`, {
+            headers: { Authorization: `Bearer ${studentSetup.token}` },
+          })
+        ).status,
+        403
+      );
+
+      // Mock outbound provider health & dispatch responses cleanly
+      let resendRejectNext = false;
+      let waMissingIdNext = false;
+      globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url === 'https://api.resend.com/domains') {
+          return new Response(JSON.stringify({ data: [{ name: 'eri.edu.in', status: 'verified' }] }), { status: 200 });
+        }
+        if (url === 'https://api.resend.com/emails') {
+          if (resendRejectNext) {
+            return new Response(JSON.stringify({ message: 'Domain unverified' }), { status: 422 });
+          }
+          return new Response(JSON.stringify({ id: 're_email_12345' }), { status: 200 });
+        }
+        if (url.startsWith('https://graph.facebook.com/v21.0/1092837465?')) {
+          return new Response(JSON.stringify({ id: '1092837465', verified_name: 'ERI Darbhanga' }), { status: 200 });
+        }
+        if (url === 'https://graph.facebook.com/v21.0/1092837465/messages') {
+          if (waMissingIdNext) {
+            return new Response(JSON.stringify({ messaging_product: 'whatsapp' }), { status: 200 });
+          }
+          return new Response(JSON.stringify({ messages: [{ id: 'wamid.HBgMOTE=' }] }), { status: 200 });
+        }
+        if (url.startsWith('https://eri-classroom.livekit.cloud')) {
+          return new Response('', { status: 200 });
+        }
+        if (url.startsWith('https://generativelanguage.googleapis.com/')) {
+          return new Response(JSON.stringify({ models: [{ name: 'models/gemini-2.5-flash' }] }), { status: 200 });
+        }
+        if (url.startsWith('https://www.googleapis.com/service_accounts/v1/jwk/')) {
+          return new Response(JSON.stringify({ keys: [{ kid: 'k1' }] }), { status: 200 });
+        }
+        if (url === 'https://api.razorpay.com/v1/orders') {
+          return new Response(JSON.stringify({ id: 'order_live_98765', amount: 250000, currency: 'INR' }), { status: 200 });
+        }
+        return origFetch(input, init);
+      }) as typeof fetch;
+
+      const probeRes = await origFetch(`${baseUrl}/api/admin/integrations/health/probe`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${adminSetup.token}` },
+      });
+      assert.equal(probeRes.status, 200);
+      const probeText = await probeRes.text();
+      assert.ok(!probeText.toLowerCase().includes('twilio'), 'Health response must omit removed Twilio');
+      assert.ok(!probeText.toLowerCase().includes('msg91'), 'Health response must omit removed MSG91');
+      for (const secret of [
+        'SECRET_RZP_KEY',
+        'SECRET_RZP_WEBHOOK',
+        're_SECRET_RESEND_KEY',
+        'EAAG_SECRET_WA_TOKEN',
+        'SUPER_SECRET_LIVEKIT_SIGNING_KEY',
+        'AIza_SECRET_GEMINI',
+      ]) {
+        assert.ok(!probeText.includes(secret), `Health response leaked secret: ${secret}`);
+      }
+      const probeBody = JSON.parse(probeText) as {
+        overall: string;
+        services: Array<{ id: string; enabled: boolean; operational: string }>;
+      };
+      assert.equal(probeBody.services.find((s) => s.id === 'razorpay')?.operational, 'disabled');
+      assert.equal(probeBody.services.find((s) => s.id === 'resend')?.operational, 'operational');
+      assert.equal(probeBody.services.find((s) => s.id === 'whatsapp')?.operational, 'operational');
+      assert.equal(probeBody.services.find((s) => s.id === 'livekit')?.operational, 'operational');
+
+      // 3. Resend test email verifies provider ID and fails honestly on rejection
+      const emailOk = await origFetch(`${baseUrl}/api/admin/email/test`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${adminSetup.token}` },
+      });
+      assert.equal(emailOk.status, 200);
+      assert.equal(((await emailOk.json()) as { sent: boolean; messageId: string }).messageId, 're_email_12345');
+
+      resendRejectNext = true;
+      const emailFail = await origFetch(`${baseUrl}/api/admin/email/test`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${adminSetup.token}` },
+      });
+      assert.equal(emailFail.status, 502);
+      resendRejectNext = false;
+
+      // 4. WhatsApp dispatch restricted to staff/admin & validates confirmed message ID
+      assert.equal(
+        (
+          await origFetch(`${baseUrl}/api/whatsapp/dispatch`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${studentSetup.token}` },
+            body: JSON.stringify({ toPhone: '9835244120', message: 'Unauthorized test' }),
+          })
+        ).status,
+        403
+      );
+
+      waMissingIdNext = true;
+      const waMissing = await origFetch(`${baseUrl}/api/whatsapp/dispatch`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminSetup.token}` },
+        body: JSON.stringify({ toPhone: '919835244120', message: 'Class update' }),
+      });
+      assert.equal(waMissing.status, 502);
+      waMissingIdNext = false;
+
+      const waOk = await origFetch(`${baseUrl}/api/whatsapp/dispatch`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminSetup.token}` },
+        body: JSON.stringify({ toPhone: '919835244120', message: 'Class update' }),
+      });
+      assert.equal(waOk.status, 200);
+      assert.equal(((await waOk.json()) as { messageId: string }).messageId, 'wamid.HBgMOTE=');
+
+      // 5. LiveKit token minting enforces auth and assigns host vs student publish privileges
+      assert.equal(
+        (
+          await origFetch(`${baseUrl}/api/livekit/token`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ roomName: 'bio-room' }),
+          })
+        ).status,
+        401
+      );
+
+      const lkAdminRes = await origFetch(`${baseUrl}/api/livekit/token`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminSetup.token}` },
+        body: JSON.stringify({ roomName: 'bio-room' }),
+      });
+      assert.equal(lkAdminRes.status, 200);
+      const lkAdmin = (await lkAdminRes.json()) as { token: string; canPublish: boolean; url: string };
+      assert.equal(lkAdmin.canPublish, true);
+      assert.equal(lkAdmin.url, 'wss://eri-classroom.livekit.cloud');
+
+      // Verify HS256 JWT signature and claims
+      const [hB64, pB64, sigB64] = lkAdmin.token.split('.');
+      const expectedSig = crypto
+        .createHmac('sha256', process.env.LIVEKIT_API_SECRET!)
+        .update(`${hB64}.${pB64}`)
+        .digest('base64')
+        .replace(/\+/g, '-')
+        .replace(/\//g, '_')
+        .replace(/=+$/g, '');
+      assert.equal(sigB64, expectedSig);
+      const lkAdminClaims = JSON.parse(Buffer.from(pB64, 'base64url').toString('utf8')) as {
+        iss: string;
+        video: { room: string; canPublish: boolean };
+      };
+      assert.equal(lkAdminClaims.iss, 'APILiveKitKey');
+      assert.equal(lkAdminClaims.video.room, 'bio-room');
+      assert.equal(lkAdminClaims.video.canPublish, true);
+
+      const lkStudent = (await (
+        await origFetch(`${baseUrl}/api/livekit/token`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${studentSetup.token}` },
+          body: JSON.stringify({ roomName: 'bio-room' }),
+        })
+      ).json()) as { token: string; canPublish: boolean };
+      assert.equal(lkStudent.canPublish, false);
+
+      // 6. Optional Razorpay stays 503 when disabled, works when RAZORPAY_ENABLED === 'true'
+      const rzpDisabledRes = await origFetch(`${baseUrl}/api/payments/razorpay/create-order`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${studentSetup.token}` },
+        body: JSON.stringify({ amountInr: 2500 }),
+      });
+      assert.equal(rzpDisabledRes.status, 503);
+
+      process.env.RAZORPAY_ENABLED = 'true';
+      const rzpCreateRes = await origFetch(`${baseUrl}/api/payments/razorpay/create-order`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${studentSetup.token}` },
+        body: JSON.stringify({ amountInr: 2500 }),
+      });
+      assert.equal(rzpCreateRes.status, 200);
+      const rzpOrder = (await rzpCreateRes.json()) as { order: { id: string; amount: number } };
+      assert.equal(rzpOrder.order.id, 'order_live_98765');
+
+      const badPayVerify = await origFetch(`${baseUrl}/api/payments/razorpay/verify-signature`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${studentSetup.token}` },
+        body: JSON.stringify({
+          razorpay_order_id: 'order_live_98765',
+          razorpay_payment_id: 'pay_test_1',
+          razorpay_signature: 'forged_sig',
+        }),
+      });
+      assert.equal(badPayVerify.status, 401);
+
+      const goodPaySig = crypto
+        .createHmac('sha256', process.env.RAZORPAY_KEY_SECRET!)
+        .update('order_live_98765|pay_test_1')
+        .digest('hex');
+      const goodPayVerify = await origFetch(`${baseUrl}/api/payments/razorpay/verify-signature`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${studentSetup.token}` },
+        body: JSON.stringify({
+          razorpay_order_id: 'order_live_98765',
+          razorpay_payment_id: 'pay_test_1',
+          razorpay_signature: goodPaySig,
+        }),
+      });
+      assert.equal(goodPayVerify.status, 200);
+
+      const webhookPayload = JSON.stringify({
+        event: 'payment.captured',
+        payload: { payment: { entity: { id: 'pay_test_1', order_id: 'order_live_98765' } } },
+      });
+      const webhookSig = crypto
+        .createHmac('sha256', process.env.RAZORPAY_WEBHOOK_SECRET!)
+        .update(webhookPayload)
+        .digest('hex');
+      const webhookOk = await origFetch(`${baseUrl}/api/payments/razorpay/webhook`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-razorpay-signature': webhookSig },
+        body: webhookPayload,
+      });
+      assert.equal(webhookOk.status, 200);
+    } finally {
+      globalThis.fetch = origFetch;
+      for (const k of envKeys) {
+        if (savedEnv[k] === undefined) delete process.env[k];
+        else process.env[k] = savedEnv[k];
+      }
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+});
+
+describe('Master Upgrade Phase 1 — Branch Manager RBAC, Email OTP Activation, Safe Backup & Feature Flags', () => {
+  it('enforces branch_manager scope, Email OTP staff & student activation, safe DB backup, and 13-module feature flags', async () => {
+    const tmpDbPath = path.join(os.tmpdir(), `eri-phase1-test-${Date.now()}-${Math.random().toString(16).slice(2)}.sqlite`);
+    const app = createServerApp({ dbPath: tmpDbPath });
+    const server = http.createServer(app);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+    const addr = server.address() as { port: number };
+    const baseUrl = `http://127.0.0.1:${addr.port}`;
+    const resendMock = installResendOtpMock();
+
+    try {
+      // 1. Setup Super Admin
+      const setupRes = await fetch(`${baseUrl}/api/auth/admin/setup`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          phoneNumber: '7319785754',
+          countryCode: '+91',
+          fullName: 'Chand Sir Super Admin',
+          password: 'AdminPass@2026',
+          confirmPassword: 'AdminPass@2026',
+        }),
+      });
+      assert.equal(setupRes.status, 201);
+      const adminData = (await setupRes.json()) as { token: string };
+
+      // 2. Reject manual admin password or issueTemporaryPassword on /api/admin/staff
+      const badStaff = await fetch(`${baseUrl}/api/admin/staff`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminData.token}` },
+        body: JSON.stringify({
+          role: 'branch_manager',
+          fullName: 'Manual Pass Manager',
+          phoneNumber: '9822200001',
+          email: 'manual@eri.edu.in',
+          branchId: 'allalpatti',
+          password: 'AdminChosenPassword@1',
+        }),
+      });
+      assert.equal(badStaff.status, 400);
+
+      const badTempStaff = await fetch(`${baseUrl}/api/admin/staff`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminData.token}` },
+        body: JSON.stringify({
+          role: 'branch_manager',
+          fullName: 'Temp Pass Manager',
+          phoneNumber: '9822200002',
+          email: 'temp@eri.edu.in',
+          branchId: 'allalpatti',
+          issueTemporaryPassword: true,
+        }),
+      });
+      assert.equal(badTempStaff.status, 400);
+
+      // 3. Pre-register Allalpatti Branch Manager (pending_activation -> Gmail OTP -> sets own password)
+      const staffRes = await fetch(`${baseUrl}/api/admin/staff`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminData.token}` },
+        body: JSON.stringify({
+          role: 'branch_manager',
+          fullName: 'Allalpatti Manager',
+          phoneNumber: '9822200011',
+          email: 'manager.allalpatti@eri.edu.in',
+          branchId: 'allalpatti',
+        }),
+      });
+      assert.equal(staffRes.status, 201);
+      const staffJson = (await staffRes.json()) as {
+        activationStatus: string;
+        staff: { uid: string; role: string; branchId: string };
+      };
+      assert.ok(!('temporaryPassword' in staffJson));
+      assert.equal(staffJson.activationStatus, 'pending_activation');
+      assert.equal(staffJson.staff.role, 'branch_manager');
+      assert.equal(staffJson.staff.branchId, 'allalpatti');
+
+      await activateExpressViaEmailOtp(baseUrl, resendMock.emails, {
+        phoneNumber: '9822200011',
+        password: 'ManagerInitialPass@2026',
+      });
+
+      // 4. Branch Manager signs in with mobile + password (zero OTP) -> changes password -> old token revoked
+      const mgrLoginRes = await fetch(`${baseUrl}/api/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          phoneNumber: '9822200011',
+          countryCode: '+91',
+          password: 'ManagerInitialPass@2026',
+          roleHint: 'admin',
+        }),
+      });
+      assert.equal(mgrLoginRes.status, 200);
+      const mgrLogin = (await mgrLoginRes.json()) as { token: string; user: { role: string } };
+      assert.equal(mgrLogin.user.role, 'branch_manager');
+
+      const chPwdRes = await fetch(`${baseUrl}/api/auth/change-password`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${mgrLogin.token}` },
+        body: JSON.stringify({
+          currentPassword: 'ManagerInitialPass@2026',
+          newPassword: 'ManagerNewPass@2026',
+          confirmPassword: 'ManagerNewPass@2026',
+        }),
+      });
+      assert.equal(chPwdRes.status, 200);
+      const chPwd = (await chPwdRes.json()) as { token: string };
+
+      // Old token revoked
+      assert.equal(
+        (await fetch(`${baseUrl}/api/admin/students`, { headers: { Authorization: `Bearer ${mgrLogin.token}` } })).status,
+        401
+      );
+      const mgrToken = chPwd.token;
+
+      // 5. Pre-register & activate 1 Sobhan student & 1 Allalpatti student
+      const sobhanStu = await createAndActivateStudentExpress(baseUrl, adminData.token, resendMock.emails, {
+        fullName: 'Sobhan Student',
+        phoneNumber: '9800000001',
+        email: 'sobhan.student@gmail.com',
+        guardianName: 'Guardian Sobhan',
+        classId: 'Class 12',
+        branchId: 'sobhan',
+        password: 'StudentPass@2026',
+      });
+
+      const allalStu = await createAndActivateStudentExpress(baseUrl, adminData.token, resendMock.emails, {
+        fullName: 'Allalpatti Student',
+        phoneNumber: '9800000002',
+        email: 'allalpatti.student@gmail.com',
+        guardianName: 'Guardian Allalpatti',
+        classId: 'Class 10',
+        branchId: 'allalpatti',
+        password: 'StudentPass@2026',
+      });
+
+      // Submit branch enquiries to populate branch-scoped admin notifications
+      await fetch(`${baseUrl}/api/enquiries`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          studentName: 'Sobhan Prospect',
+          phone: '9800001001',
+          program: 'Class 12',
+          branchName: 'Sobhan Branch',
+        }),
+      });
+      await fetch(`${baseUrl}/api/enquiries`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          studentName: 'Allalpatti Prospect',
+          phone: '9800001002',
+          program: 'Class 10',
+          branchName: 'Allalpatti Branch',
+        }),
+      });
+
+      // 6. Verify Allalpatti branch_manager only sees Allalpatti records & gets 403 on cross-branch or Super-Admin-only endpoints
+      const mgrStuRes = await fetch(`${baseUrl}/api/admin/students`, {
+        headers: { Authorization: `Bearer ${mgrToken}` },
+      });
+      assert.equal(mgrStuRes.status, 200);
+      const mgrStudents = (await mgrStuRes.json()) as { students: Array<{ student_id: string; branch_id: string }> };
+      assert.equal(mgrStudents.students.length, 1);
+      assert.equal(mgrStudents.students[0].student_id, allalStu.studentId);
+
+      const mgrNotifRes = await fetch(`${baseUrl}/api/admin/notifications`, {
+        headers: { Authorization: `Bearer ${mgrToken}` },
+      });
+      assert.equal(mgrNotifRes.status, 200);
+      const mgrNotifs = (await mgrNotifRes.json()) as { notifications: Array<{ branch_id: string }> };
+      assert.ok(mgrNotifs.notifications.length >= 1);
+      assert.ok(mgrNotifs.notifications.every((n) => n.branch_id === 'allalpatti'));
+
+      assert.equal(
+        (
+          await fetch(`${baseUrl}/api/admin/students/${sobhanStu.studentId}`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${mgrToken}` },
+            body: JSON.stringify({ admissionStatus: 'Admitted' }),
+          })
+        ).status,
+        403
+      );
+      assert.equal(
+        (
+          await fetch(`${baseUrl}/api/admin/students/${allalStu.studentId}`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${mgrToken}` },
+            body: JSON.stringify({ branchId: 'sobhan' }),
+          })
+        ).status,
+        403
+      );
+      assert.equal((await fetch(`${baseUrl}/api/admin/staff`, { headers: { Authorization: `Bearer ${mgrToken}` } })).status, 403);
+      assert.equal((await fetch(`${baseUrl}/api/admin/backup`, { headers: { Authorization: `Bearer ${mgrToken}` } })).status, 403);
+      assert.equal(
+        (
+          await fetch(`${baseUrl}/api/admin/feature-flags`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${mgrToken}` },
+            body: JSON.stringify({ featureKey: 'notes', mode: 'paid', enabled: true }),
+          })
+        ).status,
+        403
+      );
+
+      // 7. Super Admin Backup exports non-secret snapshot (zero password hashes, tokens, otp_challenges)
+      const backupRes = await fetch(`${baseUrl}/api/admin/backup`, {
+        headers: { Authorization: `Bearer ${adminData.token}` },
+      });
+      assert.equal(backupRes.status, 200);
+      const backupJson = (await backupRes.json()) as { schemaVersion: string; tables: Record<string, unknown[]> };
+      const tablesText = JSON.stringify(backupJson.tables);
+      assert.ok(!tablesText.includes('password_hash'));
+      assert.ok(!tablesText.includes('$argon2id$'));
+      assert.ok(!tablesText.includes('token_hash'));
+      assert.ok(!tablesText.includes('otp_challenges'));
+      assert.ok(Array.isArray(backupJson.tables.students));
+      assert.equal(backupJson.tables.students.length, 2);
+
+      // 8. 13-Module Feature Flags & Visibility Rules CRUD
+      const flagsRes = await fetch(`${baseUrl}/api/feature-flags`);
+      assert.equal(flagsRes.status, 200);
+      const flagsInitial = (await flagsRes.json()) as { flags: Array<{ featureKey: string }> };
+      assert.equal(flagsInitial.flags.length, 13);
+
+      const updateFlagRes = await fetch(`${baseUrl}/api/admin/feature-flags`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminData.token}` },
+        body: JSON.stringify({
+          featureKey: 'virtual_labs',
+          mode: 'paid',
+          enabled: true,
+          visibilityRules: { classes: ['Class 11', 'Class 12'], boards: ['CBSE'], branches: ['sobhan'], batches: [] },
+        }),
+      });
+      assert.equal(updateFlagRes.status, 200);
+      const updatedFlagsBody = (await updateFlagRes.json()) as {
+        flags: Array<{ featureKey: string; mode: string; visibilityRules: { classes: string[]; branches: string[] } }>;
+      };
+      const labsFlag = updatedFlagsBody.flags.find((f) => f.featureKey === 'virtual_labs');
+      assert.equal(labsFlag?.mode, 'paid');
+      assert.deepEqual(labsFlag?.visibilityRules.classes, ['Class 11', 'Class 12']);
+      assert.deepEqual(labsFlag?.visibilityRules.branches, ['sobhan']);
+    } finally {
+      resendMock.restore();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      if (fs.existsSync(tmpDbPath)) fs.unlinkSync(tmpDbPath);
+    }
+  });
+});
+
+describe('Master Upgrade Phase 2: Enquiry CRM, Student Lifecycle, Batches & Fee Ledger', () => {
+  it('supports extended enquiry CRM, duplicate detection, batch capacity warnings, manual student onboarding, and partial/full fee ledger accounting', async () => {
+    const app = createServerApp({ dbPath: ':memory:' });
+    const server = http.createServer(app);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+    const addr = server.address() as { port: number };
+    const baseUrl = `http://127.0.0.1:${addr.port}`;
+    const resendMock = installResendOtpMock();
+
+    try {
+      // Setup Super Admin & Branch Manager
+      const adminSetup = (await (
+        await fetch(`${baseUrl}/api/auth/admin/setup`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            phoneNumber: '7319785754',
+            countryCode: '+91',
+            fullName: 'Chand Sir HQ',
+            password: 'AdminPass@2026',
+            confirmPassword: 'AdminPass@2026',
+          }),
+        })
+      ).json()) as { token: string };
+
+      const mgrRes = await fetch(`${baseUrl}/api/admin/staff`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminSetup.token}` },
+        body: JSON.stringify({
+          role: 'branch_manager',
+          fullName: 'Allalpatti Manager',
+          phoneNumber: '9822211122',
+          email: 'mgr.phase2@eri.edu.in',
+          branchId: 'allalpatti',
+        }),
+      });
+      assert.equal(mgrRes.status, 201);
+      const mgrActivated = await activateExpressViaEmailOtp(baseUrl, resendMock.emails, {
+        phoneNumber: '9822211122',
+        password: 'MgrPhase2Pass@2026',
+      });
+      const mgrChanged = { token: mgrActivated.token };
+
+      // 1. Extended enquiry with "Other" board & location + duplicate phone detection
+      const enq1 = await fetch(`${baseUrl}/api/enquiries`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          studentName: 'Karan Thakur',
+          guardianName: 'Rajesh Thakur',
+          phone: '9835211223',
+          program: 'Class 12 Biology',
+          board: 'Other',
+          otherBoard: 'Bihar Board (BSEB)',
+          district: 'Darbhanga',
+          state: 'Bihar',
+          subjects: ['Biology', 'Chemistry'],
+          branchName: 'Sobhan Branch',
+          studyMode: 'Offline Classroom',
+        }),
+      });
+      assert.equal(enq1.status, 201);
+      const enq1Data = (await enq1.json()) as { enquiryId: string; duplicateDetected: boolean };
+      assert.equal(enq1Data.duplicateDetected, false);
+
+      // Second distinct enquiry sharing same phone -> flagged duplicateDetected: true
+      const enq2 = await fetch(`${baseUrl}/api/enquiries`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          studentName: 'Karan Thakur Brother',
+          guardianName: 'Rajesh Thakur',
+          phone: '9835211223',
+          program: 'Class 10 Foundation',
+          board: 'CBSE',
+          branchName: 'Sobhan Branch',
+          studyMode: 'Offline Classroom',
+        }),
+      });
+      assert.equal(enq2.status, 201);
+      const enq2Data = (await enq2.json()) as { enquiryId: string; duplicateDetected: boolean };
+      assert.equal(enq2Data.duplicateDetected, true);
+
+      // 2. Enquiry CRM listing, follow-up update, branch isolation, and conversion
+      const crmList = (await (
+        await fetch(`${baseUrl}/api/admin/enquiries`, {
+          headers: { Authorization: `Bearer ${adminSetup.token}` },
+        })
+      ).json()) as { enquiries: Array<{ enquiryId: string; board: string; district: string; duplicateDetected: boolean }> };
+      const firstCrm = crmList.enquiries.find((e) => e.enquiryId === enq1Data.enquiryId);
+      assert.equal(firstCrm?.board, 'Bihar Board (BSEB)');
+      assert.equal(firstCrm?.district, 'Darbhanga');
+      assert.equal(firstCrm?.duplicateDetected, true);
+
+      // Allalpatti branch manager cannot edit Sobhan enquiry (403)
+      assert.equal(
+        (
+          await fetch(`${baseUrl}/api/admin/enquiries/${enq1Data.enquiryId}`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${mgrChanged.token}` },
+            body: JSON.stringify({ admissionStatus: 'Contacted' }),
+          })
+        ).status,
+        403
+      );
+
+      const patchEnq = await fetch(`${baseUrl}/api/admin/enquiries/${enq1Data.enquiryId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminSetup.token}` },
+        body: JSON.stringify({
+          admissionStatus: 'Follow-up',
+          followUpDate: '2026-12-10',
+          followUpNotes: 'Parent visiting campus Saturday',
+        }),
+      });
+      assert.equal(patchEnq.status, 200);
+
+      // 3. Create Batch with capacity 1, convert enquiry -> fills batch, then manual student triggers capacity warning
+      const batchCreate = await fetch(`${baseUrl}/api/batches`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminSetup.token}` },
+        body: JSON.stringify({
+          name: 'Bio-Honors-1',
+          branchId: 'sobhan',
+          classLevel: 'Class 12',
+          board: 'BSEB',
+          subjects: ['Biology'],
+          capacity: 1,
+        }),
+      });
+      assert.equal(batchCreate.status, 201);
+      const batchCreated = (await batchCreate.json()) as { batch: { batchId: string; capacity: number } };
+
+      const convRes = await fetch(`${baseUrl}/api/admin/enquiries/${enq1Data.enquiryId}/convert`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminSetup.token}` },
+        body: JSON.stringify({ branchId: 'sobhan', classId: 'Class 12', batchId: 'Bio-Honors-1' }),
+      });
+      assert.equal(convRes.status, 201);
+      const convJson = (await convRes.json()) as { studentId: string; batchCapacityWarning: string | null };
+      assert.equal(convJson.batchCapacityWarning, null);
+
+      // Delete the second duplicate enquiry
+      assert.equal(
+        (
+          await fetch(`${baseUrl}/api/admin/enquiries/${enq2Data.enquiryId}`, {
+            method: 'DELETE',
+            headers: { Authorization: `Bearer ${adminSetup.token}` },
+          })
+        ).status,
+        200
+      );
+
+      // Verify batch is now full
+      const batchesAfter = (await (await fetch(`${baseUrl}/api/batches`)).json()) as {
+        batches: Array<{ batchId: string; enrolledCount: number; seatsRemaining: number; isFull: boolean }>;
+      };
+      const honorsBatch = batchesAfter.batches.find((b) => b.batchId === batchCreated.batch.batchId);
+      assert.equal(honorsBatch?.enrolledCount, 1);
+      assert.equal(honorsBatch?.seatsRemaining, 0);
+      assert.equal(honorsBatch?.isFull, true);
+
+      // 4. Fee Plans CRUD (Super Admin only)
+      assert.equal(
+        (
+          await fetch(`${baseUrl}/api/fees/plans`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${mgrChanged.token}` },
+            body: JSON.stringify({ name: 'Unauthorized Plan', branchId: 'allalpatti', classLevel: 'Class 10', frequency: 'Monthly', amount: 1500 }),
+          })
+        ).status,
+        403
+      );
+
+      const planRes = await fetch(`${baseUrl}/api/fees/plans`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminSetup.token}` },
+        body: JSON.stringify({
+          name: 'Class 12 Quarterly Plan',
+          branchId: 'sobhan',
+          classLevel: 'Class 12',
+          frequency: 'Quarterly',
+          amount: 6000,
+        }),
+      });
+      assert.equal(planRes.status, 201);
+      const planJson = (await planRes.json()) as { plan: { planId: string } };
+
+      // 5. Manual student creation rejects admin-supplied password, issues CSPRNG temp password + batchCapacityWarning
+      assert.equal(
+        (
+          await fetch(`${baseUrl}/api/admin/students`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminSetup.token}` },
+            body: JSON.stringify({
+              fullName: 'Bad Manual Student',
+              phoneNumber: '9800011223',
+              branchId: 'sobhan',
+              classId: 'Class 12',
+              batchId: 'Bio-Honors-1',
+              password: 'AdminShouldNeverSetThis@1',
+            }),
+          })
+        ).status,
+        400
+      );
+
+      const manualStuRes = await fetch(`${baseUrl}/api/admin/students`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminSetup.token}` },
+        body: JSON.stringify({
+          fullName: 'Aarav Manual',
+          guardianName: 'Suresh Manual',
+          phoneNumber: '9835299887',
+          email: 'aarav.manual@gmail.com',
+          branchId: 'sobhan',
+          classId: 'Class 12',
+          batchId: 'Bio-Honors-1',
+          board: 'CBSE',
+          district: 'Darbhanga',
+          state: 'Bihar',
+          subjects: ['Biology', 'Physics'],
+          feePlanId: planJson.plan.planId,
+          feeAmount: 6000,
+          discountAmount: 1000,
+          discountReason: 'Merit Scholarship',
+          paidAmount: 2000,
+        }),
+      });
+      assert.equal(manualStuRes.status, 201);
+      const manualStu = (await manualStuRes.json()) as {
+        studentId: string;
+        admissionNumber: string;
+        activationStatus: string;
+        batchCapacityWarning: string | null;
+      };
+      assert.ok(manualStu.admissionNumber.startsWith('ERI-ADM-'));
+      assert.equal(manualStu.activationStatus, 'pending_activation');
+      assert.ok(!('temporaryPassword' in manualStu));
+      assert.ok(manualStu.batchCapacityWarning?.includes('Bio-Honors-1'));
+
+      // Student activates account via Gmail OTP & signs in with mobile + password (zero OTP)
+      await activateExpressViaEmailOtp(baseUrl, resendMock.emails, {
+        phoneNumber: '9835299887',
+        password: 'AaravOwnPass@2026',
+      });
+      const stuChangeRes = (await (
+        await fetch(`${baseUrl}/api/auth/student/login`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ phoneNumber: '9835299887', countryCode: '+91', password: 'AaravOwnPass@2026' }),
+        })
+      ).json()) as { token: string };
+
+      // 6. Fee Ledger partial -> paid transition, student balance recalculation & RBAC
+      const stuLedgerRes = await fetch(`${baseUrl}/api/fees/ledger`, {
+        headers: { Authorization: `Bearer ${stuChangeRes.token}` },
+      });
+      assert.equal(stuLedgerRes.status, 200);
+      const stuLedger = (await stuLedgerRes.json()) as {
+        entries: Array<{ ledgerId: string; studentId: string; netAmount: number; paidAmount: number; dueAmount: number; status: string }>;
+      };
+      assert.equal(stuLedger.entries.length, 1);
+      assert.equal(stuLedger.entries[0].netAmount, 5000);
+      assert.equal(stuLedger.entries[0].paidAmount, 2000);
+      assert.equal(stuLedger.entries[0].dueAmount, 3000);
+      assert.equal(stuLedger.entries[0].status, 'Partial');
+
+      // Record remaining 3000 counter payment
+      const payPatch = await fetch(`${baseUrl}/api/fees/ledger/${stuLedger.entries[0].ledgerId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminSetup.token}` },
+        body: JSON.stringify({ addPaymentAmount: 3000, paymentMethod: 'UPI' }),
+      });
+      assert.equal(payPatch.status, 200);
+      const payPatchJson = (await payPatch.json()) as {
+        entry: { status: string; dueAmount: number; receiptNo: string };
+        studentFees: { feeStatus: string; feePaid: number; feeDue: number };
+      };
+      assert.equal(payPatchJson.entry.status, 'Paid');
+      assert.equal(payPatchJson.entry.dueAmount, 0);
+      assert.ok(payPatchJson.entry.receiptNo.startsWith('#ERI-'));
+      assert.equal(payPatchJson.studentFees.feeStatus, 'Paid');
+      assert.equal(payPatchJson.studentFees.feePaid, 5000);
+      assert.equal(payPatchJson.studentFees.feeDue, 0);
+
+      // Soft-archive student -> session revoked (401)
+      const archiveRes = await fetch(`${baseUrl}/api/admin/students/${manualStu.studentId}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${adminSetup.token}` },
+      });
+      assert.equal(archiveRes.status, 200);
+      assert.equal(
+        (await fetch(`${baseUrl}/api/student/me`, { headers: { Authorization: `Bearer ${stuChangeRes.token}` } })).status,
+        401
+      );
+    } finally {
+      resendMock.restore();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+});
+
+describe('Master Upgrade Phase 3: Admin Analytics, Teacher Zero-Financial Privacy, Attendance & Student Visibility Rules', () => {
+  it('enforces analytics RBAC, zero financial leakage in teacher APIs, idempotent attendance marking, and student feature visibility rules', async () => {
+    const app = createServerApp({ dbPath: ':memory:' });
+    const server = http.createServer(app);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+    const addr = server.address() as { port: number };
+    const baseUrl = `http://127.0.0.1:${addr.port}`;
+    const resendMock = installResendOtpMock();
+
+    try {
+      // 1. Setup Super Admin, Sobhan Teacher, Allalpatti Branch Manager
+      const adminSetup = (await (
+        await fetch(`${baseUrl}/api/auth/admin/setup`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            phoneNumber: '7319785754',
+            countryCode: '+91',
+            fullName: 'Chand Sir HQ',
+            password: 'AdminPass@2026',
+            confirmPassword: 'AdminPass@2026',
+          }),
+        })
+      ).json()) as { token: string };
+
+      const mgrRes = await fetch(`${baseUrl}/api/admin/staff`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminSetup.token}` },
+        body: JSON.stringify({
+          role: 'branch_manager',
+          fullName: 'Allalpatti Branch Mgr',
+          phoneNumber: '9822233344',
+          email: 'mgr.p3@eri.edu.in',
+          branchId: 'allalpatti',
+        }),
+      });
+      assert.equal(mgrRes.status, 201);
+      const mgrToken = (
+        await activateExpressViaEmailOtp(baseUrl, resendMock.emails, {
+          phoneNumber: '9822233344',
+          password: 'MgrP3Pass@2026',
+        })
+      ).token;
+
+      const teacherCreated = (await (
+        await fetch(`${baseUrl}/api/admin/staff`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminSetup.token}` },
+          body: JSON.stringify({
+            role: 'teacher',
+            fullName: 'Prof. Vivek P3',
+            phoneNumber: '9833344455',
+            email: 'vivek.p3@eri.edu.in',
+            subject: 'Chemistry',
+            branchId: 'sobhan',
+          }),
+        })
+      ).json()) as { staff: { uid: string } };
+      const teacherToken = (
+        await activateExpressViaEmailOtp(baseUrl, resendMock.emails, {
+          phoneNumber: '9833344455',
+          password: 'TeacherP3Pass@2026',
+        })
+      ).token;
+
+      // 2. Create Sobhan Batch assigned to teacher + Sobhan & Allalpatti students with real fee entries
+      const batchRes = await fetch(`${baseUrl}/api/batches`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminSetup.token}` },
+        body: JSON.stringify({
+          name: 'Chem-P3-Morning',
+          branchId: 'sobhan',
+          classLevel: 'Class 12',
+          board: 'CBSE',
+          subjects: ['Chemistry'],
+          teacherUid: teacherCreated.staff.uid,
+          teacherName: 'Prof. Vivek P3',
+          capacity: 25,
+        }),
+      });
+      assert.equal(batchRes.status, 201);
+      const batchJson = (await batchRes.json()) as { batch: { batchId: string } };
+
+      const s1Create = await createAndActivateStudentExpress(baseUrl, adminSetup.token, resendMock.emails, {
+        fullName: 'Neha Sobhan',
+        phoneNumber: '9800110011',
+        email: 'neha.sobhan@gmail.com',
+        branchId: 'sobhan',
+        classId: 'Class 12',
+        batchId: batchJson.batch.batchId,
+        board: 'CBSE',
+        feeAmount: 5000,
+        discountAmount: 500,
+        paidAmount: 2000,
+        password: 'NehaOwnPass@2026',
+      });
+      const s1Token = s1Create.token;
+
+      const s2Create = await createAndActivateStudentExpress(baseUrl, adminSetup.token, resendMock.emails, {
+        fullName: 'Rohan Allalpatti',
+        phoneNumber: '9800110022',
+        email: 'rohan.allalpatti@gmail.com',
+        branchId: 'allalpatti',
+        classId: 'Class 10',
+        batchId: 'Allal-10',
+        board: 'CBSE',
+        feeAmount: 3000,
+        paidAmount: 3000,
+        password: 'RohanOwnPass@2026',
+      });
+      const s2Token = s2Create.token;
+
+      // 3. Admin Analytics: real counts & fees, branch_manager isolation, teacher/student forbidden
+      const analyticsRes = await fetch(`${baseUrl}/api/admin/analytics`, {
+        headers: { Authorization: `Bearer ${adminSetup.token}` },
+      });
+      assert.equal(analyticsRes.status, 200);
+      const analytics = (await analyticsRes.json()) as {
+        counts: { totalStudents: number };
+        feeTotals: { totalCollected: number; totalDue: number };
+        branchBreakdown: Array<{ branchId: string; studentCount: number; collectedFee: number }>;
+      };
+      assert.equal(analytics.counts.totalStudents, 2);
+      assert.equal(analytics.feeTotals.totalCollected, 5000); // 2000 + 3000
+      assert.equal(analytics.feeTotals.totalDue, 2500); // 4500 - 2000
+
+      // branch_manager can view own branch analytics, blocked 403 for sobhan
+      assert.equal(
+        (
+          await fetch(`${baseUrl}/api/admin/analytics?branchId=sobhan`, {
+            headers: { Authorization: `Bearer ${mgrToken}` },
+          })
+        ).status,
+        403
+      );
+      const mgrAnalytics = (await (
+        await fetch(`${baseUrl}/api/admin/analytics`, {
+          headers: { Authorization: `Bearer ${mgrToken}` },
+        })
+      ).json()) as { scope: string; counts: { totalStudents: number }; feeTotals: { totalCollected: number } };
+      assert.equal(mgrAnalytics.scope, 'allalpatti');
+      assert.equal(mgrAnalytics.counts.totalStudents, 1);
+      assert.equal(mgrAnalytics.feeTotals.totalCollected, 3000);
+
+      assert.equal(
+        (await fetch(`${baseUrl}/api/admin/analytics`, { headers: { Authorization: `Bearer ${teacherToken}` } })).status,
+        403
+      );
+      assert.equal(
+        (await fetch(`${baseUrl}/api/admin/analytics`, { headers: { Authorization: `Bearer ${s1Token}` } })).status,
+        403
+      );
+
+      // 4. Teacher Dashboard & Roster: ZERO financial fields anywhere
+      const tDashRes = await fetch(`${baseUrl}/api/teacher/dashboard`, {
+        headers: { Authorization: `Bearer ${teacherToken}` },
+      });
+      assert.equal(tDashRes.status, 200);
+      const tDashRaw = await tDashRes.text();
+      for (const forbidden of [
+        'fee_amount',
+        'feeAmount',
+        'fee_paid',
+        'feePaid',
+        'fee_due',
+        'feeDue',
+        'fee_status',
+        'feeStatus',
+        'discount_amount',
+        'discountAmount',
+        'password_hash',
+        'passwordHash',
+      ]) {
+        assert.ok(!tDashRaw.includes(forbidden), `Teacher dashboard leaked forbidden key: ${forbidden}`);
+      }
+      const tDash = JSON.parse(tDashRaw) as {
+        assignedBatches: Array<{ batchId: string; name: string; branchId: string }>;
+        students: Array<{ studentId: string; branchId: string }>;
+      };
+      assert.ok(tDash.assignedBatches.length >= 1);
+      assert.ok(tDash.assignedBatches.every((b) => b.branchId === 'sobhan'));
+      assert.ok(tDash.assignedBatches.some((b) => b.batchId === batchJson.batch.batchId));
+      assert.equal(tDash.students.length, 1);
+      assert.equal(tDash.students[0].studentId, s1Create.studentId);
+
+      const tStudentsRaw = await (
+        await fetch(`${baseUrl}/api/teacher/students`, {
+          headers: { Authorization: `Bearer ${teacherToken}` },
+        })
+      ).text();
+      assert.ok(!tStudentsRaw.includes('feeStatus'), 'Teacher students roster must omit feeStatus');
+      assert.equal(
+        (await fetch(`${baseUrl}/api/teacher/dashboard`, { headers: { Authorization: `Bearer ${s1Token}` } })).status,
+        403
+      );
+
+      // 5. Attendance Marking & Cross-Branch Guard
+      const crossBranchAtt = await fetch(`${baseUrl}/api/attendance`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${teacherToken}` },
+        body: JSON.stringify({
+          dateKey: '2026-12-01',
+          batchId: 'Allal-10',
+          branchId: 'allalpatti',
+          records: [{ studentId: s2Create.studentId, studentName: 'Rohan Allalpatti', status: 'Present' }],
+        }),
+      });
+      assert.equal(crossBranchAtt.status, 403);
+
+      // Mark Neha Present on 2026-12-01, then Absent on 2026-12-02, and re-verify idempotent update
+      const attDay1 = await fetch(`${baseUrl}/api/attendance`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${teacherToken}` },
+        body: JSON.stringify({
+          dateKey: '2026-12-01',
+          batchId: batchJson.batch.batchId,
+          branchId: 'sobhan',
+          records: [{ studentId: s1Create.studentId, studentName: 'Neha Sobhan', status: 'Absent' }],
+        }),
+      });
+      assert.equal(attDay1.status, 200);
+
+      // Re-mark same date idempotently as Present
+      const attDay1Update = await fetch(`${baseUrl}/api/attendance`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${teacherToken}` },
+        body: JSON.stringify({
+          dateKey: '2026-12-01',
+          batchId: batchJson.batch.batchId,
+          branchId: 'sobhan',
+          records: [{ studentId: s1Create.studentId, studentName: 'Neha Sobhan', status: 'Present', remarks: 'On time' }],
+        }),
+      });
+      assert.equal(attDay1Update.status, 200);
+
+      const attDay2 = await fetch(`${baseUrl}/api/attendance`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${teacherToken}` },
+        body: JSON.stringify({
+          dateKey: '2026-12-02',
+          batchId: batchJson.batch.batchId,
+          branchId: 'sobhan',
+          records: [{ studentId: s1Create.studentId, studentName: 'Neha Sobhan', status: 'Absent' }],
+        }),
+      });
+      assert.equal(attDay2.status, 200);
+
+      // 6. Restrict 'labs' to Allalpatti only, then verify Student Dashboard visibility & KPIs
+      const flagRestrict = await fetch(`${baseUrl}/api/admin/feature-flags`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminSetup.token}` },
+        body: JSON.stringify({
+          featureKey: 'labs',
+          mode: 'free',
+          enabled: true,
+          visibilityRules: { classes: [], boards: [], branches: ['allalpatti'], batches: [] },
+        }),
+      });
+      assert.equal(flagRestrict.status, 200);
+
+      // Student 1 cannot inspect Student 2's dashboard
+      assert.equal(
+        (
+          await fetch(`${baseUrl}/api/student/dashboard?studentId=${s2Create.studentId}`, {
+            headers: { Authorization: `Bearer ${s1Token}` },
+          })
+        ).status,
+        403
+      );
+
+      const s1Dash = (await (
+        await fetch(`${baseUrl}/api/student/dashboard`, {
+          headers: { Authorization: `Bearer ${s1Token}` },
+        })
+      ).json()) as {
+        attendanceSummary: { totalMarked: number; presentCount: number; absentCount: number; attendancePct: number };
+        feeSummary: { feeAmount: number; feePaid: number; feeDue: number; feeStatus: string; latestReceiptNo: string };
+        effectiveFeatures: Array<{ featureKey: string; visibleToStudent: boolean; effectiveMode: string }>;
+      };
+      assert.equal(s1Dash.attendanceSummary.totalMarked, 2);
+      assert.equal(s1Dash.attendanceSummary.presentCount, 1);
+      assert.equal(s1Dash.attendanceSummary.absentCount, 1);
+      assert.equal(s1Dash.attendanceSummary.attendancePct, 50);
+      assert.equal(s1Dash.feeSummary.feeAmount, 4500);
+      assert.equal(s1Dash.feeSummary.feePaid, 2000);
+      assert.equal(s1Dash.feeSummary.feeDue, 2500);
+      assert.equal(s1Dash.feeSummary.feeStatus, 'Partial');
+      assert.ok(s1Dash.feeSummary.latestReceiptNo.startsWith('#ERI-'));
+
+      const s1Labs = s1Dash.effectiveFeatures.find((f) => f.featureKey === 'labs');
+      assert.equal(s1Labs?.visibleToStudent, false);
+      assert.equal(s1Labs?.effectiveMode, 'locked');
+
+      const s2Dash = (await (
+        await fetch(`${baseUrl}/api/student/dashboard`, {
+          headers: { Authorization: `Bearer ${s2Token}` },
+        })
+      ).json()) as {
+        effectiveFeatures: Array<{ featureKey: string; visibleToStudent: boolean; effectiveMode: string }>;
+      };
+      const s2Labs = s2Dash.effectiveFeatures.find((f) => f.featureKey === 'labs');
+      assert.equal(s2Labs?.visibleToStudent, true);
+      assert.equal(s2Labs?.effectiveMode, 'free');
+    } finally {
+      resendMock.restore();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+});
+
+describe('Master Upgrade Phase 4 — 6-Type Question Bank, CSV/TSV Bulk Importer, Dual-Mode CBT & Grading', () => {
+  it('supports all 6 question types, bulk TSV import, Practice check vs Live Test 403 lock, negative marking, hidden keys, and teacher grading', async () => {
+    const tmpDbPath = path.join(os.tmpdir(), `eri-phase4-test-${Date.now()}-${Math.random().toString(16).slice(2)}.sqlite`);
+    const app = createServerApp({ dbPath: tmpDbPath });
+    const server = http.createServer(app);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+    const addr = server.address() as { port: number };
+    const baseUrl = `http://127.0.0.1:${addr.port}`;
+    const resendMock = installResendOtpMock();
+
+    try {
+      const adminRes = await fetch(`${baseUrl}/api/auth/admin/setup`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          phoneNumber: '7319785754',
+          countryCode: '+91',
+          fullName: 'Phase4 Admin',
+          password: 'AdminPass@2026',
+          confirmPassword: 'AdminPass@2026',
+        }),
+      });
+      assert.equal(adminRes.status, 201);
+      const adminToken = ((await adminRes.json()) as { token: string }).token;
+
+      // Pre-register & activate Teacher & Student
+      const tCreateRes = await fetch(`${baseUrl}/api/admin/staff`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+        body: JSON.stringify({
+          role: 'teacher',
+          fullName: 'Phase4 Teacher',
+          phoneNumber: '9876500044',
+          email: 'p4.teacher@eri.edu.in',
+          subject: 'Science',
+          branchId: 'sobhan',
+        }),
+      });
+      assert.equal(tCreateRes.status, 201);
+      const tLogin = await activateExpressViaEmailOtp(baseUrl, resendMock.emails, {
+        phoneNumber: '9876500044',
+        password: 'P4TeacherPass@2026',
+      });
+
+      const stuReg = await createAndActivateStudentExpress(baseUrl, adminToken, resendMock.emails, {
+        fullName: 'Phase4 Scholar',
+        phoneNumber: '9876509988',
+        email: 'phase4.scholar@gmail.com',
+        guardianName: 'Guardian',
+        classId: 'Class 12',
+        branchId: 'sobhan',
+        password: 'StudentPass@2026',
+      });
+
+      // Student forbidden from Question Bank management
+      assert.equal(
+        (await fetch(`${baseUrl}/api/question-bank`, { headers: { Authorization: `Bearer ${stuReg.token}` } })).status,
+        403
+      );
+
+      // 1. Bulk TSV Import across all 6 question types
+      const tsvPayload = [
+        'questionType\tsubject\tclassLevel\tboard\ttopic\tdifficulty\tmarks\tnegativeMarks\tprompt\toptions\tmatchPairs\tcorrectAnswer\texplanation\trubric',
+        'mcq\tPhysics\tClass 12\tCBSE\tOptics\tEasy\t2\t0.5\tSpeed of light in vacuum is?\t3e8 m/s|3e6 m/s|1.5e8 m/s|340 m/s\t\t0\tc ≈ 3×10^8 m/s\t',
+        'true_false\tBiology\tClass 10\tCBSE\tCells\tEasy\t1\t0.25\tMitochondria have their own circular DNA.\t\t\ttrue\tSemi-autonomous organelle.\t',
+        'fill_blank\tChemistry\tClass 10\tCBSE\tpH\tMedium\t2\t0.5\tNeutral water pH at 298K is ____.\t\t\t7|7.0\tpH = -log[H+] = 7\t',
+        'short_answer\tPhysics\tClass 12\tCBSE\tWaves\tMedium\t2\t0\tSI unit of frequency?\t\t\thertz|hz\t1 Hz = 1 s^-1\t',
+        'long_answer\tBiology\tClass 12\tCBSE\tGenetics\tHard\t5\t0\tDescribe Hershey-Chase experiment.\t\t\tP32 DNA vs S35 protein trace.\tAward 3M isotope labeling + 2M conclusion',
+        'matching\tChemistry\tClass 11\tCBSE\tElements\tMedium\t4\t0.5\tMatch symbol.\t\tSodium=Na|Potassium=K\tSodium=Na|Potassium=K\tLatin names.\t',
+      ].join('\n');
+
+      const importRes = await fetch(`${baseUrl}/api/question-bank/import`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tLogin.token}` },
+        body: JSON.stringify({ csvText: tsvPayload }),
+      });
+      assert.equal(importRes.status, 201);
+      const importJson = (await importRes.json()) as {
+        importedCount: number;
+        errors: Array<unknown>;
+        questions: Array<{ questionId: string; questionType: string }>;
+      };
+      assert.equal(importJson.importedCount, 6);
+      assert.equal(importJson.errors.length, 0);
+      const qIds = importJson.questions.map((q) => q.questionId);
+      const longQId = importJson.questions.find((q) => q.questionType === 'long_answer')!.questionId;
+      const mcqQId = importJson.questions.find((q) => q.questionType === 'mcq')!.questionId;
+      const tfQId = importJson.questions.find((q) => q.questionType === 'true_false')!.questionId;
+      const fillQId = importJson.questions.find((q) => q.questionType === 'fill_blank')!.questionId;
+      const shortQId = importJson.questions.find((q) => q.questionType === 'short_answer')!.questionId;
+      const matchQId = importJson.questions.find((q) => q.questionType === 'matching')!.questionId;
+
+      // 2. Create Practice Exam & Live Test Exam
+      const practiceCreate = await fetch(`${baseUrl}/api/exams`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tLogin.token}` },
+        body: JSON.stringify({
+          title: 'Phase4 Practice Set',
+          mode: 'practice',
+          branchId: 'sobhan',
+          classLevel: 'Class 12',
+          board: 'CBSE',
+          subject: 'Science',
+          durationMinutes: 20,
+          negativeMarking: false,
+          randomizeQuestions: false,
+          questionIds: qIds,
+          publishStatus: 'published',
+        }),
+      });
+      assert.equal(practiceCreate.status, 201);
+      const practiceExamId = ((await practiceCreate.json()) as { exam: { examId: string } }).exam.examId;
+
+      const liveCreate = await fetch(`${baseUrl}/api/exams`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tLogin.token}` },
+        body: JSON.stringify({
+          title: 'Phase4 Live Scholarship Exam',
+          mode: 'live_test',
+          branchId: 'sobhan',
+          classLevel: 'Class 12',
+          board: 'CBSE',
+          subject: 'Science',
+          durationMinutes: 30,
+          negativeMarking: true,
+          randomizeQuestions: true,
+          showAnswersAfterClose: false,
+          questionIds: qIds,
+          publishStatus: 'published',
+        }),
+      });
+      assert.equal(liveCreate.status, 201);
+      const liveExamId = ((await liveCreate.json()) as { exam: { examId: string } }).exam.examId;
+
+      // 3. Start Practice Exam: must NOT return correctAnswer before check
+      const startPracticeRes = await fetch(`${baseUrl}/api/exams/${practiceExamId}/start`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${stuReg.token}` },
+      });
+      assert.equal(startPracticeRes.status, 200);
+      const startPracticeRaw = await startPracticeRes.text();
+      assert.ok(!startPracticeRaw.includes('correctAnswer'), 'Exam start must never leak correctAnswer');
+      const startPractice = JSON.parse(startPracticeRaw) as { attempt: { attemptId: string } };
+
+      // Check answer in Practice mode works & returns explanation
+      const checkRes = await fetch(`${baseUrl}/api/exams/attempts/${startPractice.attempt.attemptId}/check`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${stuReg.token}` },
+        body: JSON.stringify({ questionId: mcqQId, answer: 0 }),
+      });
+      assert.equal(checkRes.status, 200);
+      const checkJson = (await checkRes.json()) as { isCorrect: boolean; explanation: string };
+      assert.equal(checkJson.isCorrect, true);
+      assert.ok(checkJson.explanation.includes('3×10^8'));
+
+      // 4. Start Live Test -> checkPracticeQuestion must fail 403!
+      const startLiveRes = await fetch(`${baseUrl}/api/exams/${liveExamId}/start`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${stuReg.token}` },
+      });
+      assert.equal(startLiveRes.status, 200);
+      const startLive = (await startLiveRes.json()) as { attempt: { attemptId: string }; answerKeyHidden: boolean };
+      assert.equal(startLive.answerKeyHidden, true);
+
+      const liveCheckBlocked = await fetch(`${baseUrl}/api/exams/attempts/${startLive.attempt.attemptId}/check`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${stuReg.token}` },
+        body: JSON.stringify({ questionId: mcqQId, answer: 0 }),
+      });
+      assert.equal(liveCheckBlocked.status, 403);
+
+      // Submit Live Test: mcq wrong (1 => -0.5), true_false right (+1), fill right (+2), short right (+2), match right (+4), long_answer pending
+      // Expected autoScore = -0.5 + 1 + 2 + 2 + 4 = 8.5, maxScore = 16, evaluationStatus = 'pending_review', answerKeyHidden = true
+      const submitLiveRes = await fetch(`${baseUrl}/api/exams/attempts/${startLive.attempt.attemptId}/submit`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${stuReg.token}` },
+        body: JSON.stringify({
+          answers: {
+            [mcqQId]: 1,
+            [tfQId]: 'true',
+            [fillQId]: '7.0',
+            [shortQId]: 'Hz',
+            [matchQId]: { Sodium: 'Na', Potassium: 'K' },
+            [longQId]: 'Hershey and Chase used radioactive 32P for DNA and 35S for protein.',
+          },
+        }),
+      });
+      assert.equal(submitLiveRes.status, 200);
+      const submitLiveRaw = await submitLiveRes.text();
+      assert.ok(!submitLiveRaw.includes('correctAnswer'), 'Live test with showAnswersAfterClose=false must hide keys');
+      const submitLive = JSON.parse(submitLiveRaw) as {
+        answerKeyHidden: boolean;
+        attempt: { autoScore: number; totalScore: number; maxScore: number; evaluationStatus: string; topicBreakdown: unknown[] };
+      };
+      assert.equal(submitLive.answerKeyHidden, true);
+      assert.equal(submitLive.attempt.autoScore, 8.5);
+      assert.equal(submitLive.attempt.totalScore, 8.5);
+      assert.equal(submitLive.attempt.maxScore, 16);
+      assert.equal(submitLive.attempt.evaluationStatus, 'pending_review');
+      assert.ok(submitLive.attempt.topicBreakdown.length >= 5);
+
+      // Re-attempting same submitted Live Test returns 409
+      const reStartLive = await fetch(`${baseUrl}/api/exams/${liveExamId}/start`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${stuReg.token}` },
+      });
+      assert.equal(reStartLive.status, 409);
+
+      // 5. Teacher subjectively grades long_answer (awards 4.5 marks -> totalScore 13)
+      const gradeRes = await fetch(`${baseUrl}/api/exams/attempts/${startLive.attempt.attemptId}/grade`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tLogin.token}` },
+        body: JSON.stringify({
+          grades: {
+            [longQId]: { marks: 4.5, feedback: 'Clear bacteriophage isotope justification.' },
+          },
+        }),
+      });
+      assert.equal(gradeRes.status, 200);
+      const gradeJson = (await gradeRes.json()) as {
+        graded: boolean;
+        attempt: { manualScore: number; totalScore: number; evaluationStatus: string };
+      };
+      assert.equal(gradeJson.graded, true);
+      assert.equal(gradeJson.attempt.manualScore, 4.5);
+      assert.equal(gradeJson.attempt.totalScore, 13);
+      assert.equal(gradeJson.attempt.evaluationStatus, 'graded');
+
+      // 6. Master Upgrade Phase 5: Live Classes, Multi-Page Whiteboard, Timetable, LMS & Assignments
+      const lcRes = await fetch(`${baseUrl}/api/live-classes`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tLogin.token}` },
+        body: JSON.stringify({
+          title: 'Phase5 Live Thermodynamics',
+          subject: 'Physics',
+          classLevel: 'Class 12',
+          branchId: 'sobhan',
+          batchId: 'Class 12 Bio-A',
+          status: 'live',
+          mode: 'livekit',
+        }),
+      });
+      assert.equal(lcRes.status, 201);
+      const lcSessionId = ((await lcRes.json()) as { session: { sessionId: string } }).session.sessionId;
+
+      // Student cannot overwrite whiteboard (403), teacher saves 2-page vector whiteboard
+      const stuWbDenied = await fetch(`${baseUrl}/api/live-classes/${lcSessionId}/whiteboard`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${stuReg.token}` },
+        body: JSON.stringify({ pages: [], currentPage: 0 }),
+      });
+      assert.equal(stuWbDenied.status, 403);
+
+      const wbSave = await fetch(`${baseUrl}/api/live-classes/${lcSessionId}/whiteboard`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tLogin.token}` },
+        body: JSON.stringify({
+          currentPage: 1,
+          pages: [
+            {
+              pageId: 'p1',
+              title: 'Page 1',
+              background: 'graph',
+              strokes: [{ id: 's1', tool: 'pen', color: '#1D4ED8', width: 4, points: [{ x: 10, y: 10 }, { x: 40, y: 40 }] }],
+            },
+            {
+              pageId: 'p2',
+              title: 'Page 2',
+              background: 'black',
+              strokes: [{ id: 's2', tool: 'text', color: '#FFFFFF', width: 4, points: [{ x: 25, y: 25 }], text: 'PV = nRT' }],
+            },
+          ],
+        }),
+      });
+      assert.equal(wbSave.status, 200);
+      const wbGet = (await (
+        await fetch(`${baseUrl}/api/live-classes/${lcSessionId}/whiteboard`, {
+          headers: { Authorization: `Bearer ${stuReg.token}` },
+        })
+      ).json()) as { whiteboard: { currentPage: number; pages: Array<{ pageId: string; background: string }> } };
+      assert.equal(wbGet.whiteboard.currentPage, 1);
+      assert.equal(wbGet.whiteboard.pages.length, 2);
+      assert.equal(wbGet.whiteboard.pages[1].background, 'black');
+
+      // Live chat + attendance recording
+      const msgRes = await fetch(`${baseUrl}/api/live-classes/${lcSessionId}/messages`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${stuReg.token}` },
+        body: JSON.stringify({ messageType: 'hand_raise', body: 'Need clarification on adiabatic expansion' }),
+      });
+      assert.equal(msgRes.status, 201);
+      const attJoinRes = await fetch(`${baseUrl}/api/live-classes/${lcSessionId}/attendance`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${stuReg.token}` },
+        body: JSON.stringify({ status: 'Present' }),
+      });
+      assert.equal(attJoinRes.status, 201);
+      const attList = (await (
+        await fetch(`${baseUrl}/api/live-classes/${lcSessionId}/attendance`, {
+          headers: { Authorization: `Bearer ${tLogin.token}` },
+        })
+      ).json()) as { attendance: Array<{ userUid: string }> };
+      assert.ok(attList.attendance.some((a) => a.userUid === stuReg.user.uid));
+
+      // Timetable, Study Materials, Video Progress
+      const ttRes = await fetch(`${baseUrl}/api/timetable`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tLogin.token}` },
+        body: JSON.stringify({
+          branchId: 'sobhan',
+          batchId: 'Class 12 Bio-A',
+          classLevel: 'Class 12',
+          subject: 'Physics',
+          dayOfWeek: 'Tue / Thu',
+          startTimeIst: '05:00 PM',
+          endTimeIst: '06:30 PM',
+        }),
+      });
+      assert.equal(ttRes.status, 201);
+
+      const matBadUrl = await fetch(`${baseUrl}/api/materials`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tLogin.token}` },
+        body: JSON.stringify({
+          title: 'XSS Link Check',
+          classLevel: 'Class 12',
+          subject: 'Physics',
+          materialType: 'PDF Notes',
+          fileUrl: 'javascript:alert(1)',
+        }),
+      });
+      assert.equal(matBadUrl.status, 400);
+
+      const matRes = await fetch(`${baseUrl}/api/materials`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tLogin.token}` },
+        body: JSON.stringify({
+          title: 'Phase5 Thermodynamics Sheet',
+          classLevel: 'Class 12',
+          subject: 'Physics',
+          materialType: 'PDF Notes',
+          previewText: 'First law of thermodynamics problems.',
+        }),
+      });
+      assert.equal(matRes.status, 201);
+
+      const vidRes = await fetch(`${baseUrl}/api/videos`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tLogin.token}` },
+        body: JSON.stringify({
+          title: 'Carnot Engine Lecture',
+          classLevel: 'Class 12',
+          subject: 'Physics',
+          chapter: 'Thermodynamics',
+        }),
+      });
+      assert.equal(vidRes.status, 201);
+      const vidId = ((await vidRes.json()) as { video: { videoId: string } }).video.videoId;
+      const vpRes = await fetch(`${baseUrl}/api/videos/progress`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${stuReg.token}` },
+        body: JSON.stringify({ videoId: vidId, progressPct: 90, bookmarked: true, notes: 'Review efficiency formula' }),
+      });
+      assert.equal(vpRes.status, 200);
+
+      // Assignment create -> student submit -> teacher grade -> student reads marks
+      const asgRes = await fetch(`${baseUrl}/api/assignments`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tLogin.token}` },
+        body: JSON.stringify({
+          title: 'Thermodynamics Problem Set 1',
+          classLevel: 'Class 12',
+          batchId: 'Class 12 Bio-A',
+          subject: 'Physics',
+          dueDate: '2026-12-20',
+          maxMarks: 25,
+        }),
+      });
+      assert.equal(asgRes.status, 201);
+      const asgId = ((await asgRes.json()) as { assignment: { assignmentId: string } }).assignment.assignmentId;
+
+      const subRes = await fetch(`${baseUrl}/api/assignments/${asgId}/submit`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${stuReg.token}` },
+        body: JSON.stringify({ submissionText: 'Work done W = nRT ln(V2/V1).' }),
+      });
+      assert.equal(subRes.status, 201);
+      const subId = ((await subRes.json()) as { submission: { submissionId: string } }).submission.submissionId;
+
+      const gradeAsgRes = await fetch(`${baseUrl}/api/assignments/submissions/${subId}/grade`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tLogin.token}` },
+        body: JSON.stringify({ marksAwarded: 23, teacherFeedback: 'Clear isothermal derivation!' }),
+      });
+      assert.equal(gradeAsgRes.status, 200);
+
+      const stuAsgList = (await (
+        await fetch(`${baseUrl}/api/assignments`, {
+          headers: { Authorization: `Bearer ${stuReg.token}` },
+        })
+      ).json()) as { assignments: Array<{ assignmentId: string; mySubmission?: { marksAwarded: number; teacherFeedback: string } }> };
+      const gradedItem = stuAsgList.assignments.find((a) => a.assignmentId === asgId);
+      assert.equal(gradedItem?.mySubmission?.marksAwarded, 23);
+      assert.equal(gradedItem?.mySubmission?.teacherFeedback, 'Clear isothermal derivation!');
+
+      // 7. Master Upgrade Phase 6: 56 Virtual Science & Mathematics Lab Simulations
+      const simsRes = await fetch(`${baseUrl}/api/simulations`, {
+        headers: { Authorization: `Bearer ${stuReg.token}` },
+      });
+      assert.equal(simsRes.status, 200);
+      const simsJson = (await simsRes.json()) as {
+        simulations: Array<{ simulationId: string; subject: string }>;
+        stats: { total: number; physics: number; chemistry: number; biology: number; mathematics: number };
+        myObservedModulesCount: number;
+      };
+      assert.equal(simsJson.stats.total, 56);
+      assert.equal(simsJson.stats.physics, 14);
+      assert.equal(simsJson.stats.chemistry, 12);
+      assert.equal(simsJson.stats.biology, 17);
+      assert.equal(simsJson.stats.mathematics, 13);
+      assert.equal(simsJson.simulations.length, 56);
+
+      const mathSimsRes = await fetch(`${baseUrl}/api/simulations?subject=Mathematics`, {
+        headers: { Authorization: `Bearer ${stuReg.token}` },
+      });
+      assert.equal(mathSimsRes.status, 200);
+      const mathSimsJson = (await mathSimsRes.json()) as { simulations: Array<{ subject: string }> };
+      assert.equal(mathSimsJson.simulations.length, 13);
+      assert.ok(mathSimsJson.simulations.every((s) => s.subject === 'Mathematics'));
+
+      // Student cannot create or modify simulations (403)
+      const stuSimCreateBlocked = await fetch(`${baseUrl}/api/simulations`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${stuReg.token}` },
+        body: JSON.stringify({ title: 'Unauthorized Lab', subject: 'Physics', classRange: 'Class 12' }),
+      });
+      assert.equal(stuSimCreateBlocked.status, 403);
+
+      const stuSimToggleBlocked = await fetch(`${baseUrl}/api/simulations/sim-phy-01`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${stuReg.token}` },
+        body: JSON.stringify({ published: false }),
+      });
+      assert.equal(stuSimToggleBlocked.status, 403);
+
+      // Staff can create & toggle simulation availability
+      const staffSimCreate = await fetch(`${baseUrl}/api/simulations`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tLogin.token}` },
+        body: JSON.stringify({
+          title: 'Custom Phase 6 Harmonic Pendulum',
+          subject: 'Physics',
+          classRange: 'Class 11',
+          board: 'CBSE',
+          mode: '2D',
+          formula: 'T = 2π √(L/g)',
+        }),
+      });
+      assert.equal(staffSimCreate.status, 201);
+      const customSimId = ((await staffSimCreate.json()) as { simulation: { simulationId: string } }).simulation
+        .simulationId;
+
+      const staffSimToggle = await fetch(`${baseUrl}/api/simulations/${customSimId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tLogin.token}` },
+        body: JSON.stringify({ published: false }),
+      });
+      assert.equal(staffSimToggle.status, 200);
+
+      // Draft simulation is hidden from student detail view (403/404)
+      const hiddenSimFetch = await fetch(`${baseUrl}/api/simulations/${customSimId}`, {
+        headers: { Authorization: `Bearer ${stuReg.token}` },
+      });
+      assert.ok(hiddenSimFetch.status === 403 || hiddenSimFetch.status === 404);
+
+      // Student saves observation on sim-che-01 and reloads via detail & observations endpoints
+      const saveObsRes = await fetch(`${baseUrl}/api/simulations/observations`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${stuReg.token}` },
+        body: JSON.stringify({
+          simulationId: 'sim-che-01',
+          observationText: 'Verified bent sp3 angle at 104.5 degrees.',
+          parameters: { angle: 104.5 },
+        }),
+      });
+      assert.equal(saveObsRes.status, 201);
+
+      const simDetailRes = await fetch(`${baseUrl}/api/simulations/sim-che-01`, {
+        headers: { Authorization: `Bearer ${stuReg.token}` },
+      });
+      assert.equal(simDetailRes.status, 200);
+      const simDetailJson = (await simDetailRes.json()) as {
+        simulation: { simulationId: string; controls: unknown[]; instructions: string[] };
+        observations: Array<{ observationText: string }>;
+      };
+      assert.equal(simDetailJson.simulation.simulationId, 'sim-che-01');
+      assert.ok(simDetailJson.simulation.instructions.length >= 2);
+      assert.ok(simDetailJson.observations.some((o) => o.observationText.includes('104.5 degrees')));
+
+      const simsAfterObs = (await (
+        await fetch(`${baseUrl}/api/simulations`, {
+          headers: { Authorization: `Bearer ${stuReg.token}` },
+        })
+      ).json()) as { myObservedModulesCount: number };
+      assert.equal(simsAfterObs.myObservedModulesCount, 1);
+
+      // 8. Master Upgrade Phase 7: Scheduled Announcements, In-App Notifications, Homepage CMS & Visibility
+      const futureIso = new Date(Date.now() + 7 * 86400000).toISOString();
+      const pastIso = new Date(Date.now() - 2 * 86400000).toISOString();
+
+      // Immediate published notice -> triggers in-app notification for active student
+      const annNowRes = await fetch(`${baseUrl}/api/announcements`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+        body: JSON.stringify({
+          title: 'Phase 7 Live Parent-Teacher Meet',
+          category: 'Academic Event',
+          body: 'Join at Sobhan Campus auditorium at 10 AM.',
+          branchId: 'sobhan',
+          audience: 'all',
+          pinned: true,
+          publishStatus: 'published',
+          eventDate: '2026-12-22',
+        }),
+      });
+      assert.equal(annNowRes.status, 201);
+      const annNowJson = (await annNowRes.json()) as { notifiedCount: number; whatsappShareText: string };
+      assert.ok(annNowJson.notifiedCount >= 1);
+      assert.ok(annNowJson.whatsappShareText.includes('Phase 7 Live Parent-Teacher Meet'));
+
+      // Future scheduled notice -> hidden from student and public site-data until publishAt
+      const annFutureRes = await fetch(`${baseUrl}/api/announcements`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+        body: JSON.stringify({
+          title: 'Phase 7 Future Republic Day Camp',
+          category: 'Event',
+          body: 'Scheduled for future release.',
+          audience: 'all',
+          publishStatus: 'published',
+          publishAt: futureIso,
+        }),
+      });
+      assert.equal(annFutureRes.status, 201);
+
+      // Expired notice -> hidden from student and public site-data
+      const annExpiredRes = await fetch(`${baseUrl}/api/announcements`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+        body: JSON.stringify({
+          title: 'Phase 7 Expired Notice',
+          category: 'Notice',
+          body: 'Already expired notice.',
+          audience: 'all',
+          publishStatus: 'published',
+          expiresAt: pastIso,
+        }),
+      });
+      assert.equal(annExpiredRes.status, 201);
+
+      const stuAnnList = (await (
+        await fetch(`${baseUrl}/api/announcements`, {
+          headers: { Authorization: `Bearer ${stuReg.token}` },
+        })
+      ).json()) as { announcements: Array<{ title: string }> };
+      assert.ok(stuAnnList.announcements.some((a) => a.title === 'Phase 7 Live Parent-Teacher Meet'));
+      assert.ok(!stuAnnList.announcements.some((a) => a.title === 'Phase 7 Future Republic Day Camp'));
+      assert.ok(!stuAnnList.announcements.some((a) => a.title === 'Phase 7 Expired Notice'));
+
+      const adminSchedList = (await (
+        await fetch(`${baseUrl}/api/announcements?includeScheduled=1`, {
+          headers: { Authorization: `Bearer ${adminToken}` },
+        })
+      ).json()) as { announcements: Array<{ title: string; scheduleState: string }> };
+      assert.equal(
+        adminSchedList.announcements.find((a) => a.title === 'Phase 7 Future Republic Day Camp')?.scheduleState,
+        'scheduled'
+      );
+
+      // Student receives unread in-app notification & marks it read
+      const notifBefore = (await (
+        await fetch(`${baseUrl}/api/in-app-notifications`, {
+          headers: { Authorization: `Bearer ${stuReg.token}` },
+        })
+      ).json()) as { notifications: Array<{ title: string; isRead: boolean }>; unreadCount: number };
+      assert.ok(notifBefore.unreadCount >= 1);
+      assert.ok(notifBefore.notifications.some((n) => n.title === 'Phase 7 Live Parent-Teacher Meet'));
+
+      const markReadRes = await fetch(`${baseUrl}/api/in-app-notifications/read`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${stuReg.token}` },
+        body: JSON.stringify({ notifIds: 'all' }),
+      });
+      assert.equal(markReadRes.status, 200);
+      const markReadJson = (await markReadRes.json()) as { unreadCount: number };
+      assert.equal(markReadJson.unreadCount, 0);
+
+      // Student cannot modify CMS items or site visibility (403)
+      assert.equal(
+        (
+          await fetch(`${baseUrl}/api/cms/items`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${stuReg.token}` },
+            body: JSON.stringify({ sectionType: 'faq', title: 'Blocked FAQ' }),
+          })
+        ).status,
+        403
+      );
+
+      // Admin adds CMS FAQ + toggles section visibility -> reflected on public site-data
+      const cmsCreateRes = await fetch(`${baseUrl}/api/cms/items`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+        body: JSON.stringify({
+          sectionType: 'event',
+          title: 'Darbhanga Annual Science Exhibition',
+          subtitle: 'Sobhan Campus',
+          body: 'Live student science models & Olympiad orientation.',
+          published: true,
+        }),
+      });
+      assert.equal(cmsCreateRes.status, 201);
+
+      const visUpdateRes = await fetch(`${baseUrl}/api/site/visibility`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+        body: JSON.stringify({ sections: [{ sectionKey: 'testimonials', visible: false }] }),
+      });
+      assert.equal(visUpdateRes.status, 200);
+
+      const siteAfterCms = (await (await fetch(`${baseUrl}/api/public/site-data`)).json()) as {
+        scheduledNotices: Array<{ title: string }>;
+        cmsItems: Array<{ title: string }>;
+        sectionVisibility: Array<{ sectionKey: string; visible: boolean }>;
+      };
+      assert.ok(siteAfterCms.scheduledNotices.some((n) => n.title === 'Phase 7 Live Parent-Teacher Meet'));
+      assert.ok(!siteAfterCms.scheduledNotices.some((n) => n.title === 'Phase 7 Future Republic Day Camp'));
+      assert.ok(siteAfterCms.cmsItems.some((i) => i.title === 'Darbhanga Annual Science Exhibition'));
+      assert.equal(
+        siteAfterCms.sectionVisibility.find((s) => s.sectionKey === 'testimonials')?.visible,
+        false
+      );
+    } finally {
+      resendMock.restore();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      if (fs.existsSync(tmpDbPath)) fs.unlinkSync(tmpDbPath);
+    }
+  });
+});
+

@@ -1,0 +1,569 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Student Portal — Education Revolution Institute</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="1eb2f525bfa9445d===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'success': '#15803D',
+        'on-success': '#FFFFFF',
+        'success-container': '#DCFCE7',
+        'on-success-container': '#14532D',
+        'warning': '#B45309',
+        'on-warning': '#FFFFFF',
+        'warning-container': '#FEF3C7',
+        'on-warning-container': '#78350F',
+        'light-primary': '#0F294A',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#D5E3FF',
+        'light-on-primary-container': '#001B3B',
+        'light-secondary': '#1D4ED8',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#DCE1FF',
+        'light-on-secondary-container': '#001551',
+        'light-tertiary': '#5A00C6',
+        'light-on-tertiary': '#FFFFFF',
+        'light-tertiary-container': '#EADDFF',
+        'light-on-tertiary-container': '#25005A',
+        'light-error': '#BA1A1A',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FFDAD6',
+        'light-on-error-container': '#93000A',
+        'light-background': '#F5F7FA',
+        'light-on-background': '#1B1B1E',
+        'light-surface': '#FAF9FC',
+        'light-surface-dim': '#DBD9DD',
+        'light-surface-bright': '#FFFFFF',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#F5F3F6',
+        'light-surface-container': '#EFEDF1',
+        'light-surface-container-high': '#E9E7EB',
+        'light-surface-container-highest': '#E3E2E5',
+        'light-on-surface': '#1B1B1E',
+        'light-surface-variant': '#E0E2EB',
+        'light-on-surface-variant': '#44474E',
+        'light-outline': '#74777F',
+        'light-outline-variant': '#C4C6CF',
+        'light-inverse-surface': '#2F3033',
+        'light-inverse-on-surface': '#F2F0F3',
+        'light-inverse-primary': '#B0C8F1',
+        'dark-primary': '#B0C8F1',
+        'dark-on-primary': '#183152',
+        'dark-primary-container': '#0F294A',
+        'dark-on-primary-container': '#D5E3FF',
+        'dark-secondary': '#B7C4FF',
+        'dark-on-secondary': '#002682',
+        'dark-secondary-container': '#0039B5',
+        'dark-on-secondary-container': '#DCE1FF',
+        'dark-tertiary': '#D2BBFF',
+        'dark-on-tertiary': '#3F008E',
+        'dark-tertiary-container': '#35007B',
+        'dark-on-tertiary-container': '#EADDFF',
+        'dark-error': '#FFB4AB',
+        'dark-on-error': '#690005',
+        'dark-error-container': '#93000A',
+        'dark-on-error-container': '#FFDAD6',
+        'dark-background': '#121316',
+        'dark-on-background': '#E3E2E5',
+        'dark-surface': '#121316',
+        'dark-surface-dim': '#121316',
+        'dark-surface-bright': '#38393C',
+        'dark-surface-container-lowest': '#0D0E11',
+        'dark-surface-container-low': '#1B1B1E',
+        'dark-surface-container': '#1F2022',
+        'dark-surface-container-high': '#292A2D',
+        'dark-surface-container-highest': '#343537',
+        'dark-on-surface': '#E3E2E5',
+        'dark-surface-variant': '#44474E',
+        'dark-on-surface-variant': '#C4C6CF',
+        'dark-outline': '#8E9199',
+        'dark-outline-variant': '#44474E',
+        'dark-inverse-surface': '#E3E2E5',
+        'dark-inverse-on-surface': '#2F3033',
+        'dark-inverse-primary': '#485F83',
+      },
+      borderRadius: {
+        'sm': '4px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '48px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Alata"', 'sans-serif'],
+        'headline': ['"Alata"', 'sans-serif'],
+        'title': ['"Instrument Sans"', 'sans-serif'],
+        'body': ['"Instrument Sans"', 'sans-serif'],
+        'label': ['"Instrument Sans"', 'sans-serif'],
+        'mono': ['"Spline Sans Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['48px', { lineHeight: '56px', letterSpacing: '-0.5px', fontWeight: '400' }],
+        'display-lg-mobile': ['32px', { lineHeight: '40px', letterSpacing: '-0.25px', fontWeight: '400' }],
+        'display-md': ['36px', { lineHeight: '44px', letterSpacing: '-0.25px', fontWeight: '400' }],
+        'display-md-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.15px', fontWeight: '400' }],
+        'headline-lg': ['28px', { lineHeight: '36px', letterSpacing: '0px', fontWeight: '400' }],
+        'headline-md': ['22px', { lineHeight: '28px', letterSpacing: '0px', fontWeight: '400' }],
+        'title-lg': ['18px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '600' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.3px', fontWeight: '600' }],
+        'mono-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '220ms',
+        'surface-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Alata&amp;family=Instrument+Sans:wght@400;500;600;700&amp;family=Spline+Sans+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>.material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }</style>
+</head>
+<body class="bg-light-background text-light-on-background font-body min-h-screen flex flex-col">
+
+  <!-- Mobile-First Header -->
+  <header class="sticky top-0 z-30 bg-light-primary text-light-on-primary px-gutter-md py-gutter-md flex items-center justify-between gap-gutter-sm shadow-sm">
+    <div class="flex items-center gap-gutter-sm min-w-0">
+      <img id="hdr-avatar" src="https://lh3.googleusercontent.com/aida/ALJJyrDu4d8EIWqLvdeIc3oz3PWDCd9P4BroDMCVO2AYKoC691Erf6DTu3CzrHsSOxbAPCC5OmMVSkkzXjaRaqqGb15eIxvia5xYvRI6pygXKxybBc0VADBgRD_3d6w981RDy1sj43QI1VgB9Fh83yII5NL81nv924KNeQtEIL28-lsuCk3vdsDs5YT0CB5B53xgmYfcOLWaNX9OrTwY_Tc045fxaO_Eklyc0Jq3YP5SgTKWZVo1kecJTmD7xYQ" alt="Student Avatar" class="w-10 h-10 rounded-full object-cover border border-light-primary-container shrink-0" data-stitch-original-src="eeb494ec3d72401e===../../images/student_avatar_1.jpg">
+      <div class="min-w-0">
+        <p id="hdr-eyebrow" data-design-text-token="label-sm" class="font-label text-label-sm text-light-primary-container truncate">Welcome back • Standard</p>
+        <h1 id="hdr-title" data-design-text-token="title-md" class="font-headline text-title-md leading-tight truncate">Aarav Kumar • Class 10 CBSE</h1>
+      </div>
+    </div>
+    <button type="button" aria-label="Notifications" class="relative w-9 h-9 rounded-full bg-light-on-primary/10 flex items-center justify-center shrink-0">
+      <span class="material-symbols-outlined text-title-lg">notifications</span>
+      <span class="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-light-tertiary-container"></span>
+    </button>
+  </header>
+
+  <main class="flex-1 p-gutter-md pb-24 flex flex-col gap-gutter-md max-w-md mx-auto w-full">
+    <!-- Curriculum Mode Switcher: Standard vs International -->
+    <section aria-label="Curriculum View Switcher" class="bg-light-surface-container-lowest rounded-lg p-1.5 border border-light-outline-variant/60 shadow-sm grid grid-cols-2 gap-1.5">
+      <button type="button" id="btn-mode-std" class="py-2 px-3 rounded-md bg-light-primary text-light-on-primary font-label text-label-md flex items-center justify-center gap-1.5 transition-colors duration-state-change cursor-pointer">
+        <span class="material-symbols-outlined text-title-md">school</span>
+        <span>Standard (CBSE)</span>
+      </button>
+      <button type="button" id="btn-mode-intl" class="py-2 px-3 rounded-md text-light-on-surface-variant hover:bg-light-surface-container-low font-label text-label-md flex items-center justify-center gap-1.5 transition-colors duration-state-change cursor-pointer">
+        <span class="material-symbols-outlined text-title-md">public</span>
+        <span>International</span>
+      </button>
+    </section>
+
+    <!-- STANDARD STUDENT VIEW -->
+    <div id="std-view" class="flex flex-col gap-gutter-md">
+    <!-- Quick Status Strip: Attendance & Fee -->
+    <section class="grid grid-cols-2 gap-gutter-sm items-stretch">
+      <article class="bg-light-surface-container-lowest rounded-lg p-gutter-md border border-light-outline-variant/60 shadow-sm flex flex-col justify-between gap-1">
+        <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">Attendance</span>
+        <p data-design-text-token="display-md-mobile" class="font-display text-display-md-mobile text-light-primary tabular-nums">96.4%</p>
+        <span data-design-text-token="body-sm" class="font-body text-body-sm text-success">27 / 28 days</span>
+      </article>
+
+      <article class="bg-light-surface-container-lowest rounded-lg p-gutter-md border border-light-outline-variant/60 shadow-sm flex flex-col justify-between gap-1">
+        <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">Fee Status</span>
+        <p data-design-text-token="headline-md" class="font-headline text-headline-md text-success tabular-nums">Paid</p>
+        <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Nov 2026 • Sobhan</span>
+      </article>
+    </section>
+
+    <!-- Live Class Alert Card -->
+    <section class="bg-light-primary text-light-on-primary rounded-lg p-gutter-md shadow-sm flex flex-col gap-gutter-sm">
+      <div class="flex items-center justify-between">
+        <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-light-tertiary text-light-on-tertiary font-label text-label-sm">
+          <span class="w-2 h-2 rounded-full bg-light-on-tertiary"></span>LIVE AT 04:00 PM
+        </span>
+        <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-primary-container">In 18 mins</span>
+      </div>
+      <div>
+        <h2 data-design-text-token="title-lg" class="font-title text-title-lg">Mathematics — Trigonometry</h2>
+        <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-primary-container">Prof. Vivek Narayan • Interactive Whiteboard</p>
+      </div>
+      <a href="../virtual-live-classroom/VirtualLiveClassroom.html" class="w-full py-2.5 rounded bg-light-secondary text-light-on-secondary text-center font-label text-label-lg hover:opacity-95">
+        Join Live Classroom
+      </a>
+    </section>
+
+    <!-- Today's Timetable -->
+    <section class="bg-light-surface-container-lowest rounded-lg p-gutter-md border border-light-outline-variant/60 shadow-sm flex flex-col gap-gutter-sm">
+      <div class="flex items-center justify-between">
+        <h2 data-design-text-token="title-md" class="font-title text-title-md text-light-primary">Today&#39;s Timetable</h2>
+        <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-secondary">30 Nov</span>
+      </div>
+      <div class="flex flex-col gap-gutter-xs">
+        <div class="p-gutter-sm rounded bg-light-surface-container-low flex items-center justify-between">
+          <div>
+            <p data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface">Mathematics (Ch. 8)</p>
+            <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">04:00 – 05:00 PM • Live Online</p>
+          </div>
+          <span class="px-2 py-0.5 rounded-full bg-light-secondary-container text-light-on-secondary-container font-label text-label-sm">Next</span>
+        </div>
+        <div class="p-gutter-sm rounded bg-light-surface-container-low flex items-center justify-between">
+          <div>
+            <p data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface">Science (Carbon Compounds)</p>
+            <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">05:15 – 06:15 PM • Sobhan Room 2</p>
+          </div>
+          <span class="px-2 py-0.5 rounded-full bg-light-surface-container text-light-on-surface-variant font-label text-label-sm">Offline</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Quick Grid: Assignments, Online Exam, Materials, Recordings -->
+    <section class="grid grid-cols-2 gap-gutter-sm">
+      <a href="../study-material-library/StudyMaterialLibrary.html" class="bg-light-surface-container-lowest rounded-lg p-gutter-md border border-light-outline-variant/60 flex flex-col gap-gutter-xs">
+        <span class="material-symbols-outlined text-headline-md text-light-secondary">folder_open</span>
+        <span data-design-text-token="title-md" class="font-title text-title-md text-light-primary">Study Notes</span>
+        <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">14 new PDFs</span>
+      </a>
+      <a href="../online-examination/OnlineExamination.html" class="bg-light-surface-container-lowest rounded-lg p-gutter-md border border-light-outline-variant/60 flex flex-col gap-gutter-xs">
+        <span class="material-symbols-outlined text-headline-md text-light-tertiary">quiz</span>
+        <span data-design-text-token="title-md" class="font-title text-title-md text-light-primary">Online Exam</span>
+        <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-tertiary">1 test active</span>
+      </a>
+      <a href="#" class="bg-light-surface-container-lowest rounded-lg p-gutter-md border border-light-outline-variant/60 flex flex-col gap-gutter-xs">
+        <span class="material-symbols-outlined text-headline-md text-light-secondary">assignment</span>
+        <span data-design-text-token="title-md" class="font-title text-title-md text-light-primary">Assignments</span>
+        <span data-design-text-token="body-sm" class="font-body text-body-sm text-warning">2 due tomorrow</span>
+      </a>
+      <a href="#" class="bg-light-surface-container-lowest rounded-lg p-gutter-md border border-light-outline-variant/60 flex flex-col gap-gutter-xs">
+        <span class="material-symbols-outlined text-headline-md text-light-primary">play_circle</span>
+        <span data-design-text-token="title-md" class="font-title text-title-md text-light-primary">Recordings</span>
+        <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">32 HD lectures</span>
+      </a>
+      <a href="../virtual-science-lab/VirtualScienceLabDashboard.html" class="bg-light-surface-container-lowest rounded-lg p-gutter-md border border-light-secondary/60 flex flex-col gap-gutter-xs">
+        <span class="material-symbols-outlined text-headline-md text-light-secondary">science</span>
+        <span data-design-text-token="title-md" class="font-title text-title-md text-light-primary">Science Lab</span>
+        <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-secondary">2D &amp; 3D Sims</span>
+      </a>
+      <a href="../video-lectures/VideoLecturesDashboard.html" class="bg-light-surface-container-lowest rounded-lg p-gutter-md border border-light-tertiary/60 flex flex-col gap-gutter-xs">
+        <span class="material-symbols-outlined text-headline-md text-light-tertiary">ondemand_video</span>
+        <span data-design-text-token="title-md" class="font-title text-title-md text-light-primary">Video Lectures</span>
+        <span data-design-text-token="body-sm" class="font-body text-body-sm text-light-tertiary">Notes &amp; Practice</span>
+      </a>
+    </section>
+
+    <!-- AI-Driven Adaptive Learning -->
+    <section aria-label="Adaptive Learning" class="bg-light-surface-container-lowest rounded-lg p-gutter-md border border-light-tertiary/40 shadow-sm flex flex-col gap-gutter-sm">
+      <div class="flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2">
+          <span class="w-7 h-7 rounded-lg bg-light-tertiary-container text-light-on-tertiary-container flex items-center justify-center shrink-0">
+            <span class="material-symbols-outlined text-title-md">auto_awesome</span>
+          </span>
+          <div>
+            <h2 data-design-text-token="title-md" class="font-title text-title-md text-light-primary leading-tight">Adaptive Learning</h2>
+            <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Based on your last exam (85%)</p>
+          </div>
+        </div>
+        <span class="px-2 py-0.5 rounded-full bg-light-tertiary-container text-light-on-tertiary-container font-label text-label-sm">AI Plan</span>
+      </div>
+
+      <!-- Detected Weak Areas -->
+      <div class="p-gutter-sm rounded bg-warning-container/35 border border-warning/30 flex flex-col gap-1">
+        <span data-design-text-token="label-sm" class="font-label text-label-sm text-on-warning-container">FOCUS AREAS FROM POST-EXAM ANALYSIS</span>
+        <div class="flex items-center justify-between font-body text-body-sm text-light-on-surface">
+          <span>1. Trigonometric Identities</span>
+          <span class="font-mono text-mono-sm text-warning tabular-nums">52%</span>
+        </div>
+        <div class="flex items-center justify-between font-body text-body-sm text-light-on-surface">
+          <span>2. Carbon Compounds</span>
+          <span class="font-mono text-mono-sm text-warning tabular-nums">61%</span>
+        </div>
+      </div>
+
+      <!-- Prioritized Revision Recommendations -->
+      <div class="flex flex-col gap-gutter-xs">
+        <a href="../video-lectures/VideoLecturePlayer.html" class="p-gutter-sm rounded bg-light-surface-container-low border border-light-outline-variant/40 flex items-center justify-between gap-2 hover:border-light-secondary">
+          <div class="flex items-center gap-2 min-w-0">
+            <span class="w-8 h-8 rounded bg-light-secondary-container text-light-on-secondary-container flex items-center justify-center shrink-0">
+              <span class="material-symbols-outlined text-title-md">play_circle</span>
+            </span>
+            <div class="min-w-0">
+              <p data-design-text-token="label-md" class="font-label text-label-md text-light-primary">Priority 1 • Video Lecture</p>
+              <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Trig Identities &amp; Proofs (14m)</p>
+            </div>
+          </div>
+          <span class="px-2.5 py-1 rounded bg-light-secondary text-light-on-secondary font-label text-label-sm shrink-0">Watch</span>
+        </a>
+
+        <a href="../online-examination/OnlineExamination.html" class="p-gutter-sm rounded bg-light-surface-container-low border border-light-outline-variant/40 flex items-center justify-between gap-2 hover:border-light-tertiary">
+          <div class="flex items-center gap-2 min-w-0">
+            <span class="w-8 h-8 rounded bg-light-tertiary-container text-light-on-tertiary-container flex items-center justify-center shrink-0">
+              <span class="material-symbols-outlined text-title-md">quiz</span>
+            </span>
+            <div class="min-w-0">
+              <p data-design-text-token="label-md" class="font-label text-label-md text-light-primary">Priority 2 • Practice Quiz</p>
+              <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Carbon Compounds (10 MCQs)</p>
+            </div>
+          </div>
+          <span class="px-2.5 py-1 rounded bg-light-tertiary text-light-on-tertiary font-label text-label-sm shrink-0">Practice</span>
+        </a>
+      </div>
+    </section>
+
+    <!-- Announcements & Performance -->
+    <section class="bg-light-surface-container-lowest rounded-lg p-gutter-md border border-light-outline-variant/60 shadow-sm flex flex-col gap-gutter-xs">
+      <div class="flex items-center justify-between">
+        <h2 data-design-text-token="title-md" class="font-title text-title-md text-light-primary">Announcements</h2>
+        <span class="material-symbols-outlined text-title-md text-light-secondary">campaign</span>
+      </div>
+      <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface">Pre-Board Mock Series starts 07 Dec at both Sobhan &amp; Allalpatti branches.</p>
+      <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Avg Test Score: <strong class="text-light-primary tabular-nums">92.5%</strong> (Rank #3 in Batch)</p>
+    </section>
+    </div>
+
+    <!-- INTERNATIONAL STUDENT VIEW (Merged from International Student Dashboard) -->
+    <div id="intl-view" class="hidden flex-col gap-gutter-md">
+      <!-- Time Zone Switcher & International KPI Strip -->
+      <section class="bg-light-surface-container-lowest rounded-lg p-gutter-sm border border-light-outline-variant/60 shadow-sm flex items-center justify-between gap-2">
+        <div class="flex items-center gap-1.5 min-w-0">
+          <span class="material-symbols-outlined text-title-md text-light-secondary shrink-0">public</span>
+          <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant truncate">Local Time:</span>
+        </div>
+        <select id="intl-tz-select" aria-label="Local time zone" class="rounded border-light-outline-variant bg-light-surface text-label-md font-label text-light-primary py-1 pl-2 pr-7">
+          <option value="GST" selected>Dubai (GMT+4)</option>
+          <option value="GMT">London (GMT+0)</option>
+          <option value="SGT">Singapore (GMT+8)</option>
+          <option value="EST">New York (GMT-5)</option>
+        </select>
+      </section>
+
+      <section class="grid grid-cols-2 gap-gutter-sm items-stretch">
+        <article class="bg-light-surface-container-lowest rounded-lg p-gutter-md border border-light-outline-variant/60 shadow-sm flex flex-col justify-between gap-1">
+          <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">IGCSE Courses</span>
+          <p data-design-text-token="display-md-mobile" class="font-display text-display-md-mobile text-light-primary tabular-nums">5</p>
+          <span data-design-text-token="body-sm" class="font-body text-body-sm text-success">96.2% Attendance</span>
+        </article>
+        <article class="bg-light-surface-container-lowest rounded-lg p-gutter-md border border-light-outline-variant/60 shadow-sm flex flex-col justify-between gap-1">
+          <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">Term Progress</span>
+          <p data-design-text-token="display-md-mobile" class="font-display text-display-md-mobile text-light-secondary tabular-nums">84%</p>
+          <span data-design-text-token="body-sm" class="font-body text-body-sm text-warning">3 tasks pending</span>
+        </article>
+      </section>
+
+      <!-- Live International Lab Card -->
+      <section class="bg-light-primary text-light-on-primary rounded-lg p-gutter-md shadow-sm flex flex-col gap-gutter-sm">
+        <div class="flex items-center justify-between gap-2">
+          <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-light-tertiary text-light-on-tertiary font-label text-label-sm">
+            <span class="w-2 h-2 rounded-full bg-light-on-tertiary"></span>LIVE LAB READY
+          </span>
+          <span class="tz-time font-mono text-mono-sm text-light-primary-container tabular-nums" data-gst="04:30 PM GST" data-gmt="12:30 PM GMT" data-sgt="08:30 PM SGT" data-est="07:30 AM EST">04:30 PM GST</span>
+        </div>
+        <div>
+          <h2 data-design-text-token="title-lg" class="font-title text-title-lg">IGCSE Biology — 3D Human Heart</h2>
+          <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-primary-container">Chand Sir • Interactive Biology Lab</p>
+        </div>
+        <a href="../international-live-classroom/InternationalLiveClassroom.html" class="w-full py-2.5 rounded bg-light-secondary text-light-on-secondary text-center font-label text-label-lg hover:opacity-95">
+          Join International Live Lab
+        </a>
+      </section>
+
+      <!-- International Courses & Curriculum Progress -->
+      <section class="bg-light-surface-container-lowest rounded-lg p-gutter-md border border-light-outline-variant/60 shadow-sm flex flex-col gap-gutter-sm">
+        <div class="flex items-center justify-between">
+          <h2 data-design-text-token="title-md" class="font-title text-title-md text-light-primary">International Courses</h2>
+          <a href="../international-recorded-lectures/InternationalRecordedLectures.html" class="font-label text-label-sm text-light-secondary hover:underline">Recordings</a>
+        </div>
+        <div class="flex flex-col gap-gutter-xs">
+          <div class="p-gutter-sm rounded bg-light-surface-container-low flex flex-col gap-1.5">
+            <div class="flex items-center justify-between">
+              <span class="font-label text-label-md text-light-primary">Biology (0610) • Genetics</span>
+              <span class="font-mono text-mono-sm text-success tabular-nums">92%</span>
+            </div>
+            <div class="w-full h-1.5 rounded-full bg-light-surface-container-high overflow-hidden"><div class="h-full bg-success rounded-full" style="width:92%"></div></div>
+          </div>
+          <div class="p-gutter-sm rounded bg-light-surface-container-low flex flex-col gap-1.5">
+            <div class="flex items-center justify-between">
+              <span class="font-label text-label-md text-light-primary">Chemistry (0620) • Bonding</span>
+              <span class="font-mono text-mono-sm text-light-tertiary tabular-nums">81%</span>
+            </div>
+            <div class="w-full h-1.5 rounded-full bg-light-surface-container-high overflow-hidden"><div class="h-full bg-light-tertiary rounded-full" style="width:81%"></div></div>
+          </div>
+          <div class="p-gutter-sm rounded bg-light-surface-container-low flex flex-col gap-1.5">
+            <div class="flex items-center justify-between">
+              <span class="font-label text-label-md text-light-primary">Physics (0625) • Mechanics</span>
+              <span class="font-mono text-mono-sm text-light-secondary tabular-nums">78%</span>
+            </div>
+            <div class="w-full h-1.5 rounded-full bg-light-surface-container-high overflow-hidden"><div class="h-full bg-light-secondary rounded-full" style="width:78%"></div></div>
+          </div>
+          <div class="p-gutter-sm rounded bg-light-surface-container-low flex flex-col gap-1.5">
+            <div class="flex items-center justify-between">
+              <span class="font-label text-label-md text-light-primary">Mathematics (0580) • Vectors</span>
+              <span class="font-mono text-mono-sm text-light-primary tabular-nums">86%</span>
+            </div>
+            <div class="w-full h-1.5 rounded-full bg-light-surface-container-high overflow-hidden"><div class="h-full bg-light-primary rounded-full" style="width:86%"></div></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Specialized Science Labs -->
+      <section class="bg-light-surface-container-lowest rounded-lg p-gutter-md border border-light-secondary/40 shadow-sm flex flex-col gap-gutter-sm">
+        <div class="flex items-center justify-between">
+          <h2 data-design-text-token="title-md" class="font-title text-title-md text-light-primary">Specialized Science Labs</h2>
+          <a href="../virtual-science-lab/VirtualScienceLabDashboard.html" class="font-label text-label-sm text-light-secondary hover:underline">All Labs</a>
+        </div>
+        <div class="grid grid-cols-3 gap-gutter-xs">
+          <a href="../virtual-science-lab/PhysicsVirtualLab.html" class="p-gutter-sm rounded bg-light-surface-container-low border border-light-outline-variant/40 flex flex-col items-center text-center gap-1">
+            <span class="material-symbols-outlined text-title-lg text-light-secondary">bolt</span>
+            <span class="font-label text-label-sm text-light-primary">Physics 3D</span>
+          </a>
+          <a href="../virtual-science-lab/ChemistryVirtualLab.html" class="p-gutter-sm rounded bg-light-surface-container-low border border-light-outline-variant/40 flex flex-col items-center text-center gap-1">
+            <span class="material-symbols-outlined text-title-lg text-light-tertiary">biotech</span>
+            <span class="font-label text-label-sm text-light-primary">Chem 3D</span>
+          </a>
+          <a href="../virtual-science-lab/BiologyVirtualLab.html" class="p-gutter-sm rounded bg-light-surface-container-low border border-light-outline-variant/40 flex flex-col items-center text-center gap-1">
+            <span class="material-symbols-outlined text-title-lg text-success">genetics</span>
+            <span class="font-label text-label-sm text-light-primary">Biology 3D</span>
+          </a>
+        </div>
+      </section>
+
+      <!-- International Notes & Test Series -->
+      <section class="bg-light-surface-container-lowest rounded-lg p-gutter-md border border-light-outline-variant/60 shadow-sm flex flex-col gap-gutter-sm">
+        <div class="flex items-center justify-between">
+          <h2 data-design-text-token="title-md" class="font-title text-title-md text-light-primary">Notes &amp; Test Series</h2>
+          <a href="../international-notes-tests/InternationalNotesAndTests.html" class="font-label text-label-sm text-light-secondary hover:underline">Open All</a>
+        </div>
+        <div class="flex flex-col gap-gutter-xs">
+          <a href="../international-notes-tests/InternationalNotesAndTests.html" class="p-gutter-sm rounded bg-light-surface-container-low flex items-center justify-between gap-2">
+            <div class="min-w-0">
+              <p class="font-label text-label-md text-light-primary truncate">DNA Replication &amp; Transcription</p>
+              <p class="font-body text-body-sm text-light-on-surface-variant">Biology Notes • PDF • 2.4 MB</p>
+            </div>
+            <span class="material-symbols-outlined text-light-secondary shrink-0">download</span>
+          </a>
+          <a href="../international-notes-tests/InternationalNotesAndTests.html" class="p-gutter-sm rounded bg-light-secondary-container/40 border border-light-secondary/20 flex items-center justify-between gap-2">
+            <div class="min-w-0">
+              <p class="font-label text-label-md text-light-primary truncate">IGCSE Physics Full Mock #4</p>
+              <p class="font-body text-body-sm text-light-secondary">03 Dec • 60 Mins • MCQ</p>
+            </div>
+            <span class="px-2 py-0.5 rounded bg-light-secondary text-light-on-secondary font-label text-label-sm shrink-0">Start</span>
+          </a>
+        </div>
+      </section>
+
+      <!-- International Profile Summary -->
+      <section class="bg-light-surface-container-lowest rounded-lg p-gutter-md border border-light-outline-variant/60 shadow-sm flex flex-col gap-gutter-xs">
+        <div class="flex items-center justify-between">
+          <h2 data-design-text-token="title-md" class="font-title text-title-md text-light-primary">International Profile</h2>
+          <span class="px-2 py-0.5 rounded-full bg-success-container text-on-success-container font-label text-label-sm">Active</span>
+        </div>
+        <div class="grid grid-cols-2 gap-2 pt-1 font-body text-body-sm">
+          <div><span class="text-light-on-surface-variant block text-label-sm">Country</span><span class="text-light-primary font-medium">United Arab Emirates</span></div>
+          <div><span class="text-light-on-surface-variant block text-label-sm">Curriculum</span><span class="text-light-primary font-medium">Cambridge IGCSE</span></div>
+          <div><span class="text-light-on-surface-variant block text-label-sm">Mentor</span><span class="text-light-primary font-medium">Chand Sir</span></div>
+          <div><span class="text-light-on-surface-variant block text-label-sm">Batch</span><span class="text-light-primary font-medium">Intl Batch A</span></div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <!-- Mobile Bottom Navigation -->
+  <nav class="fixed bottom-0 inset-x-0 bg-light-surface-container-lowest border-t border-light-outline-variant/60 px-gutter-md py-2 flex items-center justify-around z-30" aria-label="Student mobile navigation">
+    <a href="StudentPortal.html" class="flex flex-col items-center gap-0.5 text-light-secondary">
+      <span class="material-symbols-outlined text-title-lg" style="font-variation-settings: &#39;FILL&#39; 1;">home</span>
+      <span data-design-text-token="label-sm" class="font-label text-label-sm">Home</span>
+    </a>
+    <a id="nav-live" href="../virtual-live-classroom/VirtualLiveClassroom.html" class="flex flex-col items-center gap-0.5 text-light-on-surface-variant">
+      <span class="material-symbols-outlined text-title-lg">video_camera_front</span>
+      <span data-design-text-token="label-sm" class="font-label text-label-sm">Live</span>
+    </a>
+    <a id="nav-library" href="../study-material-library/StudyMaterialLibrary.html" class="flex flex-col items-center gap-0.5 text-light-on-surface-variant">
+      <span class="material-symbols-outlined text-title-lg">menu_book</span>
+      <span data-design-text-token="label-sm" class="font-label text-label-sm">Library</span>
+    </a>
+    <a id="nav-exams" href="../online-examination/OnlineExamination.html" class="flex flex-col items-center gap-0.5 text-light-on-surface-variant">
+      <span class="material-symbols-outlined text-title-lg">quiz</span>
+      <span data-design-text-token="label-sm" class="font-label text-label-sm">Exams</span>
+    </a>
+  </nav>
+
+  <script>
+    (function () {
+      var btnStd = document.getElementById('btn-mode-std');
+      var btnIntl = document.getElementById('btn-mode-intl');
+      var stdView = document.getElementById('std-view');
+      var intlView = document.getElementById('intl-view');
+      var hdrEyebrow = document.getElementById('hdr-eyebrow');
+      var hdrTitle = document.getElementById('hdr-title');
+      var navLive = document.getElementById('nav-live');
+      var navLibrary = document.getElementById('nav-library');
+      var navExams = document.getElementById('nav-exams');
+      var tzSelect = document.getElementById('intl-tz-select');
+
+      function setMode(mode) {
+        var isIntl = mode === 'intl';
+        if (isIntl) {
+          stdView.classList.add('hidden');
+          intlView.classList.remove('hidden');
+          intlView.classList.add('flex');
+          btnIntl.className = 'py-2 px-3 rounded-md bg-light-primary text-light-on-primary font-label text-label-md flex items-center justify-center gap-1.5 transition-colors duration-state-change cursor-pointer';
+          btnStd.className = 'py-2 px-3 rounded-md text-light-on-surface-variant hover:bg-light-surface-container-low font-label text-label-md flex items-center justify-center gap-1.5 transition-colors duration-state-change cursor-pointer';
+          hdrEyebrow.textContent = 'Welcome back • International';
+          hdrTitle.textContent = 'Zara Al-Mansoor • IGCSE Gr 10';
+          navLive.href = '../international-live-classroom/InternationalLiveClassroom.html';
+          navLibrary.href = '../international-notes-tests/InternationalNotesAndTests.html';
+          navExams.href = '../international-notes-tests/InternationalNotesAndTests.html';
+        } else {
+          intlView.classList.add('hidden');
+          intlView.classList.remove('flex');
+          stdView.classList.remove('hidden');
+          btnStd.className = 'py-2 px-3 rounded-md bg-light-primary text-light-on-primary font-label text-label-md flex items-center justify-center gap-1.5 transition-colors duration-state-change cursor-pointer';
+          btnIntl.className = 'py-2 px-3 rounded-md text-light-on-surface-variant hover:bg-light-surface-container-low font-label text-label-md flex items-center justify-center gap-1.5 transition-colors duration-state-change cursor-pointer';
+          hdrEyebrow.textContent = 'Welcome back • Standard';
+          hdrTitle.textContent = 'Aarav Kumar • Class 10 CBSE';
+          navLive.href = '../virtual-live-classroom/VirtualLiveClassroom.html';
+          navLibrary.href = '../study-material-library/StudyMaterialLibrary.html';
+          navExams.href = '../online-examination/OnlineExamination.html';
+        }
+      }
+
+      if (btnStd) btnStd.addEventListener('click', function () { setMode('std'); });
+      if (btnIntl) btnIntl.addEventListener('click', function () { setMode('intl'); });
+
+      if (tzSelect) {
+        tzSelect.addEventListener('change', function () {
+          var key = tzSelect.value.toLowerCase();
+          document.querySelectorAll('.tz-time').forEach(function (el) {
+            if (el.dataset[key]) el.textContent = el.dataset[key];
+          });
+        });
+      }
+    })();
+  </script>
+
+
+</body></html>

@@ -1,0 +1,584 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Student Engagement Analytics — Teacher Portal — Education Revolution Institute</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="1eb2f525bfa9445d===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'success': '#15803D',
+        'on-success': '#FFFFFF',
+        'success-container': '#DCFCE7',
+        'on-success-container': '#14532D',
+        'warning': '#B45309',
+        'on-warning': '#FFFFFF',
+        'warning-container': '#FEF3C7',
+        'on-warning-container': '#78350F',
+        'light-primary': '#0F294A',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#D5E3FF',
+        'light-on-primary-container': '#001B3B',
+        'light-secondary': '#1D4ED8',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#DCE1FF',
+        'light-on-secondary-container': '#001551',
+        'light-tertiary': '#5A00C6',
+        'light-on-tertiary': '#FFFFFF',
+        'light-tertiary-container': '#EADDFF',
+        'light-on-tertiary-container': '#25005A',
+        'light-error': '#BA1A1A',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FFDAD6',
+        'light-on-error-container': '#93000A',
+        'light-background': '#F5F7FA',
+        'light-on-background': '#1B1B1E',
+        'light-surface': '#FAF9FC',
+        'light-surface-dim': '#DBD9DD',
+        'light-surface-bright': '#FFFFFF',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#F5F3F6',
+        'light-surface-container': '#EFEDF1',
+        'light-surface-container-high': '#E9E7EB',
+        'light-surface-container-highest': '#E3E2E5',
+        'light-on-surface': '#1B1B1E',
+        'light-surface-variant': '#E0E2EB',
+        'light-on-surface-variant': '#44474E',
+        'light-outline': '#74777F',
+        'light-outline-variant': '#C4C6CF',
+        'light-inverse-surface': '#2F3033',
+        'light-inverse-on-surface': '#F2F0F3',
+        'light-inverse-primary': '#B0C8F1',
+        'dark-primary': '#B0C8F1',
+        'dark-on-primary': '#183152',
+        'dark-primary-container': '#0F294A',
+        'dark-on-primary-container': '#D5E3FF',
+        'dark-secondary': '#B7C4FF',
+        'dark-on-secondary': '#002682',
+        'dark-secondary-container': '#0039B5',
+        'dark-on-secondary-container': '#DCE1FF',
+        'dark-tertiary': '#D2BBFF',
+        'dark-on-tertiary': '#3F008E',
+        'dark-tertiary-container': '#35007B',
+        'dark-on-tertiary-container': '#EADDFF',
+        'dark-error': '#FFB4AB',
+        'dark-on-error': '#690005',
+        'dark-error-container': '#93000A',
+        'dark-on-error-container': '#FFDAD6',
+        'dark-background': '#121316',
+        'dark-on-background': '#E3E2E5',
+        'dark-surface': '#121316',
+        'dark-surface-dim': '#121316',
+        'dark-surface-bright': '#38393C',
+        'dark-surface-container-lowest': '#0D0E11',
+        'dark-surface-container-low': '#1B1B1E',
+        'dark-surface-container': '#1F2022',
+        'dark-surface-container-high': '#292A2D',
+        'dark-surface-container-highest': '#343537',
+        'dark-on-surface': '#E3E2E5',
+        'dark-surface-variant': '#44474E',
+        'dark-on-surface-variant': '#C4C6CF',
+        'dark-outline': '#8E9199',
+        'dark-outline-variant': '#44474E',
+        'dark-inverse-surface': '#E3E2E5',
+        'dark-inverse-on-surface': '#2F3033',
+        'dark-inverse-primary': '#485F83',
+      },
+      borderRadius: {
+        'sm': '4px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '48px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Alata"', 'sans-serif'],
+        'headline': ['"Alata"', 'sans-serif'],
+        'title': ['"Instrument Sans"', 'sans-serif'],
+        'body': ['"Instrument Sans"', 'sans-serif'],
+        'label': ['"Instrument Sans"', 'sans-serif'],
+        'mono': ['"Spline Sans Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['48px', { lineHeight: '56px', letterSpacing: '-0.5px', fontWeight: '400' }],
+        'display-lg-mobile': ['32px', { lineHeight: '40px', letterSpacing: '-0.25px', fontWeight: '400' }],
+        'display-md': ['36px', { lineHeight: '44px', letterSpacing: '-0.25px', fontWeight: '400' }],
+        'display-md-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.15px', fontWeight: '400' }],
+        'headline-lg': ['28px', { lineHeight: '36px', letterSpacing: '0px', fontWeight: '400' }],
+        'headline-md': ['22px', { lineHeight: '28px', letterSpacing: '0px', fontWeight: '400' }],
+        'title-lg': ['18px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '600' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.3px', fontWeight: '600' }],
+        'mono-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '220ms',
+        'surface-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Alata&amp;family=Instrument+Sans:wght@400;500;600;700&amp;family=Spline+Sans+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>.material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }</style>
+</head>
+<body class="bg-light-background text-light-on-background font-body min-h-screen flex flex-col">
+
+  <!-- Teacher Top Header (Shell Parity with TeacherPortal.html) -->
+  <header class="bg-light-primary text-light-on-primary px-gutter-lg py-gutter-md flex flex-wrap items-center justify-between gap-gutter-md shadow-sm">
+    <div class="flex items-center gap-gutter-md">
+      <a href="../public-homepage/PublicHomepage.html" class="flex items-center gap-gutter-sm">
+        <img src="https://lh3.googleusercontent.com/aida/ALJJyrDyJKIXWDBe4hg9ef5LKlZljXyQShGspqdCfUXmHkcjeRzmnvHlekj6CrzhNybpJHy7wwBftBZT7c5veF8rTvuPZSO-1KmRC4QRYcyJXH8NA8UTvvYxBHjhrImo6nPs4o2Znak-WuW89giQ3j-_uKVHFzPgT9XBbgLkdHRb2yvj11DS_myUPdTAr2Zc_DQsYnQY7F03Jvw9DAMT2OVbEu-F_QkiZ05U0gxdP-zn-kouVS7A5TdR38lTVJi4" alt="Education Revolution Institute Logo" class="w-10 h-10 rounded-md object-contain bg-light-surface-container-lowest p-0.5 shrink-0" data-stitch-original-src="005c5df2143fceb0===../../uploads/whatsapp-image-2026-07-04-at-11-12-27-am-404e62.jpg">
+        <div>
+          <span data-design-text-token="title-md" class="font-headline text-title-md block leading-tight">TEACHER PORTAL</span>
+          <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-primary-container block">EDUCATION REVOLUTION INSTITUTE</span>
+        </div>
+      </a>
+      <nav class="hidden md:flex items-center gap-gutter-md ml-gutter-lg" aria-label="Teacher navigation">
+        <a href="TeacherPortal.html" class="px-3 py-1.5 rounded text-light-primary-container hover:bg-light-on-primary/10 font-label text-label-md">Workspace</a>
+        <a href="StudentEngagementAnalytics.html" class="px-3 py-1.5 rounded bg-light-secondary text-light-on-secondary font-label text-label-md">Engagement Analytics</a>
+        <a href="../virtual-live-classroom/VirtualLiveClassroom.html" class="px-3 py-1.5 rounded text-light-primary-container hover:bg-light-on-primary/10 font-label text-label-md">Live Classroom</a>
+        <a href="../teacher-video-lectures/TeacherVideoManagement.html" class="px-3 py-1.5 rounded text-light-primary-container hover:bg-light-on-primary/10 font-label text-label-md">Video Lecture Management</a>
+        <a href="../study-material-library/StudyMaterialLibrary.html" class="px-3 py-1.5 rounded text-light-primary-container hover:bg-light-on-primary/10 font-label text-label-md">Study Materials</a>
+      </nav>
+    </div>
+
+    <div class="flex items-center gap-gutter-sm">
+      <img src="https://lh3.googleusercontent.com/aida/ALJJyrDsfnVPLaMoK2oRQZJzEEzACEfq3AO8md_o1uSa8BZwByCKlGpKQGN9XGLgf0fzGkicB4k4exOYC2o3rJl36wHCnoxGCzGrXEM59z4r8codaEUxnChAFeeoHLBLMsintvK56o81XhlBRm6JT1mieUOU28gNHhJS8Cvs0my6viMvQyb4lrO0JdzseGzsu7dgpphwCaECyyErSqWzRm1qFOHtQ_yRhg2d-WnGeAETYaSQ27lUMODSrL1e2a5U" alt="Dr. Rajeshwar Mishra" class="w-9 h-9 rounded-full object-cover object-top border border-light-primary-container shrink-0" data-stitch-original-src="f6b4aa269b1a8c20===../../uploads/professional-corporate-portrait-28f8ed.png">
+      <div>
+        <p data-design-text-token="label-md" class="font-label text-label-md">Dr. Rajeshwar Mishra</p>
+        <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-primary-container">Senior Biology Faculty</p>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-7xl mx-auto w-full flex-1 p-gutter-lg flex flex-col gap-gutter-lg">
+
+    <!-- Page Title & Batch Filter Controls -->
+    <section class="flex flex-wrap items-center justify-between gap-gutter-md">
+      <div>
+        <h1 data-design-text-token="headline-lg" class="font-headline text-headline-lg text-light-primary">Student Engagement Analytics Dashboard</h1>
+        <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant">Video lecture watch retention, practice activity completion, and early-warning drop-off risk scores</p>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-gutter-sm">
+        <select id="batch-filter" aria-label="Select Batch" class="rounded-lg border-light-outline-variant bg-light-surface-container-lowest font-body text-body-md text-light-primary focus:border-light-secondary focus:ring-light-secondary">
+          <option value="all">Class 12 Biology — Allalpatti (48)</option>
+          <option value="c11">Class 11 Biology — Sobhan (42)</option>
+          <option value="neet">NEET Foundation — Online (26)</option>
+        </select>
+        <select id="range-filter" aria-label="Select Time Range" class="rounded-lg border-light-outline-variant bg-light-surface-container-lowest font-body text-body-md text-light-primary focus:border-light-secondary focus:ring-light-secondary">
+          <option value="7d">Last 7 Days</option>
+          <option value="30d">Last 30 Days</option>
+        </select>
+      </div>
+    </section>
+
+    <!-- 4 KPI Summary Cards -->
+    <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-gutter-md items-stretch">
+      <article class="bg-light-surface-container-lowest rounded-lg p-gutter-lg border border-light-outline-variant/60 shadow-sm flex flex-col justify-between gap-gutter-sm">
+        <div class="flex items-center justify-between">
+          <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface-variant">Video Lecture Completion</span>
+          <span class="w-8 h-8 rounded-lg bg-light-secondary-container text-light-on-secondary-container flex items-center justify-center">
+            <span class="material-symbols-outlined text-title-md">smart_display</span>
+          </span>
+        </div>
+        <div class="flex items-baseline justify-between gap-2">
+          <span data-design-text-token="headline-lg" class="font-headline text-headline-lg text-light-primary tabular-nums">78.4%</span>
+          <span class="px-2 py-0.5 rounded-full bg-success-container text-on-success-container font-label text-label-sm">+4.2% wk</span>
+        </div>
+        <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Avg. 25.1 min watched per 32 min lecture</p>
+      </article>
+
+      <article class="bg-light-surface-container-lowest rounded-lg p-gutter-lg border border-light-outline-variant/60 shadow-sm flex flex-col justify-between gap-gutter-sm">
+        <div class="flex items-center justify-between">
+          <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface-variant">Practice Activity Rate</span>
+          <span class="w-8 h-8 rounded-lg bg-light-tertiary-container text-light-on-tertiary-container flex items-center justify-center">
+            <span class="material-symbols-outlined text-title-md">fact_check</span>
+          </span>
+        </div>
+        <div class="flex items-baseline justify-between gap-2">
+          <span data-design-text-token="headline-lg" class="font-headline text-headline-lg text-light-primary tabular-nums">82.1%</span>
+          <span class="px-2 py-0.5 rounded-full bg-light-tertiary-container text-light-on-tertiary-container font-label text-label-sm">4.6 drills/wk</span>
+        </div>
+        <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">394 of 480 assigned practice sets submitted</p>
+      </article>
+
+      <article class="bg-light-surface-container-lowest rounded-lg p-gutter-lg border border-light-outline-variant/60 shadow-sm flex flex-col justify-between gap-gutter-sm">
+        <div class="flex items-center justify-between">
+          <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface-variant">Avg. Drop-Off Timestamp</span>
+          <span class="w-8 h-8 rounded-lg bg-warning-container text-on-warning-container flex items-center justify-center">
+            <span class="material-symbols-outlined text-title-md">trending_down</span>
+          </span>
+        </div>
+        <div class="flex items-baseline justify-between gap-2">
+          <span data-design-text-token="headline-lg" class="font-headline text-headline-lg text-light-primary tabular-nums">18:40</span>
+          <span class="px-2 py-0.5 rounded-full bg-warning-container text-on-warning-container font-label text-label-sm">58% mark</span>
+        </div>
+        <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Peak exit occurs during complex derivations</p>
+      </article>
+
+      <article class="bg-light-surface-container-lowest rounded-lg p-gutter-lg border border-light-error/40 shadow-sm flex flex-col justify-between gap-gutter-sm">
+        <div class="flex items-center justify-between">
+          <span data-design-text-token="label-md" class="font-label text-label-md text-light-error">At-Risk Students Flagged</span>
+          <span class="w-8 h-8 rounded-lg bg-light-error-container text-light-on-error-container flex items-center justify-center">
+            <span class="material-symbols-outlined text-title-md">warning</span>
+          </span>
+        </div>
+        <div class="flex items-baseline justify-between gap-2">
+          <span data-design-text-token="headline-lg" class="font-headline text-headline-lg text-light-error tabular-nums">7 Students</span>
+          <span class="px-2 py-0.5 rounded-full bg-light-error-container text-light-on-error-container font-label text-label-sm">3 Critical</span>
+        </div>
+        <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">3 Critical Risk (&gt;80) • 4 Moderate Risk</p>
+      </article>
+    </section>
+
+    <!-- Middle Row: Engagement Retention Chart + Immediate Intervention Callouts -->
+    <section class="grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-start">
+
+      <!-- Left: Video & Practice Engagement + Drop-Off Curve -->
+      <div class="lg:col-span-7 bg-light-surface-container-lowest rounded-xl p-gutter-lg border border-light-outline-variant/60 shadow-sm flex flex-col gap-gutter-md">
+        <div class="flex flex-wrap items-center justify-between gap-gutter-sm border-b border-light-outline-variant/40 pb-gutter-sm">
+          <div>
+            <h2 data-design-text-token="title-lg" class="font-title text-title-lg text-light-primary">Lecture Retention &amp; Practice Drop-Off</h2>
+            <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Percentage of batch remaining engaged across lecture segments and follow-up drills</p>
+          </div>
+          <div class="flex items-center gap-gutter-md font-label text-label-sm">
+            <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded bg-light-secondary"></span>Video Watch %</span>
+            <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded bg-light-tertiary"></span>Practice %</span>
+          </div>
+        </div>
+
+        <!-- Bar & Drop-Off Breakdown -->
+        <div class="flex flex-col gap-gutter-md py-gutter-xs">
+          <div class="flex flex-col gap-1.5">
+            <div class="flex items-center justify-between font-label text-label-sm">
+              <span class="text-light-primary">00:00 – 08:00 • Concept Intro (Mendel&#39;s Laws)</span>
+              <span class="font-mono text-light-secondary tabular-nums">96% Watch • 92% Practice</span>
+            </div>
+            <div class="w-full h-3 rounded-full bg-light-surface-container overflow-hidden flex">
+              <div class="h-full bg-light-secondary" style="width: 96%"></div>
+            </div>
+            <div class="w-full h-2 rounded-full bg-light-surface-container overflow-hidden flex">
+              <div class="h-full bg-light-tertiary" style="width: 92%"></div>
+            </div>
+          </div>
+
+          <div class="flex flex-col gap-1.5">
+            <div class="flex items-center justify-between font-label text-label-sm">
+              <span class="text-light-primary">08:00 – 16:00 • Dihybrid Punnett Derivation</span>
+              <span class="font-mono text-light-secondary tabular-nums">81% Watch • 76% Practice</span>
+            </div>
+            <div class="w-full h-3 rounded-full bg-light-surface-container overflow-hidden flex">
+              <div class="h-full bg-light-secondary" style="width: 81%"></div>
+            </div>
+            <div class="w-full h-2 rounded-full bg-light-surface-container overflow-hidden flex">
+              <div class="h-full bg-light-tertiary" style="width: 76%"></div>
+            </div>
+          </div>
+
+          <div class="flex flex-col gap-1.5 p-gutter-sm rounded-lg bg-warning-container/30 border border-warning/30">
+            <div class="flex items-center justify-between font-label text-label-sm">
+              <span class="text-on-warning-container flex items-center gap-1.5">
+                <span class="material-symbols-outlined text-title-md text-warning">warning</span>
+                16:00 – 24:00 • Linkage &amp; Recombination (High Drop-Off Zone)
+              </span>
+              <span class="font-mono text-warning tabular-nums">58% Watch • 52% Practice</span>
+            </div>
+            <div class="w-full h-3 rounded-full bg-light-surface-container overflow-hidden flex">
+              <div class="h-full bg-warning" style="width: 58%"></div>
+            </div>
+            <div class="w-full h-2 rounded-full bg-light-surface-container overflow-hidden flex">
+              <div class="h-full bg-light-tertiary" style="width: 52%"></div>
+            </div>
+          </div>
+
+          <div class="flex flex-col gap-1.5">
+            <div class="flex items-center justify-between font-label text-label-sm">
+              <span class="text-light-primary">24:00 – 32:00 • Pedigree Case Studies &amp; Summary</span>
+              <span class="font-mono text-light-secondary tabular-nums">54% Watch • 49% Practice</span>
+            </div>
+            <div class="w-full h-3 rounded-full bg-light-surface-container overflow-hidden flex">
+              <div class="h-full bg-light-secondary" style="width: 54%"></div>
+            </div>
+            <div class="w-full h-2 rounded-full bg-light-surface-container overflow-hidden flex">
+              <div class="h-full bg-light-tertiary" style="width: 49%"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right: Clear Callouts for Students Needing Intervention -->
+      <aside class="lg:col-span-5 bg-light-surface-container-lowest rounded-xl p-gutter-lg border border-light-error/40 shadow-sm flex flex-col gap-gutter-md">
+        <div class="flex items-center justify-between border-b border-light-outline-variant/40 pb-gutter-sm">
+          <div class="flex items-center gap-2">
+            <span class="material-symbols-outlined text-title-lg text-light-error" style="font-variation-settings: &#39;FILL&#39; 1;">notifications_active</span>
+            <h2 data-design-text-token="title-lg" class="font-title text-title-lg text-light-primary">Needs Immediate Intervention</h2>
+          </div>
+          <span class="px-2.5 py-0.5 rounded-full bg-light-error-container text-light-on-error-container font-label text-label-sm">3 Urgent</span>
+        </div>
+
+        <div class="flex flex-col gap-gutter-sm">
+          <!-- Callout 1 -->
+          <div class="p-gutter-md rounded-lg bg-light-error-container/35 border border-light-error/30 flex flex-col gap-1.5">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2">
+                <span class="w-2.5 h-2.5 rounded-full bg-light-error shrink-0"></span>
+                <span data-design-text-token="label-lg" class="font-label text-label-lg text-light-primary">Karan Verma (ERI-2026-0419)</span>
+              </div>
+              <span class="px-2 py-0.5 rounded bg-light-error text-light-on-error font-mono text-mono-sm tabular-nums">Risk 92/100</span>
+            </div>
+            <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface">Dropped off at <strong>07:45</strong> in 3 consecutive lectures; <strong>0/4</strong> practice drills completed this week.</p>
+            <div class="flex items-center justify-end gap-2 pt-1">
+              <button type="button" data-student="Karan Verma" class="intervene-btn px-3 py-1 rounded bg-light-error text-light-on-error font-label text-label-sm cursor-pointer">Send Intervention Alert</button>
+            </div>
+          </div>
+
+          <!-- Callout 2 -->
+          <div class="p-gutter-md rounded-lg bg-light-error-container/35 border border-light-error/30 flex flex-col gap-1.5">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2">
+                <span class="w-2.5 h-2.5 rounded-full bg-light-error shrink-0"></span>
+                <span data-design-text-token="label-lg" class="font-label text-label-lg text-light-primary">Rohan Das (ERI-2026-0432)</span>
+              </div>
+              <span class="px-2 py-0.5 rounded bg-light-error text-light-on-error font-mono text-mono-sm tabular-nums">Risk 86/100</span>
+            </div>
+            <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface">Video watch rate fell from 82% to <strong>34%</strong>; skipped last 2 chapter practice quizzes.</p>
+            <div class="flex items-center justify-end gap-2 pt-1">
+              <button type="button" data-student="Rohan Das" class="intervene-btn px-3 py-1 rounded bg-light-error text-light-on-error font-label text-label-sm cursor-pointer">Send Intervention Alert</button>
+            </div>
+          </div>
+
+          <!-- Callout 3 -->
+          <div class="p-gutter-md rounded-lg bg-warning-container/40 border border-warning/30 flex flex-col gap-1.5">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2">
+                <span class="w-2.5 h-2.5 rounded-full bg-warning shrink-0"></span>
+                <span data-design-text-token="label-lg" class="font-label text-label-lg text-light-primary">Meera Singh (ERI-2026-0395)</span>
+              </div>
+              <span class="px-2 py-0.5 rounded bg-warning text-on-warning font-mono text-mono-sm tabular-nums">Risk 74/100</span>
+            </div>
+            <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface">Consistent drop-off at <strong>16:20</strong> on numerical genetics; 45% accuracy on practice drills.</p>
+            <div class="flex items-center justify-end gap-2 pt-1">
+              <button type="button" data-student="Meera Singh" class="intervene-btn px-3 py-1 rounded bg-warning text-on-warning font-label text-label-sm cursor-pointer">Assign Remedial Drill</button>
+            </div>
+          </div>
+        </div>
+
+        <p id="intervention-feedback" data-design-text-token="body-sm" class="hidden font-body text-body-sm text-success bg-success-container px-3 py-2 rounded-lg"></p>
+      </aside>
+    </section>
+
+    <!-- Bottom Row: Student Engagement & Risk Score Table -->
+    <section class="bg-light-surface-container-lowest rounded-xl border border-light-outline-variant/60 shadow-sm overflow-hidden">
+      <div class="px-gutter-lg py-gutter-md border-b border-light-outline-variant/40 flex flex-wrap items-center justify-between gap-gutter-md">
+        <div>
+          <h2 data-design-text-token="title-lg" class="font-title text-title-lg text-light-primary">Student Drop-Off &amp; Risk Score Roster</h2>
+          <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Sorted by drop-off risk score to surface students needing faculty follow-up</p>
+        </div>
+
+        <div class="flex items-center gap-1.5" id="risk-filter-group">
+          <button type="button" data-risk="all" class="px-3 py-1.5 rounded-lg bg-light-secondary text-light-on-secondary font-label text-label-sm cursor-pointer">All (6)</button>
+          <button type="button" data-risk="critical" class="px-3 py-1.5 rounded-lg bg-light-surface-container text-light-on-surface-variant font-label text-label-sm cursor-pointer">Critical Risk</button>
+          <button type="button" data-risk="moderate" class="px-3 py-1.5 rounded-lg bg-light-surface-container text-light-on-surface-variant font-label text-label-sm cursor-pointer">Moderate Risk</button>
+          <button type="button" data-risk="low" class="px-3 py-1.5 rounded-lg bg-light-surface-container text-light-on-surface-variant font-label text-label-sm cursor-pointer">On Track</button>
+        </div>
+      </div>
+
+      <div class="overflow-x-auto">
+        <table class="w-full text-left border-collapse">
+          <thead>
+            <tr class="bg-light-surface-container-low border-b border-light-outline-variant/40 font-label text-label-sm text-light-on-surface-variant">
+              <th class="px-gutter-lg py-3">Student</th>
+              <th class="px-gutter-md py-3">Video Watch %</th>
+              <th class="px-gutter-md py-3">Avg Drop-Off</th>
+              <th class="px-gutter-md py-3">Practice Drills</th>
+              <th class="px-gutter-md py-3">Risk Score</th>
+              <th class="px-gutter-md py-3">Alert Status</th>
+              <th class="px-gutter-lg py-3 text-right">Intervention</th>
+            </tr>
+          </thead>
+          <tbody id="engagement-table-body" class="divide-y divide-light-outline-variant/40 font-body text-body-md">
+            <tr data-risk-tier="critical" class="hover:bg-light-surface-container-low/60">
+              <td class="px-gutter-lg py-3">
+                <p class="font-medium text-light-primary">Karan Verma</p>
+                <p class="font-mono text-mono-sm text-light-on-surface-variant">ERI-2026-0419</p>
+              </td>
+              <td class="px-gutter-md py-3 font-mono tabular-nums text-light-error">28%</td>
+              <td class="px-gutter-md py-3 font-mono tabular-nums">07:45 / 32:00</td>
+              <td class="px-gutter-md py-3 font-mono tabular-nums">0 / 4</td>
+              <td class="px-gutter-md py-3">
+                <div class="flex items-center gap-2">
+                  <div class="w-20 h-2 rounded-full bg-light-surface-container overflow-hidden"><div class="h-full bg-light-error" style="width: 92%"></div></div>
+                  <span class="font-mono text-mono-sm text-light-error tabular-nums">92</span>
+                </div>
+              </td>
+              <td class="px-gutter-md py-3"><span class="px-2.5 py-0.5 rounded-full bg-light-error-container text-light-on-error-container font-label text-label-sm">Critical Risk</span></td>
+              <td class="px-gutter-lg py-3 text-right"><button type="button" data-student="Karan Verma" class="intervene-btn px-3 py-1 rounded bg-light-error text-light-on-error font-label text-label-sm cursor-pointer">Schedule 1-on-1</button></td>
+            </tr>
+
+            <tr data-risk-tier="critical" class="hover:bg-light-surface-container-low/60">
+              <td class="px-gutter-lg py-3">
+                <p class="font-medium text-light-primary">Rohan Das</p>
+                <p class="font-mono text-mono-sm text-light-on-surface-variant">ERI-2026-0432</p>
+              </td>
+              <td class="px-gutter-md py-3 font-mono tabular-nums text-light-error">34%</td>
+              <td class="px-gutter-md py-3 font-mono tabular-nums">10:50 / 32:00</td>
+              <td class="px-gutter-md py-3 font-mono tabular-nums">1 / 4</td>
+              <td class="px-gutter-md py-3">
+                <div class="flex items-center gap-2">
+                  <div class="w-20 h-2 rounded-full bg-light-surface-container overflow-hidden"><div class="h-full bg-light-error" style="width: 86%"></div></div>
+                  <span class="font-mono text-mono-sm text-light-error tabular-nums">86</span>
+                </div>
+              </td>
+              <td class="px-gutter-md py-3"><span class="px-2.5 py-0.5 rounded-full bg-light-error-container text-light-on-error-container font-label text-label-sm">Critical Risk</span></td>
+              <td class="px-gutter-lg py-3 text-right"><button type="button" data-student="Rohan Das" class="intervene-btn px-3 py-1 rounded bg-light-error text-light-on-error font-label text-label-sm cursor-pointer">Schedule 1-on-1</button></td>
+            </tr>
+
+            <tr data-risk-tier="moderate" class="hover:bg-light-surface-container-low/60">
+              <td class="px-gutter-lg py-3">
+                <p class="font-medium text-light-primary">Meera Singh</p>
+                <p class="font-mono text-mono-sm text-light-on-surface-variant">ERI-2026-0395</p>
+              </td>
+              <td class="px-gutter-md py-3 font-mono tabular-nums text-warning">51%</td>
+              <td class="px-gutter-md py-3 font-mono tabular-nums">16:20 / 32:00</td>
+              <td class="px-gutter-md py-3 font-mono tabular-nums">2 / 4</td>
+              <td class="px-gutter-md py-3">
+                <div class="flex items-center gap-2">
+                  <div class="w-20 h-2 rounded-full bg-light-surface-container overflow-hidden"><div class="h-full bg-warning" style="width: 74%"></div></div>
+                  <span class="font-mono text-mono-sm text-warning tabular-nums">74</span>
+                </div>
+              </td>
+              <td class="px-gutter-md py-3"><span class="px-2.5 py-0.5 rounded-full bg-warning-container text-on-warning-container font-label text-label-sm">Moderate Risk</span></td>
+              <td class="px-gutter-lg py-3 text-right"><button type="button" data-student="Meera Singh" class="intervene-btn px-3 py-1 rounded bg-warning text-on-warning font-label text-label-sm cursor-pointer">Send Reminder</button></td>
+            </tr>
+
+            <tr data-risk-tier="moderate" class="hover:bg-light-surface-container-low/60">
+              <td class="px-gutter-lg py-3">
+                <p class="font-medium text-light-primary">Aditya Thakur</p>
+                <p class="font-mono text-mono-sm text-light-on-surface-variant">ERI-2026-0411</p>
+              </td>
+              <td class="px-gutter-md py-3 font-mono tabular-nums text-warning">59%</td>
+              <td class="px-gutter-md py-3 font-mono tabular-nums">18:55 / 32:00</td>
+              <td class="px-gutter-md py-3 font-mono tabular-nums">2 / 4</td>
+              <td class="px-gutter-md py-3">
+                <div class="flex items-center gap-2">
+                  <div class="w-20 h-2 rounded-full bg-light-surface-container overflow-hidden"><div class="h-full bg-warning" style="width: 62%"></div></div>
+                  <span class="font-mono text-mono-sm text-warning tabular-nums">62</span>
+                </div>
+              </td>
+              <td class="px-gutter-md py-3"><span class="px-2.5 py-0.5 rounded-full bg-warning-container text-on-warning-container font-label text-label-sm">Moderate Risk</span></td>
+              <td class="px-gutter-lg py-3 text-right"><button type="button" data-student="Aditya Thakur" class="intervene-btn px-3 py-1 rounded bg-warning text-on-warning font-label text-label-sm cursor-pointer">Send Reminder</button></td>
+            </tr>
+
+            <tr data-risk-tier="low" class="hover:bg-light-surface-container-low/60">
+              <td class="px-gutter-lg py-3">
+                <p class="font-medium text-light-primary">Priya Kumari</p>
+                <p class="font-mono text-mono-sm text-light-on-surface-variant">ERI-2026-0401</p>
+              </td>
+              <td class="px-gutter-md py-3 font-mono tabular-nums text-success">92%</td>
+              <td class="px-gutter-md py-3 font-mono tabular-nums">29:30 / 32:00</td>
+              <td class="px-gutter-md py-3 font-mono tabular-nums">4 / 4</td>
+              <td class="px-gutter-md py-3">
+                <div class="flex items-center gap-2">
+                  <div class="w-20 h-2 rounded-full bg-light-surface-container overflow-hidden"><div class="h-full bg-success" style="width: 14%"></div></div>
+                  <span class="font-mono text-mono-sm text-success tabular-nums">14</span>
+                </div>
+              </td>
+              <td class="px-gutter-md py-3"><span class="px-2.5 py-0.5 rounded-full bg-success-container text-on-success-container font-label text-label-sm">On Track</span></td>
+              <td class="px-gutter-lg py-3 text-right"><span class="font-label text-label-sm text-light-on-surface-variant">No Action</span></td>
+            </tr>
+
+            <tr data-risk-tier="low" class="hover:bg-light-surface-container-low/60">
+              <td class="px-gutter-lg py-3">
+                <p class="font-medium text-light-primary">Ananya Jha</p>
+                <p class="font-mono text-mono-sm text-light-on-surface-variant">ERI-2026-0389</p>
+              </td>
+              <td class="px-gutter-md py-3 font-mono tabular-nums text-success">97%</td>
+              <td class="px-gutter-md py-3 font-mono tabular-nums">31:15 / 32:00</td>
+              <td class="px-gutter-md py-3 font-mono tabular-nums">4 / 4</td>
+              <td class="px-gutter-md py-3">
+                <div class="flex items-center gap-2">
+                  <div class="w-20 h-2 rounded-full bg-light-surface-container overflow-hidden"><div class="h-full bg-success" style="width: 8%"></div></div>
+                  <span class="font-mono text-mono-sm text-success tabular-nums">08</span>
+                </div>
+              </td>
+              <td class="px-gutter-md py-3"><span class="px-2.5 py-0.5 rounded-full bg-success-container text-on-success-container font-label text-label-sm">On Track</span></td>
+              <td class="px-gutter-lg py-3 text-right"><span class="font-label text-label-sm text-light-on-surface-variant">No Action</span></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+  </main>
+
+  <script>
+    (function () {
+      const filterButtons = document.querySelectorAll('#risk-filter-group button');
+      const rows = document.querySelectorAll('#engagement-table-body tr');
+      const feedbackEl = document.getElementById('intervention-feedback');
+
+      filterButtons.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          const tier = btn.getAttribute('data-risk');
+          filterButtons.forEach(function (b) {
+            b.className = 'px-3 py-1.5 rounded-lg bg-light-surface-container text-light-on-surface-variant font-label text-label-sm cursor-pointer';
+          });
+          btn.className = 'px-3 py-1.5 rounded-lg bg-light-secondary text-light-on-secondary font-label text-label-sm cursor-pointer';
+
+          rows.forEach(function (row) {
+            if (tier === 'all' || row.getAttribute('data-risk-tier') === tier) {
+              row.classList.remove('hidden');
+            } else {
+              row.classList.add('hidden');
+            }
+          });
+        });
+      });
+
+      document.querySelectorAll('.intervene-btn').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          const student = btn.getAttribute('data-student');
+          feedbackEl.textContent = 'Intervention notice & remedial study plan dispatched to ' + student + ' and parent contact.';
+          feedbackEl.classList.remove('hidden');
+          btn.textContent = 'Sent';
+        });
+      });
+    })();
+  </script>
+
+
+</body></html>

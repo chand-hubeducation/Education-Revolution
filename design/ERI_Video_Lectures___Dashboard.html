@@ -1,0 +1,474 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ERI Video Lectures — Dashboard</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="1eb2f525bfa9445d===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'success': '#15803D',
+        'on-success': '#FFFFFF',
+        'success-container': '#DCFCE7',
+        'on-success-container': '#14532D',
+        'warning': '#B45309',
+        'on-warning': '#FFFFFF',
+        'warning-container': '#FEF3C7',
+        'on-warning-container': '#78350F',
+        'light-primary': '#0F294A',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#D5E3FF',
+        'light-on-primary-container': '#001B3B',
+        'light-secondary': '#1D4ED8',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#DCE1FF',
+        'light-on-secondary-container': '#001551',
+        'light-tertiary': '#5A00C6',
+        'light-on-tertiary': '#FFFFFF',
+        'light-tertiary-container': '#EADDFF',
+        'light-on-tertiary-container': '#25005A',
+        'light-error': '#BA1A1A',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FFDAD6',
+        'light-on-error-container': '#93000A',
+        'light-background': '#F5F7FA',
+        'light-on-background': '#1B1B1E',
+        'light-surface': '#FAF9FC',
+        'light-surface-dim': '#DBD9DD',
+        'light-surface-bright': '#FFFFFF',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#F5F3F6',
+        'light-surface-container': '#EFEDF1',
+        'light-surface-container-high': '#E9E7EB',
+        'light-surface-container-highest': '#E3E2E5',
+        'light-on-surface': '#1B1B1E',
+        'light-surface-variant': '#E0E2EB',
+        'light-on-surface-variant': '#44474E',
+        'light-outline': '#74777F',
+        'light-outline-variant': '#C4C6CF',
+        'light-inverse-surface': '#2F3033',
+        'light-inverse-on-surface': '#F2F0F3',
+        'light-inverse-primary': '#B0C8F1',
+        'dark-primary': '#B0C8F1',
+        'dark-on-primary': '#183152',
+        'dark-primary-container': '#0F294A',
+        'dark-on-primary-container': '#D5E3FF',
+        'dark-secondary': '#B7C4FF',
+        'dark-on-secondary': '#002682',
+        'dark-secondary-container': '#0039B5',
+        'dark-on-secondary-container': '#DCE1FF',
+        'dark-tertiary': '#D2BBFF',
+        'dark-on-tertiary': '#3F008E',
+        'dark-tertiary-container': '#35007B',
+        'dark-on-tertiary-container': '#EADDFF',
+        'dark-error': '#FFB4AB',
+        'dark-on-error': '#690005',
+        'dark-error-container': '#93000A',
+        'dark-on-error-container': '#FFDAD6',
+        'dark-background': '#121316',
+        'dark-on-background': '#E3E2E5',
+        'dark-surface': '#121316',
+        'dark-surface-dim': '#121316',
+        'dark-surface-bright': '#38393C',
+        'dark-surface-container-lowest': '#0D0E11',
+        'dark-surface-container-low': '#1B1B1E',
+        'dark-surface-container': '#1F2022',
+        'dark-surface-container-high': '#292A2D',
+        'dark-surface-container-highest': '#343537',
+        'dark-on-surface': '#E3E2E5',
+        'dark-surface-variant': '#44474E',
+        'dark-on-surface-variant': '#C4C6CF',
+        'dark-outline': '#8E9199',
+        'dark-outline-variant': '#44474E',
+        'dark-inverse-surface': '#E3E2E5',
+        'dark-inverse-on-surface': '#2F3033',
+        'dark-inverse-primary': '#485F83',
+      },
+      borderRadius: {
+        'sm': '4px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '48px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Alata"', 'sans-serif'],
+        'headline': ['"Alata"', 'sans-serif'],
+        'title': ['"Instrument Sans"', 'sans-serif'],
+        'body': ['"Instrument Sans"', 'sans-serif'],
+        'label': ['"Instrument Sans"', 'sans-serif'],
+        'mono': ['"Spline Sans Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['48px', { lineHeight: '56px', letterSpacing: '-0.5px', fontWeight: '400' }],
+        'display-lg-mobile': ['32px', { lineHeight: '40px', letterSpacing: '-0.25px', fontWeight: '400' }],
+        'display-md': ['36px', { lineHeight: '44px', letterSpacing: '-0.25px', fontWeight: '400' }],
+        'display-md-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.15px', fontWeight: '400' }],
+        'headline-lg': ['28px', { lineHeight: '36px', letterSpacing: '0px', fontWeight: '400' }],
+        'headline-md': ['22px', { lineHeight: '28px', letterSpacing: '0px', fontWeight: '400' }],
+        'title-lg': ['18px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '600' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.3px', fontWeight: '600' }],
+        'mono-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '220ms',
+        'surface-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Alata&amp;family=Instrument+Sans:wght@400;500;600;700&amp;family=Spline+Sans+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>.material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }</style>
+</head>
+<body class="bg-light-background text-light-on-background font-body min-h-screen flex">
+
+  <!-- Video Lectures Sidebar -->
+  <aside class="w-64 shrink-0 bg-light-primary text-light-on-primary min-h-screen hidden lg:flex flex-col justify-between border-r border-light-outline-variant/20">
+    <div class="p-gutter-md flex flex-col gap-gutter-lg">
+      <a href="../public-homepage/PublicHomepage.html" class="flex items-center gap-gutter-sm px-2 py-1">
+        <img src="https://lh3.googleusercontent.com/aida/ALJJyrDyJKIXWDBe4hg9ef5LKlZljXyQShGspqdCfUXmHkcjeRzmnvHlekj6CrzhNybpJHy7wwBftBZT7c5veF8rTvuPZSO-1KmRC4QRYcyJXH8NA8UTvvYxBHjhrImo6nPs4o2Znak-WuW89giQ3j-_uKVHFzPgT9XBbgLkdHRb2yvj11DS_myUPdTAr2Zc_DQsYnQY7F03Jvw9DAMT2OVbEu-F_QkiZ05U0gxdP-zn-kouVS7A5TdR38lTVJi4" alt="Education Revolution Institute Logo" class="w-10 h-10 rounded-md object-contain bg-light-surface-container-lowest p-0.5 shrink-0" data-stitch-original-src="005c5df2143fceb0===../../uploads/whatsapp-image-2026-07-04-at-11-12-27-am-404e62.jpg">
+        <div>
+          <span data-design-text-token="label-lg" class="font-headline text-label-lg block leading-tight">ERI VIDEO PORTAL</span>
+          <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-primary-container block">CLASSES 4–12 LEARNING</span>
+        </div>
+      </a>
+
+      <nav class="flex flex-col gap-1" aria-label="Video Lectures navigation">
+        <a href="VideoLecturesDashboard.html" class="flex items-center gap-gutter-sm px-3 py-2 rounded bg-light-secondary text-light-on-secondary font-label text-label-md">
+          <span class="material-symbols-outlined text-title-md">ondemand_video</span><span data-design-text-token="label-md">Video Lectures</span>
+        </a>
+        <a href="VideoLecturePlayer.html" class="flex items-center gap-gutter-sm px-3 py-2 rounded text-light-primary-container hover:bg-light-on-primary/10 font-label text-label-md">
+          <span class="material-symbols-outlined text-title-md">play_circle</span><span data-design-text-token="label-md">Watch &amp; Practice</span>
+        </a>
+        <a href="StudentVideoAnalytics.html" class="flex items-center gap-gutter-sm px-3 py-2 rounded text-light-primary-container hover:bg-light-on-primary/10 font-label text-label-md">
+          <span class="material-symbols-outlined text-title-md">analytics</span><span data-design-text-token="label-md">Learning Analytics</span>
+        </a>
+        <a href="../virtual-science-lab/VirtualScienceLabDashboard.html" class="flex items-center gap-gutter-sm px-3 py-2 rounded text-light-primary-container hover:bg-light-on-primary/10 font-label text-label-md">
+          <span class="material-symbols-outlined text-title-md">science</span><span data-design-text-token="label-md">Science Lab</span>
+        </a>
+      </nav>
+
+      <div class="pt-gutter-md border-t border-light-on-primary/15 flex flex-col gap-1">
+        <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-primary-container px-3 mb-1">PORTALS</span>
+        <a href="../student-portal/StudentPortal.html" class="flex items-center gap-gutter-sm px-3 py-2 rounded text-light-primary-container hover:bg-light-on-primary/10 font-label text-label-md">
+          <span class="material-symbols-outlined text-title-md">school</span><span data-design-text-token="label-md">Student Portal</span>
+        </a>
+        <a href="../international-portal/InternationalStudentDashboard.html" class="flex items-center gap-gutter-sm px-3 py-2 rounded text-light-primary-container hover:bg-light-on-primary/10 font-label text-label-md">
+          <span class="material-symbols-outlined text-title-md">public</span><span data-design-text-token="label-md">International Portal</span>
+        </a>
+      </div>
+    </div>
+  </aside>
+
+  <div class="flex-1 flex flex-col min-w-0">
+    <header class="bg-light-surface-container-lowest border-b border-light-outline-variant/60 px-gutter-lg py-gutter-md flex flex-wrap items-center justify-between gap-gutter-md">
+      <div>
+        <h1 data-design-text-token="headline-md" class="font-headline text-headline-md text-light-primary">Video Lectures &amp; Smart Practice</h1>
+        <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Class → Subject → Chapter → Topic → Lecture → Notes → MCQs &amp; Subjective Practice</p>
+      </div>
+      <div class="flex flex-wrap items-center gap-gutter-sm">
+        <select id="vl-enrollment-filter" aria-label="Enrollment Track" class="rounded border-light-outline-variant bg-light-surface text-body-sm py-2">
+          <option value="all">Domestic (CBSE / ICSE)</option>
+          <option value="intl">International (IGCSE / A-Level)</option>
+        </select>
+        <a href="StudentVideoAnalytics.html" data-component-id="button-with-icon" data-component-type="button" data-component-variant="with-icon" class="inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-2.5 rounded bg-light-primary text-light-on-primary hover:bg-light-secondary transition-colors duration-state-change shadow-sm cursor-pointer">
+          <span class="material-symbols-outlined text-[18px]" aria-hidden="true">insights</span>
+          <span data-design-text-token="label-lg" class="font-label text-label-lg">My Analytics</span>
+        </a>
+      </div>
+    </header>
+
+    <main class="p-gutter-lg max-w-7xl w-full mx-auto flex flex-col gap-gutter-lg">
+
+      <!-- Overall Progress & Continue Watching -->
+      <section class="grid grid-cols-1 lg:grid-cols-12 gap-gutter-md items-stretch">
+        <article class="lg:col-span-5 bg-light-primary text-light-on-primary rounded-lg p-gutter-lg flex flex-col justify-between gap-gutter-md">
+          <div class="flex items-center justify-between">
+            <span class="px-2.5 py-0.5 rounded-full bg-light-tertiary text-light-on-tertiary font-label text-label-sm">CONTINUE WATCHING</span>
+            <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-primary-container tabular-nums">14:22 / 28:40</span>
+          </div>
+          <div>
+            <h2 data-design-text-token="title-lg" class="font-title text-title-lg">Chemical Bonding &amp; Molecular Geometry</h2>
+            <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-primary-container mt-1">Class 10 Science • Ch. 4 • Chand Sir</p>
+          </div>
+          <div class="w-full h-2 rounded-full bg-light-on-primary/20 overflow-hidden">
+            <div class="w-1/2 h-2 bg-light-secondary rounded-full"></div>
+          </div>
+          <a href="VideoLecturePlayer.html" class="inline-flex items-center justify-center gap-1 px-gutter-md py-2 rounded bg-light-secondary text-light-on-secondary font-label text-label-md">
+            <span class="material-symbols-outlined text-[18px]">play_arrow</span><span>Resume Lecture</span>
+          </a>
+        </article>
+
+        <article class="lg:col-span-7 bg-light-surface-container-lowest rounded-lg p-gutter-lg border border-light-outline-variant/60 shadow-sm flex flex-col justify-between gap-gutter-md">
+          <div class="flex flex-wrap items-center justify-between gap-gutter-sm">
+            <div>
+              <h2 data-design-text-token="title-lg" class="font-title text-title-lg text-light-primary">Overall Learning Progress</h2>
+              <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Watch Lecture → Study Notes → Attempt MCQs → Submit Subjective → Complete</p>
+            </div>
+            <span data-design-text-token="display-md" class="font-display text-display-md text-light-secondary tabular-nums">68%</span>
+          </div>
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-gutter-sm">
+            <div class="p-gutter-sm rounded bg-light-surface-container-low">
+              <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant block">Completed</span>
+              <span data-design-text-token="title-md" class="font-title text-title-md text-success tabular-nums">24 / 35</span>
+            </div>
+            <div class="p-gutter-sm rounded bg-light-surface-container-low">
+              <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant block">In Progress</span>
+              <span data-design-text-token="title-md" class="font-title text-title-md text-light-secondary tabular-nums">5</span>
+            </div>
+            <div class="p-gutter-sm rounded bg-light-surface-container-low">
+              <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant block">Practice Pending</span>
+              <span data-design-text-token="title-md" class="font-title text-title-md text-warning tabular-nums">4</span>
+            </div>
+            <div class="p-gutter-sm rounded bg-light-surface-container-low">
+              <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant block">Eval Pending</span>
+              <span data-design-text-token="title-md" class="font-title text-title-md text-light-tertiary tabular-nums">2</span>
+            </div>
+          </div>
+        </article>
+      </section>
+
+      <!-- Class Selection (4–12) & Subject Filter -->
+      <section class="bg-light-surface-container-lowest rounded-lg p-gutter-lg border border-light-outline-variant/60 shadow-sm flex flex-col gap-gutter-md">
+        <div class="flex flex-wrap items-center justify-between gap-gutter-md">
+          <h2 data-design-text-token="title-md" class="font-title text-title-md text-light-primary">Browse by Class (4–12) &amp; Subject</h2>
+          <input id="vl-search" type="search" placeholder="Search chapter, topic, or keyword..." aria-label="Search lectures" class="w-full sm:w-72 rounded border-light-outline-variant bg-light-surface text-body-sm py-2">
+        </div>
+
+        <div class="flex flex-wrap gap-gutter-xs" role="group" aria-label="Class Filter">
+          <button type="button" data-vl-class="all" class="vl-class-btn px-3 py-1.5 rounded-full bg-light-primary text-light-on-primary font-label text-label-sm cursor-pointer">All Classes</button>
+          <button type="button" data-vl-class="4" class="vl-class-btn px-3 py-1.5 rounded-full bg-light-surface-container text-light-on-surface font-label text-label-sm cursor-pointer">Class 4</button>
+          <button type="button" data-vl-class="5" class="vl-class-btn px-3 py-1.5 rounded-full bg-light-surface-container text-light-on-surface font-label text-label-sm cursor-pointer">Class 5</button>
+          <button type="button" data-vl-class="6" class="vl-class-btn px-3 py-1.5 rounded-full bg-light-surface-container text-light-on-surface font-label text-label-sm cursor-pointer">Class 6</button>
+          <button type="button" data-vl-class="7" class="vl-class-btn px-3 py-1.5 rounded-full bg-light-surface-container text-light-on-surface font-label text-label-sm cursor-pointer">Class 7</button>
+          <button type="button" data-vl-class="8" class="vl-class-btn px-3 py-1.5 rounded-full bg-light-surface-container text-light-on-surface font-label text-label-sm cursor-pointer">Class 8</button>
+          <button type="button" data-vl-class="9" class="vl-class-btn px-3 py-1.5 rounded-full bg-light-surface-container text-light-on-surface font-label text-label-sm cursor-pointer">Class 9</button>
+          <button type="button" data-vl-class="10" class="vl-class-btn px-3 py-1.5 rounded-full bg-light-surface-container text-light-on-surface font-label text-label-sm cursor-pointer">Class 10</button>
+          <button type="button" data-vl-class="11" class="vl-class-btn px-3 py-1.5 rounded-full bg-light-surface-container text-light-on-surface font-label text-label-sm cursor-pointer">Class 11</button>
+          <button type="button" data-vl-class="12" class="vl-class-btn px-3 py-1.5 rounded-full bg-light-surface-container text-light-on-surface font-label text-label-sm cursor-pointer">Class 12</button>
+        </div>
+
+        <div class="flex flex-wrap gap-gutter-xs" role="group" aria-label="Subject Filter">
+          <button type="button" data-vl-sub="all" class="vl-sub-btn px-3 py-1.5 rounded bg-light-secondary text-light-on-secondary font-label text-label-sm cursor-pointer">All Subjects</button>
+          <button type="button" data-vl-sub="Mathematics" class="vl-sub-btn px-3 py-1.5 rounded bg-light-surface-container text-light-on-surface font-label text-label-sm cursor-pointer">Mathematics (4–10)</button>
+          <button type="button" data-vl-sub="Science" class="vl-sub-btn px-3 py-1.5 rounded bg-light-surface-container text-light-on-surface font-label text-label-sm cursor-pointer">Science (4–10)</button>
+          <button type="button" data-vl-sub="English" class="vl-sub-btn px-3 py-1.5 rounded bg-light-surface-container text-light-on-surface font-label text-label-sm cursor-pointer">English (4–10)</button>
+          <button type="button" data-vl-sub="Social Science" class="vl-sub-btn px-3 py-1.5 rounded bg-light-surface-container text-light-on-surface font-label text-label-sm cursor-pointer">Social Science (4–10)</button>
+          <button type="button" data-vl-sub="Physics" class="vl-sub-btn px-3 py-1.5 rounded bg-light-surface-container text-light-on-surface font-label text-label-sm cursor-pointer">Physics (11–12)</button>
+          <button type="button" data-vl-sub="Chemistry" class="vl-sub-btn px-3 py-1.5 rounded bg-light-surface-container text-light-on-surface font-label text-label-sm cursor-pointer">Chemistry (11–12)</button>
+          <button type="button" data-vl-sub="Biology" class="vl-sub-btn px-3 py-1.5 rounded bg-light-surface-container text-light-on-surface font-label text-label-sm cursor-pointer">Biology (11–12)</button>
+        </div>
+      </section>
+
+      <!-- Lecture Cards Grid -->
+      <section id="vl-grid" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-gutter-md items-stretch">
+
+        <article class="vl-card bg-light-surface-container-lowest rounded-lg border border-light-outline-variant/60 shadow-sm overflow-hidden flex flex-col justify-between" data-class="10" data-subject="Science" data-search="chemical bonding carbon compounds h2o">
+          <div>
+            <div class="h-36 relative bg-light-primary">
+              <img src="https://lh3.googleusercontent.com/aida/ALJJyrD8mcsfuswjnTLYBsf645JxXiGFkJKYxIiVEltxg99zVSsINb9p5YjA2sbqpmd5DPew68FZCguw2LoZSAQnYB6P6blTIgT7JVp6-5K6wTmXuonyDw-CCmCoU6cUhjpG2H4GWliASxerDDW3IirHd3eHSedu1Fuky3k8eFfbxo_p31ghEDMKZd6pifxtizjO7b5rfRMFpL2oyCG7ddSUfPcc7DV21aBIT4Kjs5GVeSmFVRLw" alt="Chemical Bonding Lecture" class="w-full h-full object-cover opacity-85" data-stitch-original-src="3cdde54f608ca781===../../images/smart_lab.jpg">
+              <span class="absolute top-3 left-3 px-2.5 py-0.5 rounded-full bg-light-secondary text-light-on-secondary font-label text-label-sm">In Progress</span>
+              <span class="absolute bottom-2 right-2 px-2 py-0.5 rounded bg-light-primary/90 text-light-on-primary font-mono text-mono-sm tabular-nums">28:40</span>
+            </div>
+            <div class="p-gutter-md flex flex-col gap-1.5">
+              <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-secondary">CLASS 10 • SCIENCE • CH. 4</span>
+              <h3 data-design-text-token="title-md" class="font-title text-title-md text-light-primary">Covalent Bonding &amp; VSEPR</h3>
+              <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Topic: Carbon Compounds • Chand Sir</p>
+              <p data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">ID: ERI-VL-104 • Notes + 10 MCQs</p>
+            </div>
+          </div>
+          <div class="p-gutter-md pt-0 flex items-center justify-between">
+            <span data-design-text-token="label-sm" class="font-label text-label-sm text-warning">Practice Pending</span>
+            <a href="VideoLecturePlayer.html" class="px-gutter-md py-2 rounded bg-light-secondary text-light-on-secondary font-label text-label-md">Watch Lecture</a>
+          </div>
+        </article>
+
+        <article class="vl-card bg-light-surface-container-lowest rounded-lg border border-light-outline-variant/60 shadow-sm overflow-hidden flex flex-col justify-between" data-class="12" data-subject="Biology" data-search="human heart circulation physiology">
+          <div>
+            <div class="h-36 relative bg-light-primary">
+              <img src="https://lh3.googleusercontent.com/aida/ALJJyrAeNVBCq23FRK1dViC-zsGeNgPz1g0vUBxQQ6iWKgkqagCjA4R7QX2Dlw3y-4om1UXZJMPlje7duikPgWjGzPkNBdfG9gvIDjylLPC422dxf7ibrK_PNgeZ18SNE01FMmRKc32Pv6qXlgxnfmrgMiLXmpEtFT8oAHlTEaIWgYRIpeWg6a95H-cMvZKAGORrpsuiQImJ4uahyfRFiLfwIJmSVb7EjE59zQdzJY3Ltf8EEnvQbyuvYco7EuuldhM" alt="Human Physiology Lecture" class="w-full h-full object-cover opacity-85" data-stitch-original-src="981199a517d78f9b===../../images/whiteboard_biology.jpg">
+              <span class="absolute top-3 left-3 px-2.5 py-0.5 rounded-full bg-success-container text-on-success-container font-label text-label-sm">Completed</span>
+              <span class="absolute bottom-2 right-2 px-2 py-0.5 rounded bg-light-primary/90 text-light-on-primary font-mono text-mono-sm tabular-nums">34:15</span>
+            </div>
+            <div class="p-gutter-md flex flex-col gap-1.5">
+              <span data-design-text-token="label-sm" class="font-label text-label-sm text-success">CLASS 12 • BIOLOGY • CH. 18</span>
+              <h3 data-design-text-token="title-md" class="font-title text-title-md text-light-primary">Cardiac Cycle &amp; Circulation</h3>
+              <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Topic: Body Fluids • Dr. Rajeshwar Mishra</p>
+              <p data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">ID: ERI-VL-218 • Notes + Subjective</p>
+            </div>
+          </div>
+          <div class="p-gutter-md pt-0 flex items-center justify-between">
+            <span data-design-text-token="label-sm" class="font-label text-label-sm text-success">Score: 90%</span>
+            <a href="VideoLecturePlayer.html" class="px-gutter-md py-2 rounded bg-light-primary text-light-on-primary font-label text-label-md">Review</a>
+          </div>
+        </article>
+
+        <article class="vl-card bg-light-surface-container-lowest rounded-lg border border-light-outline-variant/60 shadow-sm overflow-hidden flex flex-col justify-between" data-class="10" data-subject="Mathematics" data-search="trigonometry identities sin cos">
+          <div>
+            <div class="h-36 relative bg-light-primary">
+              <img src="https://lh3.googleusercontent.com/aida/ALJJyrCOnODFk9P4aQA57i9QIkfXe4KMV4COyAc5oTV2tzZ3WUu69O7xAidqRyDXWS5t2iMuPUFalpTbq6NiGPGJpshStGQdpt3RyyxwppwyqMeEofTNdZOGGyV3P0_O_H_6f4uYA4Y-izo-BsooPDye9treVIAkrcPpJ47wuZw-xmpIm47gLnU4oZdVFUVh9QUY_NgzGnUIQtUywFL5kuoCWxfNbZdTaoeChJJg1zRtEoLc4ejImj4XtD4XJA" alt="Trigonometry Lecture" class="w-full h-full object-cover opacity-85" data-stitch-original-src="73b63e3b93e50e4d===../../images/hero_classroom.jpg">
+              <span class="absolute top-3 left-3 px-2.5 py-0.5 rounded-full bg-light-tertiary-container text-light-on-tertiary-container font-label text-label-sm">New Lecture</span>
+              <span class="absolute bottom-2 right-2 px-2 py-0.5 rounded bg-light-primary/90 text-light-on-primary font-mono text-mono-sm tabular-nums">26:10</span>
+            </div>
+            <div class="p-gutter-md flex flex-col gap-1.5">
+              <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-secondary">CLASS 10 • MATHEMATICS • CH. 8</span>
+              <h3 data-design-text-token="title-md" class="font-title text-title-md text-light-primary">Trigonometric Identities</h3>
+              <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Topic: Trigonometry • Prof. Vivek Narayan</p>
+              <p data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">ID: ERI-VL-108 • Formula Sheet + Quiz</p>
+            </div>
+          </div>
+          <div class="p-gutter-md pt-0 flex items-center justify-between">
+            <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">Not Started</span>
+            <a href="VideoLecturePlayer.html" class="px-gutter-md py-2 rounded bg-light-secondary text-light-on-secondary font-label text-label-md">Start Lecture</a>
+          </div>
+        </article>
+
+        <article class="vl-card bg-light-surface-container-lowest rounded-lg border border-light-outline-variant/60 shadow-sm overflow-hidden flex flex-col justify-between" data-class="11" data-subject="Physics" data-search="newton laws of motion mechanics">
+          <div>
+            <div class="h-36 relative bg-light-primary">
+              <img src="https://lh3.googleusercontent.com/aida/ALJJyrD8mcsfuswjnTLYBsf645JxXiGFkJKYxIiVEltxg99zVSsINb9p5YjA2sbqpmd5DPew68FZCguw2LoZSAQnYB6P6blTIgT7JVp6-5K6wTmXuonyDw-CCmCoU6cUhjpG2H4GWliASxerDDW3IirHd3eHSedu1Fuky3k8eFfbxo_p31ghEDMKZd6pifxtizjO7b5rfRMFpL2oyCG7ddSUfPcc7DV21aBIT4Kjs5GVeSmFVRLw" alt="Physics Mechanics Lecture" class="w-full h-full object-cover opacity-85" data-stitch-original-src="3cdde54f608ca781===../../images/smart_lab.jpg">
+              <span class="absolute top-3 left-3 px-2.5 py-0.5 rounded-full bg-warning-container text-on-warning-container font-label text-label-sm">Eval Pending</span>
+              <span class="absolute bottom-2 right-2 px-2 py-0.5 rounded bg-light-primary/90 text-light-on-primary font-mono text-mono-sm tabular-nums">31:00</span>
+            </div>
+            <div class="p-gutter-md flex flex-col gap-1.5">
+              <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-secondary">CLASS 11 • PHYSICS • CH. 5</span>
+              <h3 data-design-text-token="title-md" class="font-title text-title-md text-light-primary">Newton&#39;s Laws &amp; FBD</h3>
+              <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Topic: Laws of Motion • Er. S. Verma</p>
+              <p data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">ID: ERI-VL-305 • Notes + Numericals</p>
+            </div>
+          </div>
+          <div class="p-gutter-md pt-0 flex items-center justify-between">
+            <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-tertiary">Recommended Next</span>
+            <a href="VideoLecturePlayer.html" class="px-gutter-md py-2 rounded bg-light-secondary text-light-on-secondary font-label text-label-md">Open</a>
+          </div>
+        </article>
+
+        <article class="vl-card bg-light-surface-container-lowest rounded-lg border border-light-outline-variant/60 shadow-sm overflow-hidden flex flex-col justify-between" data-class="8" data-subject="English" data-search="grammar active passive voice">
+          <div>
+            <div class="h-36 relative bg-light-primary">
+              <img src="https://lh3.googleusercontent.com/aida/ALJJyrCOnODFk9P4aQA57i9QIkfXe4KMV4COyAc5oTV2tzZ3WUu69O7xAidqRyDXWS5t2iMuPUFalpTbq6NiGPGJpshStGQdpt3RyyxwppwyqMeEofTNdZOGGyV3P0_O_H_6f4uYA4Y-izo-BsooPDye9treVIAkrcPpJ47wuZw-xmpIm47gLnU4oZdVFUVh9QUY_NgzGnUIQtUywFL5kuoCWxfNbZdTaoeChJJg1zRtEoLc4ejImj4XtD4XJA" alt="English Grammar Lecture" class="w-full h-full object-cover opacity-85" data-stitch-original-src="73b63e3b93e50e4d===../../images/hero_classroom.jpg">
+              <span class="absolute top-3 left-3 px-2.5 py-0.5 rounded-full bg-success-container text-on-success-container font-label text-label-sm">Completed</span>
+              <span class="absolute bottom-2 right-2 px-2 py-0.5 rounded bg-light-primary/90 text-light-on-primary font-mono text-mono-sm tabular-nums">22:15</span>
+            </div>
+            <div class="p-gutter-md flex flex-col gap-1.5">
+              <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-secondary">CLASS 8 • ENGLISH • CH. 3</span>
+              <h3 data-design-text-token="title-md" class="font-title text-title-md text-light-primary">Active &amp; Passive Voice Mastery</h3>
+              <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Topic: Grammar • Ms. Priya Sharma</p>
+              <p data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">ID: ERI-VL-083 • Worksheet + MCQs</p>
+            </div>
+          </div>
+          <div class="p-gutter-md pt-0 flex items-center justify-between">
+            <span data-design-text-token="label-sm" class="font-label text-label-sm text-success">Score: 95%</span>
+            <a href="VideoLecturePlayer.html" class="px-gutter-md py-2 rounded bg-light-primary text-light-on-primary font-label text-label-md">Review</a>
+          </div>
+        </article>
+
+        <article class="vl-card bg-light-surface-container-lowest rounded-lg border border-light-outline-variant/60 shadow-sm overflow-hidden flex flex-col justify-between" data-class="6" data-subject="Social Science" data-search="indus valley civilization history">
+          <div>
+            <div class="h-36 relative bg-light-primary">
+              <img src="https://lh3.googleusercontent.com/aida/ALJJyrCOnODFk9P4aQA57i9QIkfXe4KMV4COyAc5oTV2tzZ3WUu69O7xAidqRyDXWS5t2iMuPUFalpTbq6NiGPGJpshStGQdpt3RyyxwppwyqMeEofTNdZOGGyV3P0_O_H_6f4uYA4Y-izo-BsooPDye9treVIAkrcPpJ47wuZw-xmpIm47gLnU4oZdVFUVh9QUY_NgzGnUIQtUywFL5kuoCWxfNbZdTaoeChJJg1zRtEoLc4ejImj4XtD4XJA" alt="Social Science Lecture" class="w-full h-full object-cover opacity-85" data-stitch-original-src="73b63e3b93e50e4d===../../images/hero_classroom.jpg">
+              <span class="absolute top-3 left-3 px-2.5 py-0.5 rounded-full bg-light-surface-container text-light-on-surface font-label text-label-sm">Not Started</span>
+              <span class="absolute bottom-2 right-2 px-2 py-0.5 rounded bg-light-primary/90 text-light-on-primary font-mono text-mono-sm tabular-nums">19:45</span>
+            </div>
+            <div class="p-gutter-md flex flex-col gap-1.5">
+              <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-secondary">CLASS 6 • SOCIAL SCIENCE • CH. 3</span>
+              <h3 data-design-text-token="title-md" class="font-title text-title-md text-light-primary">Indus Valley Town Planning</h3>
+              <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Topic: Earliest Cities • Mr. R. K. Jha</p>
+              <p data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant">ID: ERI-VL-063 • Map PDF + Quiz</p>
+            </div>
+          </div>
+          <div class="p-gutter-md pt-0 flex items-center justify-between">
+            <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">New</span>
+            <a href="VideoLecturePlayer.html" class="px-gutter-md py-2 rounded bg-light-secondary text-light-on-secondary font-label text-label-md">Start Lecture</a>
+          </div>
+        </article>
+
+      </section>
+    </main>
+  </div>
+
+  <script>
+    (function () {
+      var activeCls = 'all';
+      var activeSub = 'all';
+      var cards = document.querySelectorAll('.vl-card');
+      var searchInput = document.getElementById('vl-search');
+
+      function filterLectures() {
+        var q = searchInput.value.trim().toLowerCase();
+        cards.forEach(function (c) {
+          var mCls = activeCls === 'all' || c.getAttribute('data-class') === activeCls;
+          var mSub = activeSub === 'all' || c.getAttribute('data-subject') === activeSub;
+          var mQ = !q || (c.textContent + ' ' + c.getAttribute('data-search')).toLowerCase().indexOf(q) !== -1;
+          c.classList.toggle('hidden', !(mCls && mSub && mQ));
+        });
+      }
+
+      document.querySelectorAll('.vl-class-btn').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          activeCls = btn.getAttribute('data-vl-class');
+          document.querySelectorAll('.vl-class-btn').forEach(function (b) {
+            var act = b === btn;
+            b.classList.toggle('bg-light-primary', act);
+            b.classList.toggle('text-light-on-primary', act);
+            b.classList.toggle('bg-light-surface-container', !act);
+            b.classList.toggle('text-light-on-surface', !act);
+          });
+          filterLectures();
+        });
+      });
+
+      document.querySelectorAll('.vl-sub-btn').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          activeSub = btn.getAttribute('data-vl-sub');
+          document.querySelectorAll('.vl-sub-btn').forEach(function (b) {
+            var act = b === btn;
+            b.classList.toggle('bg-light-secondary', act);
+            b.classList.toggle('text-light-on-secondary', act);
+            b.classList.toggle('bg-light-surface-container', !act);
+            b.classList.toggle('text-light-on-surface', !act);
+          });
+          filterLectures();
+        });
+      });
+
+      searchInput.addEventListener('input', filterLectures);
+    })();
+  </script>
+
+
+</body></html>

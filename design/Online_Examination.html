@@ -1,0 +1,887 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Online Examination — Education Revolution Institute</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="1eb2f525bfa9445d===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'success': '#15803D',
+        'on-success': '#FFFFFF',
+        'success-container': '#DCFCE7',
+        'on-success-container': '#14532D',
+        'warning': '#B45309',
+        'on-warning': '#FFFFFF',
+        'warning-container': '#FEF3C7',
+        'on-warning-container': '#78350F',
+        'light-primary': '#0F294A',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#D5E3FF',
+        'light-on-primary-container': '#001B3B',
+        'light-secondary': '#1D4ED8',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#DCE1FF',
+        'light-on-secondary-container': '#001551',
+        'light-tertiary': '#5A00C6',
+        'light-on-tertiary': '#FFFFFF',
+        'light-tertiary-container': '#EADDFF',
+        'light-on-tertiary-container': '#25005A',
+        'light-error': '#BA1A1A',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FFDAD6',
+        'light-on-error-container': '#93000A',
+        'light-background': '#F5F7FA',
+        'light-on-background': '#1B1B1E',
+        'light-surface': '#FAF9FC',
+        'light-surface-dim': '#DBD9DD',
+        'light-surface-bright': '#FFFFFF',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#F5F3F6',
+        'light-surface-container': '#EFEDF1',
+        'light-surface-container-high': '#E9E7EB',
+        'light-surface-container-highest': '#E3E2E5',
+        'light-on-surface': '#1B1B1E',
+        'light-surface-variant': '#E0E2EB',
+        'light-on-surface-variant': '#44474E',
+        'light-outline': '#74777F',
+        'light-outline-variant': '#C4C6CF',
+        'light-inverse-surface': '#2F3033',
+        'light-inverse-on-surface': '#F2F0F3',
+        'light-inverse-primary': '#B0C8F1',
+        'dark-primary': '#B0C8F1',
+        'dark-on-primary': '#183152',
+        'dark-primary-container': '#0F294A',
+        'dark-on-primary-container': '#D5E3FF',
+        'dark-secondary': '#B7C4FF',
+        'dark-on-secondary': '#002682',
+        'dark-secondary-container': '#0039B5',
+        'dark-on-secondary-container': '#DCE1FF',
+        'dark-tertiary': '#D2BBFF',
+        'dark-on-tertiary': '#3F008E',
+        'dark-tertiary-container': '#35007B',
+        'dark-on-tertiary-container': '#EADDFF',
+        'dark-error': '#FFB4AB',
+        'dark-on-error': '#690005',
+        'dark-error-container': '#93000A',
+        'dark-on-error-container': '#FFDAD6',
+        'dark-background': '#121316',
+        'dark-on-background': '#E3E2E5',
+        'dark-surface': '#121316',
+        'dark-surface-dim': '#121316',
+        'dark-surface-bright': '#38393C',
+        'dark-surface-container-lowest': '#0D0E11',
+        'dark-surface-container-low': '#1B1B1E',
+        'dark-surface-container': '#1F2022',
+        'dark-surface-container-high': '#292A2D',
+        'dark-surface-container-highest': '#343537',
+        'dark-on-surface': '#E3E2E5',
+        'dark-surface-variant': '#44474E',
+        'dark-on-surface-variant': '#C4C6CF',
+        'dark-outline': '#8E9199',
+        'dark-outline-variant': '#44474E',
+        'dark-inverse-surface': '#E3E2E5',
+        'dark-inverse-on-surface': '#2F3033',
+        'dark-inverse-primary': '#485F83',
+      },
+      borderRadius: {
+        'sm': '4px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'section': '48px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Alata"', 'sans-serif'],
+        'headline': ['"Alata"', 'sans-serif'],
+        'title': ['"Instrument Sans"', 'sans-serif'],
+        'body': ['"Instrument Sans"', 'sans-serif'],
+        'label': ['"Instrument Sans"', 'sans-serif'],
+        'mono': ['"Spline Sans Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['48px', { lineHeight: '56px', letterSpacing: '-0.5px', fontWeight: '400' }],
+        'display-lg-mobile': ['32px', { lineHeight: '40px', letterSpacing: '-0.25px', fontWeight: '400' }],
+        'display-md': ['36px', { lineHeight: '44px', letterSpacing: '-0.25px', fontWeight: '400' }],
+        'display-md-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.15px', fontWeight: '400' }],
+        'headline-lg': ['28px', { lineHeight: '36px', letterSpacing: '0px', fontWeight: '400' }],
+        'headline-md': ['22px', { lineHeight: '28px', letterSpacing: '0px', fontWeight: '400' }],
+        'title-lg': ['18px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '600' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.3px', fontWeight: '600' }],
+        'mono-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '220ms',
+        'surface-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Alata&amp;family=Instrument+Sans:wght@400;500;600;700&amp;family=Spline+Sans+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>.material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }</style>
+</head>
+<body class="bg-light-background text-light-on-background font-body min-h-screen flex flex-col">
+
+  <!-- Exam Header with Live Per-Question Timer -->
+  <header class="bg-light-primary text-light-on-primary px-gutter-lg py-gutter-md flex flex-wrap items-center justify-between gap-gutter-md shadow-sm">
+    <div class="flex items-center gap-gutter-md">
+      <a href="../student-portal/StudentPortal.html" class="w-9 h-9 rounded bg-light-on-primary/10 flex items-center justify-center hover:bg-light-on-primary/20">
+        <span class="material-symbols-outlined text-title-lg">arrow_back</span>
+      </a>
+      <div>
+        <h1 id="exam-header-title" data-design-text-token="title-lg" class="font-headline text-title-lg">Class 12 Biology — Genetics &amp; Evolution: Mendelian Inheritance</h1>
+        <p id="exam-header-meta" data-design-text-token="body-sm" class="font-body text-body-sm text-light-primary-container">MCQs (1 min/question strict) + Subjective (No time limit) • Auto-Evaluated CBT</p>
+      </div>
+    </div>
+
+    <div class="flex items-center gap-gutter-md">
+      <div id="proctor-header-badge" class="px-3 py-1.5 rounded bg-light-on-primary/15 flex items-center gap-1.5">
+        <span class="material-symbols-outlined text-title-md text-warning-container">videocam</span>
+        <span id="proctor-header-status" class="font-label text-label-sm text-light-primary-container">Camera Check Required</span>
+        <span class="text-light-primary-container/50">•</span>
+        <span id="proctor-gaze-header" class="font-label text-label-sm text-light-primary-container">Gaze: Standby</span>
+        <span class="text-light-primary-container/50">•</span>
+        <span id="proctor-tab-counter" class="font-mono text-mono-sm text-light-on-primary tabular-nums">Tabs: 0/3</span>
+      </div>
+      <div id="timer-badge" class="px-4 py-1.5 rounded bg-light-on-primary/15 flex items-center gap-gutter-xs">
+        <span class="material-symbols-outlined text-title-md text-warning-container">timer</span>
+        <span id="exam-timer" data-design-text-token="mono-md" class="font-mono text-mono-md tabular-nums">01:00</span>
+        <span id="exam-timer-mode" class="font-label text-label-sm text-light-primary-container ml-1">MCQ Strict</span>
+      </div>
+      <button id="submit-test-btn" type="button" class="px-gutter-lg py-2 rounded bg-light-secondary text-light-on-secondary hover:bg-light-tertiary font-label text-label-md transition-colors duration-state-change cursor-pointer">
+        Submit Test
+      </button>
+    </div>
+  </header>
+
+  <main class="max-w-7xl mx-auto w-full flex-1 p-gutter-lg flex flex-col gap-gutter-lg">
+
+    <!-- Anti-Tab Switch Warning / Session Termination Banner -->
+    <div id="proctor-warning-banner" class="hidden rounded-xl p-gutter-md bg-light-error-container border border-light-error text-light-on-error-container flex flex-wrap items-center justify-between gap-gutter-md shadow-sm" role="alert">
+      <div class="flex items-center gap-gutter-sm">
+        <span class="material-symbols-outlined text-title-lg text-light-error" style="font-variation-settings: &#39;FILL&#39; 1;">gpp_bad</span>
+        <div>
+          <p id="proctor-warning-title" data-design-text-token="label-lg" class="font-label text-label-lg text-light-error">Tab-Switch Violation Detected (1 / 3)</p>
+          <p id="proctor-warning-desc" data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-error-container">Navigating away from the exam window is prohibited. Reaching 3 violations will terminate your session.</p>
+        </div>
+      </div>
+      <button id="dismiss-warning-btn" type="button" class="px-gutter-md py-1.5 rounded-lg bg-light-error text-light-on-error font-label text-label-sm cursor-pointer">
+        Acknowledge &amp; Resume
+      </button>
+    </div>
+
+    <!-- Academic Integrity Violation Termination Overlay (Shown on 3rd Eye & Gaze Strike) -->
+    <div id="integrity-failure-screen" class="hidden fixed inset-0 z-50 bg-light-primary/80 flex items-center justify-center p-gutter-lg" role="alertdialog" aria-modal="true" aria-labelledby="integrity-fail-heading">
+      <div class="max-w-lg w-full rounded-xl p-gutter-xl bg-light-surface-container-lowest border-2 border-light-error text-light-on-surface shadow-xl flex flex-col items-center text-center gap-gutter-md">
+        <span class="w-16 h-16 rounded-full bg-light-error-container text-light-error flex items-center justify-center">
+          <span class="material-symbols-outlined text-display-md-mobile" style="font-variation-settings: &#39;FILL&#39; 1;">policy</span>
+        </span>
+        <div class="flex flex-col gap-1.5">
+          <span data-design-text-token="label-md" class="font-label text-label-md text-light-error uppercase tracking-wider">Three-Strike Proctoring Enforcement</span>
+          <h2 id="integrity-fail-heading" data-design-text-token="headline-lg" class="font-headline text-headline-lg text-light-error">Test Terminated — Academic Integrity Violation</h2>
+          <p id="integrity-fail-reason" data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant text-pretty">
+            Your examination session has been terminated after 3 eye and gaze tracking violations (lost eye contact with the screen). This attempt has been flagged and reported to your teacher.
+          </p>
+        </div>
+        <span id="integrity-strike-summary" class="px-3 py-1.5 rounded-lg bg-light-error-container text-light-on-error-container font-mono text-mono-sm tabular-nums">Eye/Gaze Strikes: 3 / 3 • Status: Terminated</span>
+        <div class="flex flex-wrap items-center justify-center gap-gutter-sm pt-gutter-xs w-full">
+          <button id="restart-exam-btn" type="button" class="px-gutter-lg py-2.5 rounded-lg bg-light-secondary text-light-on-secondary hover:bg-light-tertiary font-label text-label-md flex items-center gap-1.5 cursor-pointer">
+            <span class="material-symbols-outlined text-title-md">refresh</span>
+            Restart Exam
+          </button>
+          <a href="../student-portal/StudentPortal.html" class="px-gutter-lg py-2.5 rounded-lg border border-light-outline-variant text-light-primary hover:bg-light-surface-container font-label text-label-md">Return to Student Portal</a>
+        </div>
+      </div>
+    </div>
+
+    <!-- 1. Test Configuration & Proctoring Verification Panel -->
+    <section aria-label="Test Configuration" class="bg-light-surface-container-lowest rounded-xl p-gutter-lg border border-light-outline-variant/60 shadow-sm flex flex-col gap-gutter-md">
+      <div class="flex flex-wrap items-center justify-between gap-gutter-sm border-b border-light-outline-variant/40 pb-gutter-sm">
+        <div class="flex items-center gap-gutter-sm">
+          <span class="w-8 h-8 rounded-lg bg-light-secondary-container text-light-on-secondary-container flex items-center justify-center">
+            <span class="material-symbols-outlined text-title-md">tune</span>
+          </span>
+          <div>
+            <h2 data-design-text-token="title-md" class="font-title text-title-md text-light-primary">Test Configuration &amp; Proctoring Check</h2>
+            <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Select Class, Subject, Chapter, and Topic, then verify front-facing camera access before starting</p>
+          </div>
+        </div>
+        <span class="px-3 py-1 rounded-full bg-light-tertiary-container text-light-on-tertiary-container font-label text-label-sm">
+          MCQ: 60s/Q Strict • Subjective: Unlimited
+        </span>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-gutter-md items-end">
+        <label class="flex flex-col gap-1">
+          <span class="font-label text-label-sm text-light-on-surface-variant">Class</span>
+          <select id="cfg-class" class="rounded-lg border-light-outline-variant bg-light-surface-container-lowest font-body text-body-md text-light-primary focus:border-light-secondary focus:ring-light-secondary">
+            <option value="Class 12" selected>Class 12</option>
+            <option value="Class 11">Class 11</option>
+            <option value="Class 10">Class 10</option>
+            <option value="Class 9">Class 9</option>
+            <option value="Class 8">Class 8</option>
+          </select>
+        </label>
+
+        <label class="flex flex-col gap-1">
+          <span class="font-label text-label-sm text-light-on-surface-variant">Subject</span>
+          <select id="cfg-subject" class="rounded-lg border-light-outline-variant bg-light-surface-container-lowest font-body text-body-md text-light-primary focus:border-light-secondary focus:ring-light-secondary">
+            <option value="Biology" selected>Biology</option>
+            <option value="Physics">Physics</option>
+            <option value="Chemistry">Chemistry</option>
+            <option value="Mathematics">Mathematics</option>
+          </select>
+        </label>
+
+        <label class="flex flex-col gap-1">
+          <span class="font-label text-label-sm text-light-on-surface-variant">Chapter</span>
+          <select id="cfg-chapter" class="rounded-lg border-light-outline-variant bg-light-surface-container-lowest font-body text-body-md text-light-primary focus:border-light-secondary focus:ring-light-secondary">
+            <option value="Genetics &amp; Evolution" selected>Genetics &amp; Evolution</option>
+            <option value="Molecular Basis of Inheritance">Molecular Basis of Inheritance</option>
+            <option value="Biotechnology &amp; Applications">Biotechnology &amp; Applications</option>
+            <option value="Human Reproduction">Human Reproduction</option>
+          </select>
+        </label>
+
+        <label class="flex flex-col gap-1">
+          <span class="font-label text-label-sm text-light-on-surface-variant">Topic</span>
+          <select id="cfg-topic" class="rounded-lg border-light-outline-variant bg-light-surface-container-lowest font-body text-body-md text-light-primary focus:border-light-secondary focus:ring-light-secondary">
+            <option value="Mendelian Inheritance" selected>Mendelian Inheritance</option>
+            <option value="Dihybrid Cross &amp; Linkage">Dihybrid Cross &amp; Linkage</option>
+            <option value="Sex Determination">Sex Determination</option>
+            <option value="Chromosomal Disorders">Chromosomal Disorders</option>
+          </select>
+        </label>
+
+        <button id="start-config-test-btn" type="button" class="h-10 px-gutter-md rounded-lg bg-light-secondary text-light-on-secondary hover:bg-light-tertiary font-label text-label-md flex items-center justify-center gap-1.5 transition-colors duration-state-change cursor-pointer">
+          <span class="material-symbols-outlined text-title-md">play_arrow</span>
+          Start Configured Test
+        </button>
+      </div>
+
+      <!-- Explicit Front-Facing Camera Permission Gate + Face & Eye-Tracking -->
+      <div class="pt-gutter-sm border-t border-light-outline-variant/40 flex flex-wrap items-center justify-between gap-gutter-md">
+        <div class="flex items-center gap-gutter-md">
+          <div class="relative w-32 h-20 rounded-lg bg-light-primary/90 overflow-hidden flex items-center justify-center border border-light-outline-variant shrink-0">
+            <video id="proctor-camera-preview" autoplay muted playsinline class="hidden w-full h-full object-cover"></video>
+            <div id="proctor-camera-placeholder" class="flex flex-col items-center justify-center text-light-primary-container gap-1">
+              <span class="material-symbols-outlined text-title-lg">videocam_off</span>
+              <span class="font-label text-label-sm">Camera Off</span>
+            </div>
+            <div id="face-tracking-reticle" class="hidden absolute inset-2 border-2 border-dashed border-success-container rounded pointer-events-none flex items-end justify-center pb-0.5">
+              <span class="px-1 rounded bg-light-primary/80 font-mono text-label-sm text-success-container">FACE + GAZE</span>
+            </div>
+          </div>
+          <div class="flex flex-col gap-1">
+            <div class="flex flex-wrap items-center gap-2">
+              <span data-design-text-token="label-lg" class="font-label text-label-lg text-light-primary">Face &amp; Eye-Tracking Proctoring</span>
+              <span id="camera-permission-pill" class="px-2.5 py-0.5 rounded-full bg-warning-container text-on-warning-container font-label text-label-sm">Permission Required</span>
+              <span id="face-status-pill" class="px-2.5 py-0.5 rounded-full bg-light-surface-container text-light-on-surface-variant font-label text-label-sm">Face: Standby</span>
+              <span id="gaze-status-pill" class="px-2.5 py-0.5 rounded-full bg-light-surface-container text-light-on-surface-variant font-label text-label-sm">Eye Gaze: Standby</span>
+            </div>
+            <p id="proctor-gate-msg" data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Continuous face recognition &amp; eye-gaze tracking monitor screen focus and send real-time alerts to the teacher dashboard.</p>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-gutter-xs">
+          <button id="grant-camera-btn" type="button" class="px-gutter-md py-2 rounded-lg bg-light-tertiary text-light-on-tertiary hover:bg-light-primary font-label text-label-md flex items-center gap-1.5 cursor-pointer">
+            <span class="material-symbols-outlined text-title-md">photo_camera_front</span>
+            Enable Front Camera
+          </button>
+          <button id="simulate-gaze-btn" type="button" class="px-3 py-2 rounded-lg border border-light-outline-variant text-light-on-surface-variant hover:border-warning hover:text-warning font-label text-label-sm cursor-pointer">
+            Test Gaze-Away
+          </button>
+          <button id="simulate-face-btn" type="button" class="px-3 py-2 rounded-lg border border-light-outline-variant text-light-on-surface-variant hover:border-light-error hover:text-light-error font-label text-label-sm cursor-pointer">
+            Test Face-Missing
+          </button>
+          <button id="simulate-tab-btn" type="button" class="px-3 py-2 rounded-lg border border-light-outline-variant text-light-on-surface-variant hover:border-light-error hover:text-light-error font-label text-label-sm cursor-pointer">
+            Test Tab-Switch
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. Active Test Interface -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-start">
+      <!-- Question Workspace -->
+      <section class="lg:col-span-8 bg-light-surface-container-lowest rounded-xl p-gutter-xl border border-light-outline-variant/60 shadow-sm flex flex-col gap-gutter-lg">
+        <div class="flex flex-wrap items-center justify-between gap-gutter-sm border-b border-light-outline-variant/40 pb-gutter-md">
+          <div class="flex items-center gap-gutter-sm">
+            <span id="q-number-label" data-design-text-token="label-lg" class="font-label text-label-lg text-light-secondary">Question 04 of 10</span>
+            <div class="flex items-center rounded-lg bg-light-surface-container p-0.5">
+              <button id="mode-mcq-btn" type="button" class="px-3 py-1 rounded-md bg-light-secondary text-light-on-secondary font-label text-label-sm cursor-pointer">MCQ (1 min/Q)</button>
+              <button id="mode-subj-btn" type="button" class="px-3 py-1 rounded-md text-light-on-surface-variant hover:text-light-primary font-label text-label-sm cursor-pointer">Subjective (No Limit)</button>
+            </div>
+          </div>
+          <div class="flex items-center gap-gutter-sm">
+            <span id="q-marks-badge" class="px-2.5 py-0.5 rounded-full bg-success-container text-on-success-container font-label text-label-sm">+2 Marks</span>
+            <span id="q-timer-rule-badge" class="px-2.5 py-0.5 rounded-full bg-warning-container text-on-warning-container font-label text-label-sm">Strict 01:00 / Q</span>
+          </div>
+        </div>
+
+        <!-- MCQ View -->
+        <div id="mcq-workspace" class="flex flex-col gap-gutter-lg">
+          <h2 id="mcq-prompt" data-design-text-token="headline-md" class="font-headline text-headline-md text-light-primary text-pretty">
+            In a dihybrid cross between two heterozygous tall plants with round seeds (TtRr × TtRr), what fraction of the offspring will exhibit the recessive phenotype for both traits?
+          </h2>
+
+          <div class="flex flex-col gap-gutter-sm">
+            <label class="p-gutter-md rounded-lg border border-light-outline-variant hover:border-light-secondary flex items-center gap-gutter-md cursor-pointer">
+              <input type="radio" name="q4" class="text-light-secondary focus:ring-light-secondary">
+              <span data-design-text-token="body-lg" class="font-body text-body-lg text-light-on-surface">A. 9 / 16</span>
+            </label>
+            <label class="p-gutter-md rounded-lg border-2 border-light-secondary bg-light-secondary-container/20 flex items-center gap-gutter-md cursor-pointer">
+              <input type="radio" name="q4" checked class="text-light-secondary focus:ring-light-secondary">
+              <span data-design-text-token="body-lg" class="font-body text-body-lg font-medium text-light-primary">B. 1 / 16</span>
+            </label>
+            <label class="p-gutter-md rounded-lg border border-light-outline-variant hover:border-light-secondary flex items-center gap-gutter-md cursor-pointer">
+              <input type="radio" name="q4" class="text-light-secondary focus:ring-light-secondary">
+              <span data-design-text-token="body-lg" class="font-body text-body-lg text-light-on-surface">C. 3 / 16</span>
+            </label>
+            <label class="p-gutter-md rounded-lg border border-light-outline-variant hover:border-light-secondary flex items-center gap-gutter-md cursor-pointer">
+              <input type="radio" name="q4" class="text-light-secondary focus:ring-light-secondary">
+              <span data-design-text-token="body-lg" class="font-body text-body-lg text-light-on-surface">D. 1 / 4</span>
+            </label>
+          </div>
+        </div>
+
+        <!-- Subjective View (Hidden by default, toggled via tab or Question 09/10) -->
+        <div id="subjective-workspace" class="hidden flex-col gap-gutter-md">
+          <h2 data-design-text-token="headline-md" class="font-headline text-headline-md text-light-primary text-pretty">
+            Explain Mendel&#39;s Law of Independent Assortment using a Punnett square for a dihybrid cross, and state one condition under which deviations occur.
+          </h2>
+          <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">
+            Subjective response • No time limit applies to this section. Write clearly with key biological terms.
+          </p>
+          <textarea id="subjective-answer" rows="6" placeholder="Type your detailed explanation here..." class="w-full rounded-lg border border-light-outline-variant bg-light-surface-container-lowest p-gutter-md font-body text-body-md text-light-on-surface focus:border-light-secondary focus:ring-light-secondary">During gamete formation, alleles of two different genes assort independently of one another, yielding a 9:3:3:1 phenotypic ratio in the F2 generation. Deviations occur when genes are closely linked on the same chromosome.</textarea>
+        </div>
+
+        <div class="pt-gutter-md border-t border-light-outline-variant/40 flex flex-wrap items-center justify-between gap-gutter-sm">
+          <div class="flex items-center gap-gutter-sm">
+            <button type="button" class="px-gutter-md py-2 rounded border border-light-tertiary text-light-tertiary hover:bg-light-tertiary-container font-label text-label-md cursor-pointer">
+              Mark for Review
+            </button>
+            <button type="button" class="px-gutter-md py-2 rounded border border-light-outline-variant text-light-on-surface-variant font-label text-label-md cursor-pointer">
+              Clear Response
+            </button>
+          </div>
+          <div class="flex items-center gap-gutter-sm">
+            <button id="prev-q-btn" type="button" class="px-gutter-md py-2 rounded bg-light-surface-container text-light-primary font-label text-label-md cursor-pointer">Previous</button>
+            <button id="next-q-btn" type="button" class="px-gutter-lg py-2 rounded bg-light-secondary text-light-on-secondary font-label text-label-md cursor-pointer">Save &amp; Next</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Question Navigation & Timer Rules Sidebar -->
+      <aside class="lg:col-span-4 flex flex-col gap-gutter-md">
+        <div class="bg-light-surface-container-lowest rounded-xl p-gutter-lg border border-light-outline-variant/60 shadow-sm flex flex-col gap-gutter-md">
+          <div class="flex items-center justify-between">
+            <h2 data-design-text-token="title-md" class="font-title text-title-md text-light-primary">Question Palette</h2>
+            <span class="font-label text-label-sm text-light-on-surface-variant">Q1–8 MCQ • Q9–10 Subj</span>
+          </div>
+          <div id="question-palette" class="grid grid-cols-5 gap-2">
+            <button type="button" data-q="1" data-type="mcq" class="h-10 rounded bg-success text-on-success font-mono text-mono-sm cursor-pointer">01</button>
+            <button type="button" data-q="2" data-type="mcq" class="h-10 rounded bg-success text-on-success font-mono text-mono-sm cursor-pointer">02</button>
+            <button type="button" data-q="3" data-type="mcq" class="h-10 rounded bg-light-tertiary text-light-on-tertiary font-mono text-mono-sm cursor-pointer">03</button>
+            <button type="button" data-q="4" data-type="mcq" class="h-10 rounded bg-light-secondary text-light-on-secondary ring-2 ring-light-primary font-mono text-mono-sm cursor-pointer">04</button>
+            <button type="button" data-q="5" data-type="mcq" class="h-10 rounded bg-light-surface-container text-light-on-surface-variant font-mono text-mono-sm cursor-pointer">05</button>
+            <button type="button" data-q="6" data-type="mcq" class="h-10 rounded bg-light-surface-container text-light-on-surface-variant font-mono text-mono-sm cursor-pointer">06</button>
+            <button type="button" data-q="7" data-type="mcq" class="h-10 rounded bg-light-surface-container text-light-on-surface-variant font-mono text-mono-sm cursor-pointer">07</button>
+            <button type="button" data-q="8" data-type="mcq" class="h-10 rounded bg-light-surface-container text-light-on-surface-variant font-mono text-mono-sm cursor-pointer">08</button>
+            <button type="button" data-q="9" data-type="subj" class="h-10 rounded border border-light-tertiary text-light-tertiary bg-light-tertiary-container/40 font-mono text-mono-sm cursor-pointer">09S</button>
+            <button type="button" data-q="10" data-type="subj" class="h-10 rounded border border-light-tertiary text-light-tertiary bg-light-tertiary-container/40 font-mono text-mono-sm cursor-pointer">10S</button>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2 pt-gutter-sm border-t border-light-outline-variant/40 font-label text-label-sm">
+            <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded bg-success"></span>Answered (2)</span>
+            <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded bg-light-tertiary"></span>Marked (1)</span>
+            <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded bg-light-secondary"></span>Current (1)</span>
+            <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded border border-light-tertiary bg-light-tertiary-container/40"></span>Subjective (2)</span>
+          </div>
+        </div>
+
+        <!-- Timing Policy Card -->
+        <div class="bg-light-surface-container-lowest rounded-xl p-gutter-lg border border-light-outline-variant/60 shadow-sm flex flex-col gap-gutter-xs">
+          <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-tertiary">TIMING &amp; EVALUATION RULES</span>
+          <h3 data-design-text-token="title-md" class="font-title text-title-md text-light-primary">Adaptive Section Timer</h3>
+          <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">MCQs enforce a strict 1-minute-per-question countdown with auto-advance. Subjective questions have no time limit.</p>
+        </div>
+
+        <!-- Live Face & Eye-Tracking + Teacher Alert Feed -->
+        <div class="bg-light-surface-container-lowest rounded-xl p-gutter-lg border border-light-outline-variant/60 shadow-sm flex flex-col gap-gutter-sm">
+          <div class="flex items-center justify-between">
+            <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-tertiary">REAL-TIME TEACHER ALERTS</span>
+            <span id="teacher-alert-badge" class="px-2 py-0.5 rounded-full bg-success-container text-on-success-container font-label text-label-sm">0 Alerts</span>
+          </div>
+          <div class="grid grid-cols-2 gap-2 font-body text-body-sm">
+            <div class="p-2 rounded-lg bg-light-surface-container-low flex items-center gap-1.5">
+              <span class="material-symbols-outlined text-title-md text-light-secondary">face</span>
+              <span id="sidebar-face-readout" class="text-light-primary">Face: Standby</span>
+            </div>
+            <div class="p-2 rounded-lg bg-light-surface-container-low flex items-center gap-1.5">
+              <span class="material-symbols-outlined text-title-md text-light-tertiary">visibility</span>
+              <span id="sidebar-gaze-readout" class="text-light-primary">Gaze: Standby</span>
+            </div>
+          </div>
+          <div id="teacher-alert-log" class="flex flex-col gap-1.5 font-body text-body-sm text-light-on-surface-variant">
+            <p class="px-2.5 py-1.5 rounded bg-light-surface-container-low">Monitoring active. Any sustained gaze-away or missing-face event dispatches an immediate alert to the Teacher Portal.</p>
+          </div>
+        </div>
+      </aside>
+    </div>
+
+    <!-- 3. Automated Performance Summary -->
+    <section id="performance-summary" aria-label="Automated Performance Summary" class="bg-light-surface-container-lowest rounded-xl p-gutter-xl border border-light-outline-variant/60 shadow-sm flex flex-col gap-gutter-lg">
+      <div class="flex flex-wrap items-center justify-between gap-gutter-md border-b border-light-outline-variant/40 pb-gutter-md">
+        <div class="flex items-center gap-gutter-sm">
+          <span class="w-9 h-9 rounded-lg bg-success-container text-on-success-container flex items-center justify-center">
+            <span class="material-symbols-outlined text-title-md">analytics</span>
+          </span>
+          <div>
+            <h2 data-design-text-token="title-lg" class="font-headline text-title-lg text-light-primary">Automated Performance Summary</h2>
+            <p id="summary-subtitle" data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">Class 12 Biology • Genetics &amp; Evolution — Mendelian Inheritance</p>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-gutter-md">
+          <div class="px-gutter-md py-2 rounded-lg bg-success-container text-on-success-container text-center">
+            <div class="font-mono text-title-md font-bold">85%</div>
+            <div class="font-label text-label-sm">Overall Score</div>
+          </div>
+          <div class="px-gutter-md py-2 rounded-lg bg-light-secondary-container text-light-on-secondary-container text-center">
+            <div class="font-mono text-title-md font-bold">44s / Q</div>
+            <div class="font-label text-label-sm">Avg MCQ Pace</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-gutter-lg">
+        <!-- Strengths -->
+        <div class="rounded-xl p-gutter-lg bg-success-container/30 border border-success/30 flex flex-col gap-gutter-sm">
+          <div class="flex items-center gap-2 text-success">
+            <span class="material-symbols-outlined text-title-md">check_circle</span>
+            <h3 data-design-text-token="title-md" class="font-title text-title-md">Strengths</h3>
+          </div>
+          <ul class="flex flex-col gap-2 font-body text-body-sm text-light-on-surface">
+            <li class="flex items-start gap-2">
+              <span class="w-1.5 h-1.5 rounded-full bg-success mt-2 shrink-0"></span>
+              <span><strong>Mendelian Cross Ratios (100%):</strong> Fast, accurate dihybrid and monohybrid Punnett square calculations.</span>
+            </li>
+            <li class="flex items-start gap-2">
+              <span class="w-1.5 h-1.5 rounded-full bg-success mt-2 shrink-0"></span>
+              <span><strong>Time Discipline:</strong> Completed all 8 MCQs within the 1-minute-per-question limit.</span>
+            </li>
+          </ul>
+        </div>
+
+        <!-- Weaknesses -->
+        <div class="rounded-xl p-gutter-lg bg-warning-container/35 border border-warning/30 flex flex-col gap-gutter-sm">
+          <div class="flex items-center gap-2 text-on-warning-container">
+            <span class="material-symbols-outlined text-title-md">warning</span>
+            <h3 data-design-text-token="title-md" class="font-title text-title-md">Weaknesses</h3>
+          </div>
+          <ul class="flex flex-col gap-2 font-body text-body-sm text-light-on-surface">
+            <li class="flex items-start gap-2">
+              <span class="w-1.5 h-1.5 rounded-full bg-warning mt-2 shrink-0"></span>
+              <span><strong>Linkage &amp; Recombination (50%):</strong> Missed two MCQs on crossing-over distance calculations.</span>
+            </li>
+            <li class="flex items-start gap-2">
+              <span class="w-1.5 h-1.5 rounded-full bg-warning mt-2 shrink-0"></span>
+              <span><strong>Pedigree Analysis:</strong> Took full 60s on autosomal vs. X-linked recessive identification.</span>
+            </li>
+          </ul>
+        </div>
+
+        <!-- Recommended Areas for Improvement -->
+        <div class="rounded-xl p-gutter-lg bg-light-tertiary-container/35 border border-light-tertiary/30 flex flex-col gap-gutter-sm">
+          <div class="flex items-center gap-2 text-light-tertiary">
+            <span class="material-symbols-outlined text-title-md">lightbulb</span>
+            <h3 data-design-text-token="title-md" class="font-title text-title-md">Recommended Improvement</h3>
+          </div>
+          <ul class="flex flex-col gap-2 font-body text-body-sm text-light-on-surface">
+            <li class="flex items-start gap-2">
+              <span class="w-1.5 h-1.5 rounded-full bg-light-tertiary mt-2 shrink-0"></span>
+              <span>Review <strong>Chapter 5: Linkage Maps</strong> in Video Lectures (14 min) before attempting the next drill.</span>
+            </li>
+            <li class="flex items-start gap-2">
+              <span class="w-1.5 h-1.5 rounded-full bg-light-tertiary mt-2 shrink-0"></span>
+              <span>Practice 10 targeted Pedigree MCQs with the 1-minute timer enabled.</span>
+            </li>
+          </ul>
+          <a href="../video-lectures/VideoLecturesDashboard.html" class="mt-auto inline-flex items-center gap-1 font-label text-label-md text-light-secondary hover:underline">
+            Open Recommended Lecture
+            <span class="material-symbols-outlined text-title-md">arrow_forward</span>
+          </a>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <script>
+    (function () {
+      const cfgClass = document.getElementById('cfg-class');
+      const cfgSubject = document.getElementById('cfg-subject');
+      const cfgChapter = document.getElementById('cfg-chapter');
+      const cfgTopic = document.getElementById('cfg-topic');
+      const startBtn = document.getElementById('start-config-test-btn');
+      const headerTitle = document.getElementById('exam-header-title');
+      const summarySubtitle = document.getElementById('summary-subtitle');
+
+      const timerEl = document.getElementById('exam-timer');
+      const timerModeEl = document.getElementById('exam-timer-mode');
+      const qNumLabel = document.getElementById('q-number-label');
+      const qMarksBadge = document.getElementById('q-marks-badge');
+      const qRuleBadge = document.getElementById('q-timer-rule-badge');
+
+      const mcqWorkspace = document.getElementById('mcq-workspace');
+      const subjWorkspace = document.getElementById('subjective-workspace');
+      const modeMcqBtn = document.getElementById('mode-mcq-btn');
+      const modeSubjBtn = document.getElementById('mode-subj-btn');
+      const submitBtn = document.getElementById('submit-test-btn');
+      const summarySection = document.getElementById('performance-summary');
+
+      let currentQ = 4;
+      let currentMode = 'mcq';
+      let mcqSecondsLeft = 60;
+      let timerInterval = null;
+
+      function formatSec(s) {
+        const m = String(Math.floor(s / 60)).padStart(2, '0');
+        const rem = String(s % 60).padStart(2, '0');
+        return m + ':' + rem;
+      }
+
+      function setMode(mode, qNum) {
+        currentMode = mode;
+        if (qNum) currentQ = qNum;
+        qNumLabel.textContent = 'Question ' + String(currentQ).padStart(2, '0') + ' of 10';
+
+        if (mode === 'mcq') {
+          mcqWorkspace.classList.remove('hidden');
+          mcqWorkspace.classList.add('flex');
+          subjWorkspace.classList.add('hidden');
+          subjWorkspace.classList.remove('flex');
+
+          modeMcqBtn.className = 'px-3 py-1 rounded-md bg-light-secondary text-light-on-secondary font-label text-label-sm cursor-pointer';
+          modeSubjBtn.className = 'px-3 py-1 rounded-md text-light-on-surface-variant hover:text-light-primary font-label text-label-sm cursor-pointer';
+
+          qMarksBadge.textContent = '+2 Marks';
+          qRuleBadge.textContent = 'Strict 01:00 / Q';
+          timerModeEl.textContent = 'MCQ Strict';
+          mcqSecondsLeft = 60;
+          timerEl.textContent = formatSec(mcqSecondsLeft);
+        } else {
+          mcqWorkspace.classList.add('hidden');
+          mcqWorkspace.classList.remove('flex');
+          subjWorkspace.classList.remove('hidden');
+          subjWorkspace.classList.add('flex');
+
+          modeSubjBtn.className = 'px-3 py-1 rounded-md bg-light-tertiary text-light-on-tertiary font-label text-label-sm cursor-pointer';
+          modeMcqBtn.className = 'px-3 py-1 rounded-md text-light-on-surface-variant hover:text-light-primary font-label text-label-sm cursor-pointer';
+
+          qMarksBadge.textContent = '+5 Marks';
+          qRuleBadge.textContent = 'No Time Limit';
+          timerEl.textContent = '∞';
+          timerModeEl.textContent = 'Subjective Unlimited';
+        }
+      }
+
+      function startMcqTicker() {
+        if (timerInterval) clearInterval(timerInterval);
+        timerInterval = setInterval(function () {
+          if (currentMode !== 'mcq') return;
+          if (mcqSecondsLeft > 0) {
+            mcqSecondsLeft -= 1;
+            timerEl.textContent = formatSec(mcqSecondsLeft);
+          } else {
+            // Auto-advance on 1-minute MCQ timeout
+            const nextQ = currentQ < 8 ? currentQ + 1 : 9;
+            setMode(nextQ <= 8 ? 'mcq' : 'subj', nextQ);
+          }
+        }, 1000);
+      }
+
+      modeMcqBtn.addEventListener('click', function () { setMode('mcq', currentQ <= 8 ? currentQ : 4); });
+      modeSubjBtn.addEventListener('click', function () { setMode('subj', currentQ >= 9 ? currentQ : 9); });
+
+      document.querySelectorAll('#question-palette button').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          const q = Number(btn.getAttribute('data-q'));
+          const t = btn.getAttribute('data-type');
+          setMode(t, q);
+        });
+      });
+
+      document.getElementById('next-q-btn').addEventListener('click', function () {
+        const nextQ = currentQ < 10 ? currentQ + 1 : 1;
+        setMode(nextQ <= 8 ? 'mcq' : 'subj', nextQ);
+      });
+
+      document.getElementById('prev-q-btn').addEventListener('click', function () {
+        const prevQ = currentQ > 1 ? currentQ - 1 : 10;
+        setMode(prevQ <= 8 ? 'mcq' : 'subj', prevQ);
+      });
+
+      let cameraGranted = false;
+      let tabViolations = 0;
+      let sessionTerminated = false;
+
+      const grantCameraBtn = document.getElementById('grant-camera-btn');
+      const cameraPreview = document.getElementById('proctor-camera-preview');
+      const cameraPlaceholder = document.getElementById('proctor-camera-placeholder');
+      const cameraPill = document.getElementById('camera-permission-pill');
+      const proctorGateMsg = document.getElementById('proctor-gate-msg');
+      const proctorHeaderStatus = document.getElementById('proctor-header-status');
+      const proctorTabCounter = document.getElementById('proctor-tab-counter');
+      const warningBanner = document.getElementById('proctor-warning-banner');
+      const warningTitle = document.getElementById('proctor-warning-title');
+      const warningDesc = document.getElementById('proctor-warning-desc');
+      const dismissWarningBtn = document.getElementById('dismiss-warning-btn');
+
+      const faceReticle = document.getElementById('face-tracking-reticle');
+      const faceStatusPill = document.getElementById('face-status-pill');
+      const gazeStatusPill = document.getElementById('gaze-status-pill');
+      const gazeHeaderEl = document.getElementById('proctor-gaze-header');
+      const sidebarFaceReadout = document.getElementById('sidebar-face-readout');
+      const sidebarGazeReadout = document.getElementById('sidebar-gaze-readout');
+      const teacherAlertBadge = document.getElementById('teacher-alert-badge');
+      const teacherAlertLog = document.getElementById('teacher-alert-log');
+      let teacherAlertCount = 0;
+
+      function dispatchTeacherAlert(reason, detail) {
+        teacherAlertCount += 1;
+        teacherAlertBadge.textContent = teacherAlertCount + (teacherAlertCount === 1 ? ' Alert Sent' : ' Alerts Sent');
+        teacherAlertBadge.className = 'px-2 py-0.5 rounded-full bg-light-error-container text-light-on-error-container font-label text-label-sm';
+
+        const now = new Date();
+        const ts = String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0') + ':' + String(now.getSeconds()).padStart(2, '0');
+        const entry = document.createElement('div');
+        entry.className = 'px-2.5 py-2 rounded bg-light-error-container/50 border border-light-error/30 text-light-on-error-container';
+        entry.innerHTML = '<div class="flex items-center justify-between font-label text-label-sm"><span>' + reason + '</span><span class="font-mono">' + ts + '</span></div><p class="mt-0.5">' + detail + ' (Dispatched to Teacher Dashboard)</p>';
+        teacherAlertLog.prepend(entry);
+
+        warningBanner.classList.remove('hidden');
+        warningTitle.textContent = 'Real-Time Teacher Alert Triggered — ' + reason;
+        warningDesc.textContent = detail + ' An automated alert has been sent to the Teacher Portal.';
+      }
+
+      function markCameraVerified(stream) {
+        cameraGranted = true;
+        if (stream && cameraPreview) {
+          cameraPreview.srcObject = stream;
+          cameraPreview.classList.remove('hidden');
+          cameraPlaceholder.classList.add('hidden');
+        } else {
+          cameraPlaceholder.innerHTML = '<span class="material-symbols-outlined text-title-lg text-success-container">videocam</span><span class="font-label text-label-sm text-success-container">Live Active</span>';
+        }
+        faceReticle.classList.remove('hidden');
+        cameraPill.textContent = 'Camera Active & Verified';
+        cameraPill.className = 'px-2.5 py-0.5 rounded-full bg-success-container text-on-success-container font-label text-label-sm';
+        faceStatusPill.textContent = 'Face: In View (99%)';
+        faceStatusPill.className = 'px-2.5 py-0.5 rounded-full bg-success-container text-on-success-container font-label text-label-sm';
+        gazeStatusPill.textContent = 'Eye Gaze: Centered';
+        gazeStatusPill.className = 'px-2.5 py-0.5 rounded-full bg-success-container text-on-success-container font-label text-label-sm';
+        proctorHeaderStatus.textContent = 'Proctored Live';
+        gazeHeaderEl.textContent = 'Gaze: Centered';
+        sidebarFaceReadout.textContent = 'Face: In View';
+        sidebarGazeReadout.textContent = 'Gaze: On Screen';
+        proctorGateMsg.textContent = 'Front-facing camera, face recognition & eye-gaze tracking verified. You may now start your exam.';
+        grantCameraBtn.textContent = 'Camera Verified';
+      }
+
+      grantCameraBtn.addEventListener('click', function () {
+        if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+          navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' }, audio: false })
+            .then(function (stream) { markCameraVerified(stream); })
+            .catch(function () {
+              proctorGateMsg.textContent = 'Camera permission is required by your browser to begin proctored mode.';
+              cameraPill.textContent = 'Permission Blocked';
+              cameraPill.className = 'px-2.5 py-0.5 rounded-full bg-light-error-container text-light-on-error-container font-label text-label-sm';
+            });
+        } else {
+          markCameraVerified(null);
+        }
+      });
+
+      let gazeStrikes = 0;
+      const integrityScreen = document.getElementById('integrity-failure-screen');
+      const integrityReason = document.getElementById('integrity-fail-reason');
+      const integritySummary = document.getElementById('integrity-strike-summary');
+
+      function terminateForIntegrityViolation(reasonText, strikeLabel) {
+        sessionTerminated = true;
+        if (timerInterval) clearInterval(timerInterval);
+        warningBanner.classList.add('hidden');
+        document.getElementById('next-q-btn').disabled = true;
+        document.getElementById('prev-q-btn').disabled = true;
+        submitBtn.disabled = true;
+        integrityReason.textContent = reasonText;
+        integritySummary.textContent = strikeLabel + ' • Status: Failed (Academic Integrity Violation)';
+        integrityScreen.classList.remove('hidden');
+      }
+
+      document.getElementById('restart-exam-btn').addEventListener('click', function () {
+        sessionTerminated = false;
+        gazeStrikes = 0;
+        tabViolations = 0;
+        proctorTabCounter.textContent = 'Tabs: 0/3';
+        gazeHeaderEl.textContent = cameraGranted ? 'Gaze: Centered' : 'Gaze: Standby';
+        gazeStatusPill.textContent = cameraGranted ? 'Eye Gaze: Centered' : 'Eye Gaze: Standby';
+        gazeStatusPill.className = cameraGranted
+          ? 'px-2.5 py-0.5 rounded-full bg-success-container text-on-success-container font-label text-label-sm'
+          : 'px-2.5 py-0.5 rounded-full bg-light-surface-container text-light-on-surface-variant font-label text-label-sm';
+        faceStatusPill.textContent = cameraGranted ? 'Face: In View (99%)' : 'Face: Standby';
+        faceStatusPill.className = cameraGranted
+          ? 'px-2.5 py-0.5 rounded-full bg-success-container text-on-success-container font-label text-label-sm'
+          : 'px-2.5 py-0.5 rounded-full bg-light-surface-container text-light-on-surface-variant font-label text-label-sm';
+        sidebarFaceReadout.textContent = cameraGranted ? 'Face: In View' : 'Face: Standby';
+        sidebarGazeReadout.textContent = cameraGranted ? 'Gaze: On Screen' : 'Gaze: Standby';
+        document.getElementById('next-q-btn').disabled = false;
+        document.getElementById('prev-q-btn').disabled = false;
+        submitBtn.disabled = false;
+        dismissWarningBtn.classList.remove('hidden');
+        warningBanner.classList.add('hidden');
+        integrityScreen.classList.add('hidden');
+        setMode('mcq', 1);
+        startMcqTicker();
+      });
+
+      function recordGazeViolation(sourceLabel) {
+        if (sessionTerminated) return;
+        gazeStrikes += 1;
+        gazeStatusPill.textContent = 'Eye Gaze: Strike ' + gazeStrikes + '/3';
+        gazeStatusPill.className = 'px-2.5 py-0.5 rounded-full bg-light-error-container text-light-on-error-container font-label text-label-sm';
+        gazeHeaderEl.textContent = 'Gaze: Strike ' + gazeStrikes + '/3';
+        sidebarGazeReadout.textContent = 'Gaze: Strike ' + gazeStrikes + '/3';
+
+        if (gazeStrikes >= 3) {
+          dispatchTeacherAlert('Academic Integrity Failure (3/3 Eye/Gaze)', 'Student failed test after 3rd lost eye-contact detection.');
+          terminateForIntegrityViolation(
+            'Your examination session has been automatically terminated after 3 detections of lost eye contact (' + sourceLabel + '). You have failed this assessment due to an academic integrity violation.',
+            'Eye/Gaze Strikes: 3 / 3'
+          );
+        } else {
+          dispatchTeacherAlert('Lost Eye Contact Warning (' + gazeStrikes + '/3)', sourceLabel + ' detected. ' + (3 - gazeStrikes) + ' strike(s) remaining.');
+          warningBanner.classList.remove('hidden');
+          warningTitle.textContent = 'Eye & Gaze Warning — Strike ' + gazeStrikes + ' of 3';
+          warningDesc.textContent = 'Lost eye contact detected (' + sourceLabel + '). Keep your eyes on the screen. ' + (3 - gazeStrikes) + ' more violation(s) will terminate the test as an academic integrity failure.';
+        }
+      }
+
+      document.getElementById('simulate-gaze-btn').addEventListener('click', function () {
+        recordGazeViolation('Gaze Off-Screen');
+      });
+
+      document.getElementById('simulate-face-btn').addEventListener('click', function () {
+        faceStatusPill.textContent = 'Face: Not Detected';
+        faceStatusPill.className = 'px-2.5 py-0.5 rounded-full bg-light-error-container text-light-on-error-container font-label text-label-sm';
+        sidebarFaceReadout.textContent = 'Face: Missing';
+        recordGazeViolation('Face / Eyes Missing');
+      });
+
+      function recordTabSwitch() {
+        if (sessionTerminated) return;
+        tabViolations += 1;
+        proctorTabCounter.textContent = 'Tabs: ' + tabViolations + '/3';
+        warningBanner.classList.remove('hidden');
+
+        if (tabViolations >= 3) {
+          sessionTerminated = true;
+          if (timerInterval) clearInterval(timerInterval);
+          warningTitle.textContent = 'Session Terminated — Proctoring Violation (3 / 3)';
+          warningDesc.textContent = 'You switched away from the examination window 3 times. Your responses have been locked and auto-submitted.';
+          dismissWarningBtn.classList.add('hidden');
+          document.getElementById('next-q-btn').disabled = true;
+          document.getElementById('prev-q-btn').disabled = true;
+          submitBtn.disabled = true;
+          dispatchTeacherAlert('Session Terminated (3/3 Tabs)', 'Exam auto-submitted after 3 tab-switch violations.');
+          summarySection.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        } else {
+          warningTitle.textContent = 'Tab-Switch Violation Detected (' + tabViolations + ' / 3)';
+          warningDesc.textContent = 'Navigating away from the exam window is prohibited. ' + (3 - tabViolations) + ' more violation(s) will terminate your session.';
+          dispatchTeacherAlert('Tab-Switch Violation (' + tabViolations + '/3)', 'Student navigated away from the exam window.');
+        }
+      }
+
+      document.addEventListener('visibilitychange', function () {
+        if (document.hidden && cameraGranted) recordTabSwitch();
+      });
+
+      window.addEventListener('blur', function () {
+        if (cameraGranted) recordTabSwitch();
+      });
+
+      document.getElementById('simulate-tab-btn').addEventListener('click', recordTabSwitch);
+
+      dismissWarningBtn.addEventListener('click', function () {
+        if (!sessionTerminated) {
+          warningBanner.classList.add('hidden');
+          if (cameraGranted) {
+            faceStatusPill.textContent = 'Face: In View (99%)';
+            faceStatusPill.className = 'px-2.5 py-0.5 rounded-full bg-success-container text-on-success-container font-label text-label-sm';
+            gazeStatusPill.textContent = 'Eye Gaze: Centered';
+            gazeStatusPill.className = 'px-2.5 py-0.5 rounded-full bg-success-container text-on-success-container font-label text-label-sm';
+            gazeHeaderEl.textContent = 'Gaze: Centered';
+            sidebarFaceReadout.textContent = 'Face: In View';
+            sidebarGazeReadout.textContent = 'Gaze: On Screen';
+          }
+        }
+      });
+
+      startBtn.addEventListener('click', function () {
+        if (!cameraGranted) {
+          proctorGateMsg.textContent = 'Please click "Enable Front Camera" to verify camera access before starting the test.';
+          cameraPill.className = 'px-2.5 py-0.5 rounded-full bg-light-error-container text-light-on-error-container font-label text-label-sm';
+          return;
+        }
+        const label = cfgClass.value + ' ' + cfgSubject.value + ' — ' + cfgChapter.value + ': ' + cfgTopic.value;
+        headerTitle.textContent = label;
+        summarySubtitle.textContent = cfgClass.value + ' ' + cfgSubject.value + ' • ' + cfgChapter.value + ' — ' + cfgTopic.value;
+        setMode('mcq', 1);
+      });
+
+      submitBtn.addEventListener('click', function () {
+        summarySection.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+
+      startMcqTicker();
+    })();
+  </script>
+
+
+</body></html>
