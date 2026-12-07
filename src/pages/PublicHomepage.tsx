@@ -290,7 +290,29 @@ const WHY_CHOOSE_ITEMS = [
 
 export const PublicHomepage: React.FC = () => {
   const { publicSiteData, currentUser, openLogin, requestProtectedNavigation, navigate, showToast } = useApp();
-  const siteData = publicSiteData || FALLBACK_SITE_DATA;
+  const siteData: PublicSiteData = useMemo(() => {
+    if (!publicSiteData || typeof publicSiteData !== 'object') return FALLBACK_SITE_DATA;
+    return {
+      branches: Array.isArray(publicSiteData.branches) ? publicSiteData.branches : FALLBACK_SITE_DATA.branches,
+      contact:
+        publicSiteData.contact && typeof publicSiteData.contact === 'object'
+          ? { ...FALLBACK_SITE_DATA.contact, ...publicSiteData.contact }
+          : FALLBACK_SITE_DATA.contact,
+      posters: Array.isArray(publicSiteData.posters) ? publicSiteData.posters : FALLBACK_SITE_DATA.posters,
+      courses: Array.isArray(publicSiteData.courses) ? publicSiteData.courses : FALLBACK_SITE_DATA.courses,
+      teachers: Array.isArray(publicSiteData.teachers) ? publicSiteData.teachers : FALLBACK_SITE_DATA.teachers,
+      videos: Array.isArray(publicSiteData.videos) ? publicSiteData.videos : FALLBACK_SITE_DATA.videos,
+      announcements: Array.isArray(publicSiteData.announcements)
+        ? publicSiteData.announcements
+        : FALLBACK_SITE_DATA.announcements,
+      sampleTestQuestions: Array.isArray(publicSiteData.sampleTestQuestions)
+        ? publicSiteData.sampleTestQuestions
+        : FALLBACK_SITE_DATA.sampleTestQuestions,
+      scheduledNotices: Array.isArray(publicSiteData.scheduledNotices) ? publicSiteData.scheduledNotices : [],
+      cmsItems: Array.isArray(publicSiteData.cmsItems) ? publicSiteData.cmsItems : [],
+      sectionVisibility: Array.isArray(publicSiteData.sectionVisibility) ? publicSiteData.sectionVisibility : [],
+    };
+  }, [publicSiteData]);
 
   // Responsive navigation & dropdowns
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -357,7 +379,9 @@ export const PublicHomepage: React.FC = () => {
   };
 
   const visibleNotices = useMemo(() => {
-    const sched = (siteData.scheduledNotices || []).map((n) => ({
+    const rawSched = Array.isArray(siteData.scheduledNotices) ? siteData.scheduledNotices : [];
+    const rawAnn = Array.isArray(siteData.announcements) ? siteData.announcements : [];
+    const sched = rawSched.map((n) => ({
       id: n.announcementId,
       title: n.title,
       category: n.category,
@@ -366,7 +390,7 @@ export const PublicHomepage: React.FC = () => {
       ctaLabel: n.ctaLabel || 'Enquire Now',
       pinned: n.pinned,
     }));
-    const combined = [...sched, ...siteData.announcements.map((a) => ({ ...a, pinned: false }))];
+    const combined = [...sched, ...rawAnn.map((a) => ({ ...a, pinned: false }))];
     return combined.length > 0 ? combined : FALLBACK_SITE_DATA.announcements.map((a) => ({ ...a, pinned: false }));
   }, [siteData.scheduledNotices, siteData.announcements]);
 
@@ -1124,7 +1148,7 @@ export const PublicHomepage: React.FC = () => {
                         />
                       </div>
                       <ul className="space-y-1.5 text-xs text-slate-700">
-                        {course.highlights.map((h) => (
+                        {(Array.isArray(course.highlights) ? course.highlights : []).map((h) => (
                           <li key={h} className="flex items-start gap-1.5">
                             <span className="material-symbols-outlined text-sm text-emerald-600 mt-0.5 shrink-0">
                               check_circle
@@ -1402,7 +1426,7 @@ export const PublicHomepage: React.FC = () => {
                   <p className="font-title text-base font-bold text-[#0A1F44]">{activeSampleQ.prompt}</p>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    {activeSampleQ.options.map((opt, oIdx) => {
+                    {(Array.isArray(activeSampleQ.options) ? activeSampleQ.options : []).map((opt, oIdx) => {
                       const selected = sampleAnswers[activeSampleQ.id] === oIdx;
                       return (
                         <button
@@ -2322,7 +2346,7 @@ export const PublicHomepage: React.FC = () => {
               <div className="space-y-1.5">
                 <p className="font-label text-xs font-bold text-[#0A1F44]">Key Focus Areas:</p>
                 <ul className="space-y-1 text-xs text-slate-700">
-                  {activeCourseModal.highlights.map((h) => (
+                  {(Array.isArray(activeCourseModal.highlights) ? activeCourseModal.highlights : []).map((h) => (
                     <li key={h} className="flex items-center gap-1.5">
                       <span className="material-symbols-outlined text-sm text-emerald-600">check_circle</span>
                       <span>{h}</span>
@@ -2626,7 +2650,7 @@ export const PublicHomepage: React.FC = () => {
                 <h3 className="font-display text-xl font-bold mt-1">{activeVideoPreview.title}</h3>
               </div>
               <p className="text-xs text-slate-200 leading-relaxed">{activeVideoPreview.description}</p>
-              {activeVideoPreview.keyTopics.length > 0 && (
+              {Array.isArray(activeVideoPreview.keyTopics) && activeVideoPreview.keyTopics.length > 0 && (
                 <div className="flex flex-wrap gap-2">
                   {activeVideoPreview.keyTopics.map((topic) => (
                     <span key={topic} className="px-2.5 py-1 rounded-md bg-white/10 text-[11px] font-medium">

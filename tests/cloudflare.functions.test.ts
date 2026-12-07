@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync, SQLInputValue } from 'node:sqlite';
 import { onRequest } from '../functions/api/[[route]]';
+import worker from '../worker';
 import { hashPasswordArgon2id, hashPasswordPbkdf2, verifySessionToken } from '../functions/_lib/security';
 import { CloudflareEnv, D1Database, D1PreparedStatement, PagesEventContext } from '../functions/_lib/types';
 import { verifyPassword as verifyExpressPassword } from '../server/security';
@@ -1331,4 +1332,85 @@ describe('Cloudflare Pages Functions Backend Audit & Parity', () => {
     }
   });
 });
+
+describe('Cloudflare Workers Entry & API JSON Guarantees', () => {
+  it('contains zero Node-only imports or process.env access in worker.ts', () => {
+    const workerSrc = fs.readFileSync(path.resolve(process.cwd(), 'worker.ts'), 'utf8');
+    assert.ok(!/from\s+['"]node:/.test(workerSrc), 'worker.ts must not import node:*');
+    assert.ok(!/\bprocess\.env\b/.test(workerSrc), 'worker.ts must not reference process.env');
+  });
+
+  it('routes /api/feature-flags, /api/site-data, /api/public/site-data, and /api/auth/session to JSON instead of SPA HTML', async () => {
+    const db = createInMemoryD1();
+    let assetsCalls = 0;
+    const mockAssets = {
+      async fetch(_req: Request | string) {
+        assetsCalls += 1;
+        return new Response('<!doctype html><html><body>SPA</body></html>', {
+          status: 200,
+          headers: { 'Content-Type': 'text/html; charset=utf-8' },
+        });
+      },
+    };
+    const env: CloudflareEnv = {
+      DB: db,
+      ASSETS: mockAssets,
+      SESSION_SECRET: 'cloudflare_worker_test_session_secret_2026',
+    };
+
+    const flagsRes = await worker.fetch(new Request('https://education-revolution.mdc476728.workers.dev/api/feature-flags'), env);
+    assert.equal(flagsRes.status, 200);
+    assert.ok((flagsRes.headers.get('content-type') || '').includes('application/json'));
+    const flagsJson = (await flagsRes.json()) as { flags: unknown[] };
+    assert.ok(Array.isArray(flagsJson.flags) && flagsJson.flags.length === 13);
+
+    const siteResAlias = await worker.fetch(new Request('https://education-revolution.mdc476728.workers.dev/api/site-data'), env);
+    assert.equal(siteResAlias.status, 200);
+    assert.ok((siteResAlias.headers.get('content-type') || '').includes('application/json'));
+    const siteJsonAlias = (await siteResAlias.json()) as { branches: unknown[]; courses: unknown[] };
+    assert.ok(Array.isArray(siteJsonAlias.branches));
+    assert.ok(Array.isArray(siteJsonAlias.courses));
+
+    const siteResPublic = await worker.fetch(new Request('https://education-revolution.mdc476728.workers.dev/api/public/site-data'), env);
+    assert.equal(siteResPublic.status, 200);
+    assert.ok((siteResPublic.headers.get('content-type') || '').includes('application/json'));
+
+    const sessionRes = await worker.fetch(new Request('https://education-revolution.mdc476728.workers.dev/api/auth/session'), env);
+    assert.equal(sessionRes.status, 401);
+    assert.ok((sessionRes.headers.get('content-type') || '').includes('application/json'));
+    const sessionJson = (await sessionRes.json()) as { authenticated: boolean };
+    assert.equal(sessionJson.authenticated, false);
+
+    // None of the /api/* requests may fall through to SPA ASSETS
+    assert.equal(assetsCalls, 0);
+
+    // Non-API routes delegate cleanly to Static ASSETS
+    const spaRes = await worker.fetch(new Request('https://education-revolution.mdc476728.workers.dev/'), env);
+    assert.equal(spaRes.status, 200);
+    assert.ok((spaRes.headers.get('content-type') || '').includes('text/html'));
+    assert.equal(assetsCalls, 1);
+  });
+
+  it('returns structured 503 JSON (never HTML) when D1 DB binding is missing', async () => {
+    const envNoDb: CloudflareEnv = {
+      ASSETS: {
+        async fetch() {
+          return new Response('<!doctype html><html></html>', {
+            status: 200,
+            headers: { 'Content-Type': 'text/html' },
+          });
+        },
+      },
+    };
+    for (const p of ['/api/feature-flags', '/api/site-data', '/api/public/site-data']) {
+      const res = await worker.fetch(new Request(`https://education-revolution.mdc476728.workers.dev${p}`), envNoDb);
+      assert.equal(res.status, 503);
+      assert.ok((res.headers.get('content-type') || '').includes('application/json'));
+      const json = (await res.json()) as { error: string; code?: string };
+      assert.equal(json.code, 'D1_NOT_BOUND');
+      assert.ok(json.error.length > 0);
+    }
+  });
+});
+
 

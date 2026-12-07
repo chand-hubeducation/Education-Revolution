@@ -436,7 +436,7 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
   const requireDb = async (): Promise<EriD1Store> => {
     if (!store) {
       throw new Error(
-        'Cloudflare D1 database binding "DB" is not configured. Bind your D1 database as DB in Cloudflare Pages Settings -> Functions.'
+        'Cloudflare D1 database binding "DB" is not configured. Bind your D1 database as DB in Cloudflare Workers/Pages settings.'
       );
     }
     await store.ensureReady();
@@ -2516,7 +2516,7 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
     // PUBLIC HOMEPAGE CMS DATA, SAMPLE TEST & ENQUIRIES
     // =========================================================================
 
-    if (method === 'GET' && path === '/api/public/site-data') {
+    if (method === 'GET' && (path === '/api/public/site-data' || path === '/api/site-data')) {
       const dbStore = await requireDb();
       return jsonResponse(await dbStore.getPublicSiteData());
     }
@@ -7952,11 +7952,11 @@ Provide 3 concrete, explainable study recommendations linking weak topics to rev
     return jsonResponse({ error: `API route not found: ${method} ${path}` }, 404);
   } catch (err) {
     const msg = err instanceof Error ? err.message : 'Internal server error.';
-    const status = msg.includes('already')
-      ? 409
-      : msg.includes('not configured') || msg.includes('binding')
-      ? 503
-      : 400;
-    return jsonResponse({ error: msg }, status);
+    const isDbUnbound = msg.includes('not configured') || msg.includes('binding');
+    const status = msg.includes('already') ? 409 : isDbUnbound ? 503 : 400;
+    return jsonResponse(
+      isDbUnbound ? { error: msg, code: 'D1_NOT_BOUND' } : { error: msg },
+      status
+    );
   }
 }

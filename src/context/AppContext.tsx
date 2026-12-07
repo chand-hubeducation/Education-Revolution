@@ -294,31 +294,31 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         fetchFeeLedgerApi(),
       ]);
 
-      if (notifRes.status === 'fulfilled') {
+      if (notifRes.status === 'fulfilled' && Array.isArray(notifRes.value?.notifications)) {
         setAdminNotifications(notifRes.value.notifications);
-        setAdminNotificationCounts(notifRes.value.counts);
+        if (notifRes.value.counts) setAdminNotificationCounts(notifRes.value.counts);
       }
-      if (admRes.status === 'fulfilled') {
+      if (admRes.status === 'fulfilled' && Array.isArray(admRes.value?.applications)) {
         setAdmissionApplications(admRes.value.applications);
       }
-      if (logRes.status === 'fulfilled') {
+      if (logRes.status === 'fulfilled' && Array.isArray(logRes.value?.logs)) {
         setServerAuditLogs(logRes.value.logs);
       }
-      if (enqRes.status === 'fulfilled') {
+      if (enqRes.status === 'fulfilled' && Array.isArray(enqRes.value?.enquiries)) {
         setEnquiries(enqRes.value.enquiries);
       }
-      if (batchRes.status === 'fulfilled') {
+      if (batchRes.status === 'fulfilled' && Array.isArray(batchRes.value?.batches)) {
         setBatches(batchRes.value.batches);
       }
-      if (planRes.status === 'fulfilled') {
+      if (planRes.status === 'fulfilled' && Array.isArray(planRes.value?.plans)) {
         setFeePlans(planRes.value.plans);
       }
-      if (ledgerRes.status === 'fulfilled') {
+      if (ledgerRes.status === 'fulfilled' && Array.isArray(ledgerRes.value?.entries)) {
         setFeeLedger(ledgerRes.value.entries);
-        setFeeSummary(ledgerRes.value.summary);
+        if (ledgerRes.value.summary) setFeeSummary(ledgerRes.value.summary);
       }
 
-      if (stuRes.status === 'fulfilled') {
+      if (stuRes.status === 'fulfilled' && Array.isArray(stuRes.value?.students)) {
         const mappedServerStudents: StudentRecord[] = stuRes.value.students.map((row) => {
           const bId = String(row.branch_id || 'sobhan');
           const branchLabel: StudentRecord['branch'] =
@@ -398,21 +398,35 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
+  const isValidPublicSiteData = (data: unknown): data is PublicSiteData => {
+    if (!data || typeof data !== 'object') return false;
+    const d = data as Partial<PublicSiteData>;
+    return (
+      Array.isArray(d.branches) &&
+      Array.isArray(d.courses) &&
+      Array.isArray(d.announcements) &&
+      Boolean(d.contact && typeof d.contact === 'object')
+    );
+  };
+
   const refreshPublicSiteData = async () => {
     try {
       const data = await fetchPublicSiteData();
-      setPublicSiteData(data);
+      if (isValidPublicSiteData(data)) {
+        setPublicSiteData(data);
+      }
     } catch {
       // Keep fallback data if offline
     }
   };
 
-  const applyFeatureFlags = (flags: FeatureFlagItem[]) => {
+  const applyFeatureFlags = (flags: FeatureFlagItem[] | undefined | null) => {
+    if (!Array.isArray(flags)) return;
     setFeatureFlags(flags);
     setFeatureAccess((prev) => {
       const next = { ...prev };
       for (const f of flags) {
-        if (f.featureKey in next) {
+        if (f && typeof f === 'object' && f.featureKey in next) {
           next[f.featureKey as FeatureKey] = f.enabled ? f.mode : 'locked';
         }
       }
@@ -423,7 +437,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const refreshFeatureFlags = async () => {
     try {
       const res = await fetchFeatureFlagsApi();
-      applyFeatureFlags(res.flags);
+      applyFeatureFlags(res?.flags);
     } catch {
       // keep existing flags offline
     }
@@ -437,8 +451,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     visibilityRules?: FeatureVisibilityRules;
   }): Promise<FeatureFlagItem[]> => {
     const res = await updateAdminFeatureFlagsApi(input);
-    applyFeatureFlags(res.flags);
-    return res.flags;
+    const nextFlags = Array.isArray(res?.flags) ? res.flags : [];
+    applyFeatureFlags(nextFlags);
+    return nextFlags;
   };
 
   useEffect(() => {
@@ -448,17 +463,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
     fetchAuthCapabilities()
       .then((caps) => {
-        if (active) setAuthCapabilities(caps);
+        if (active && caps && typeof caps === 'object' && 'emailOtpEnabled' in caps) {
+          setAuthCapabilities(caps);
+        }
       })
       .catch(() => {});
     fetchPublicSiteData()
       .then((data) => {
-        if (active) setPublicSiteData(data);
+        if (active && isValidPublicSiteData(data)) {
+          setPublicSiteData(data);
+        }
       })
       .catch(() => {});
     fetchFeatureFlagsApi()
       .then((res) => {
-        if (active) applyFeatureFlags(res.flags);
+        if (active) applyFeatureFlags(res?.flags);
       })
       .catch(() => {});
 

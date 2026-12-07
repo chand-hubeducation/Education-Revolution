@@ -13,6 +13,7 @@ export interface D1Database {
 
 export interface CloudflareEnv {
   DB?: D1Database;
+  ASSETS?: { fetch(request: Request | string): Promise<Response> };
   APP_URL?: string;
   SESSION_SECRET?: string;
   SESSION_TTL_HOURS?: string;

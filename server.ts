@@ -2415,7 +2415,7 @@ export function createServerApp(options?: { dbPath?: string }) {
   // PUBLIC HOMEPAGE CMS DATA & INTERACTIVE SAMPLE TEST
   // =========================================================================
 
-  app.get('/api/public/site-data', (_req, res) => {
+  app.get(['/api/public/site-data', '/api/site-data'], (_req, res) => {
     return res.json(store.getPublicSiteData());
   });
 

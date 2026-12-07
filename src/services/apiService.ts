@@ -98,7 +98,8 @@ export async function ensureCsrfToken(): Promise<string | null> {
   }
   try {
     const res = await fetch('/api/auth/csrf', { credentials: 'include' });
-    if (!res.ok) return null;
+    const contentType = (res.headers.get('content-type') || '').toLowerCase();
+    if (!res.ok || !contentType.includes('application/json')) return null;
     const data = (await res.json()) as { csrfToken?: string };
     if (data.csrfToken) {
       inMemoryCsrfToken = data.csrfToken;
@@ -155,17 +156,30 @@ async function apiJson<T>(url: string, init?: RequestInit & { authRequired?: boo
       ...(customHeaders || {}),
     },
   });
+  const contentType = (res.headers.get('content-type') || '').toLowerCase();
   const text = await res.text();
   let data: Record<string, unknown> = {};
-  try {
-    data = text ? (JSON.parse(text) as Record<string, unknown>) : {};
-  } catch {
-    data = { error: text || 'Unexpected server response.' };
+  let parsedJson = false;
+  if (text) {
+    try {
+      const parsed: unknown = JSON.parse(text);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        data = parsed as Record<string, unknown>;
+        parsedJson = true;
+      }
+    } catch {
+      data = { error: text || 'Unexpected server response.' };
+    }
   }
   if (!res.ok) {
     const err = new Error(String(data.error || data.details || `Request failed (${res.status})`));
     (err as Error & { status?: number; payload?: unknown }).status = res.status;
     (err as Error & { status?: number; payload?: unknown }).payload = data;
+    throw err;
+  }
+  if ((text && !parsedJson) || contentType.includes('text/html')) {
+    const err = new Error(`Expected JSON from ${url} but received non-JSON response.`);
+    (err as Error & { status?: number; payload?: unknown }).status = res.status;
     throw err;
   }
   if (typeof data.csrfToken === 'string' && data.csrfToken) {
@@ -187,8 +201,17 @@ export async function fetchServerSession(): Promise<{ authenticated: boolean; us
     credentials: 'include',
     headers: await getAuthHeaders(false),
   });
-  if (!res.ok) return { authenticated: false };
-  return (await res.json()) as { authenticated: boolean; user?: UserAccountProfile };
+  const contentType = (res.headers.get('content-type') || '').toLowerCase();
+  if (!res.ok || !contentType.includes('application/json')) return { authenticated: false };
+  try {
+    const parsed: unknown = await res.json();
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return { authenticated: false };
+    }
+    return parsed as { authenticated: boolean; user?: UserAccountProfile };
+  } catch {
+    return { authenticated: false };
+  }
 }
 
 export async function logoutServerSession(revokeAll = false): Promise<void> {
