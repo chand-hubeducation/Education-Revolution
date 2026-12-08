@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { IMAGES } from '../data/instituteCatalog';
 import { SafeImage } from '../components/SafeImage';
@@ -8,6 +8,8 @@ import {
   fetchAdaptiveRecommendations,
   fetchVideoLecturesApi,
   saveVideoProgressApi,
+  updateVideoLectureApi,
+  uploadMediaWithProgressApi,
 } from '../services/apiService';
 import { VideoLectureV2Record } from '../types';
 
@@ -35,6 +37,7 @@ export const VideoLecturesDashboard: React.FC = () => {
   const [classFilter, setClassFilter] = useState('All Classes');
   const [subjectFilter, setSubjectFilter] = useState('All Subjects');
   const [chapterFilter, setChapterFilter] = useState('All Chapters');
+  const [topicFilter, setTopicFilter] = useState('All Topics');
   const [search, setSearch] = useState('');
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
@@ -45,12 +48,19 @@ export const VideoLecturesDashboard: React.FC = () => {
   const [newClass, setNewClass] = useState('Class 12');
   const [newBoard, setNewBoard] = useState('CBSE');
   const [newChapter, setNewChapter] = useState('');
+  const [newTopic, setNewTopic] = useState('');
   const [newDuration, setNewDuration] = useState('28:00');
   const [newVideoUrl, setNewVideoUrl] = useState('');
+  const [newThumbnailUrl, setNewThumbnailUrl] = useState('');
+  const [newPublishStatus, setNewPublishStatus] = useState<'published' | 'draft'>('published');
+  const [newAccessMode, setNewAccessMode] = useState<'enrolled' | 'free' | 'paid'>('enrolled');
   const [newSummary, setNewSummary] = useState('');
   const [creatingVideo, setCreatingVideo] = useState(false);
+  const [videoUploadPct, setVideoUploadPct] = useState<number | null>(null);
+  const [thumbUploadPct, setThumbUploadPct] = useState<number | null>(null);
 
   // Interactive Player & Practice State
+  const videoRef = useRef<HTMLVideoElement | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
   const [playbackSpeed, setPlaybackSpeed] = useState('1.0x');
   const [practiceAnswer, setPracticeAnswer] = useState<number | null>(null);
@@ -85,22 +95,70 @@ export const VideoLecturesDashboard: React.FC = () => {
     setPracticeNotes(activeVideo?.studentNotes || '');
   }, [activeVideo?.videoId, activeVideo?.studentNotes]);
 
-  const chapters = useMemo(
-    () => Array.from(new Set(videos.map((v) => v.chapter).filter(Boolean))),
-    [videos]
-  );
+  useEffect(() => {
+    if (videoRef.current) {
+      const rate = Number.parseFloat(playbackSpeed);
+      if (Number.isFinite(rate) && rate > 0) {
+        videoRef.current.playbackRate = rate;
+      }
+    }
+  }, [playbackSpeed, activeVideo?.videoId, viewTab]);
+
+  const classOptions = useMemo(() => {
+    const base = new Set(['Class 12', 'Class 11', 'Class 10', 'Class 8', 'IGCSE 10']);
+    videos.forEach((v) => {
+      if (v.classLevel) base.add(v.classLevel);
+    });
+    return Array.from(base);
+  }, [videos]);
+
+  const subjectOptions = useMemo(() => {
+    const scoped = videos.filter((v) => {
+      const matchCur = curriculum === 'All' || v.board.toLowerCase().includes(curriculum.toLowerCase()) || v.board === 'All';
+      const matchCls = classFilter === 'All Classes' || v.classLevel === classFilter;
+      return matchCur && matchCls;
+    });
+    const set = new Set<string>(scoped.map((v) => v.subject).filter(Boolean));
+    if (set.size === 0) {
+      ['Chemistry', 'Biology', 'Mathematics', 'Physics', 'English', 'Science'].forEach((s) => set.add(s));
+    }
+    return Array.from(set);
+  }, [videos, curriculum, classFilter]);
+
+  const chapters = useMemo(() => {
+    const scoped = videos.filter((v) => {
+      const matchCur = curriculum === 'All' || v.board.toLowerCase().includes(curriculum.toLowerCase()) || v.board === 'All';
+      const matchCls = classFilter === 'All Classes' || v.classLevel === classFilter;
+      const matchSub = subjectFilter === 'All Subjects' || v.subject === subjectFilter;
+      return matchCur && matchCls && matchSub;
+    });
+    return Array.from(new Set(scoped.map((v) => v.chapter).filter(Boolean)));
+  }, [videos, curriculum, classFilter, subjectFilter]);
+
+  const topics = useMemo(() => {
+    const scoped = videos.filter((v) => {
+      const matchCur = curriculum === 'All' || v.board.toLowerCase().includes(curriculum.toLowerCase()) || v.board === 'All';
+      const matchCls = classFilter === 'All Classes' || v.classLevel === classFilter;
+      const matchSub = subjectFilter === 'All Subjects' || v.subject === subjectFilter;
+      const matchChap = chapterFilter === 'All Chapters' || v.chapter === chapterFilter;
+      return matchCur && matchCls && matchSub && matchChap;
+    });
+    return Array.from(new Set(scoped.map((v) => v.topic).filter(Boolean)));
+  }, [videos, curriculum, classFilter, subjectFilter, chapterFilter]);
 
   const filteredVideos = videos.filter((v) => {
     const matchCur = curriculum === 'All' || v.board.toLowerCase().includes(curriculum.toLowerCase()) || v.board === 'All';
     const matchCls = classFilter === 'All Classes' || v.classLevel === classFilter;
     const matchSub = subjectFilter === 'All Subjects' || v.subject === subjectFilter;
     const matchChap = chapterFilter === 'All Chapters' || v.chapter === chapterFilter;
+    const matchTopic = topicFilter === 'All Topics' || v.topic === topicFilter;
     const q = search.toLowerCase();
     const matchQ =
       v.title.toLowerCase().includes(q) ||
       v.teacherName.toLowerCase().includes(q) ||
-      v.chapter.toLowerCase().includes(q);
-    return matchCur && matchCls && matchSub && matchChap && matchQ;
+      v.chapter.toLowerCase().includes(q) ||
+      v.topic.toLowerCase().includes(q);
+    return matchCur && matchCls && matchSub && matchChap && matchTopic && matchQ;
   });
 
   const openPlayer = (id: string) => {
@@ -157,6 +215,64 @@ export const VideoLecturesDashboard: React.FC = () => {
     }
   };
 
+  const handleUploadVideoFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 500 * 1024 * 1024) {
+      showToast('Video exceeds 500 MB streaming limit.');
+      return;
+    }
+    setVideoUploadPct(1);
+    try {
+      const res = await uploadMediaWithProgressApi(file, {
+        folder: 'videos',
+        onProgress: (pct) => setVideoUploadPct(pct),
+      });
+      setNewVideoUrl(res.url);
+      if (!newTitle.trim()) {
+        setNewTitle(file.name.replace(/\.[^.]+$/, ''));
+      }
+      showToast('Video uploaded to ERI streaming vault.');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Video upload failed.');
+    } finally {
+      setVideoUploadPct(null);
+    }
+  };
+
+  const handleUploadThumbnailFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 5 * 1024 * 1024) {
+      showToast('Thumbnail image exceeds 5 MB limit.');
+      return;
+    }
+    setThumbUploadPct(1);
+    try {
+      const res = await uploadMediaWithProgressApi(file, {
+        folder: 'thumbnails',
+        onProgress: (pct) => setThumbUploadPct(pct),
+      });
+      setNewThumbnailUrl(res.url);
+      showToast('Thumbnail uploaded.');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Thumbnail upload failed.');
+    } finally {
+      setThumbUploadPct(null);
+    }
+  };
+
+  const handleTogglePublish = async (video: VideoLectureV2Record) => {
+    const nextStatus = video.publishStatus === 'published' ? 'draft' : 'published';
+    try {
+      const res = await updateVideoLectureApi(video.videoId, { publishStatus: nextStatus });
+      setVideos((prev) => prev.map((v) => (v.videoId === video.videoId ? res.video : v)));
+      showToast(nextStatus === 'published' ? 'Lecture published to student portal.' : 'Lecture moved to draft.');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Unable to update publish status.');
+    }
+  };
+
   const handleAddLecture = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newTitle.trim()) {
@@ -171,18 +287,26 @@ export const VideoLecturesDashboard: React.FC = () => {
         classLevel: newClass,
         board: newBoard,
         chapter: newChapter.trim(),
+        topic: newTopic.trim(),
         duration: newDuration.trim() || '25:00',
         videoUrl: newVideoUrl.trim(),
+        thumbnailUrl: newThumbnailUrl.trim() || undefined,
         notesSummary: newSummary.trim() || `${newClass} ${newSubject} recorded classroom lecture.`,
-        objectives: [newChapter.trim() || `${newSubject} Core Concept Mastery`],
+        objectives: [newTopic.trim() || newChapter.trim() || `${newSubject} Core Concept Mastery`],
+        publishStatus: newPublishStatus,
+        accessMode: newAccessMode,
       });
       setVideos((prev) => [res.video, ...prev]);
       setNewTitle('');
       setNewChapter('');
+      setNewTopic('');
       setNewVideoUrl('');
+      setNewThumbnailUrl('');
       setNewSummary('');
+      setNewPublishStatus('published');
+      setNewAccessMode('enrolled');
       setShowAddModal(false);
-      showToast('Video lecture published to archive.');
+      showToast(newPublishStatus === 'draft' ? 'Lecture saved as draft.' : 'Video lecture published to archive.');
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Unable to add video lecture.');
     } finally {
@@ -399,49 +523,72 @@ export const VideoLecturesDashboard: React.FC = () => {
                 </section>
               )}
 
-              {/* Hierarchical Filter Bar */}
-              <section className="rounded-xl bg-light-surface-container-lowest border border-light-outline-variant/60 p-4 grid grid-cols-1 sm:grid-cols-4 gap-3">
+              {/* Hierarchical Cascading Filter Bar: Class -> Subject -> Chapter -> Topic -> Video */}
+              <section className="rounded-xl bg-light-surface-container-lowest border border-light-outline-variant/60 p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
                 <input
                   type="text"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Search lecture title, chapter, or faculty..."
+                  placeholder="Search lecture, chapter, topic..."
                   className="h-10 px-3 rounded-lg border border-light-outline-variant bg-light-surface text-xs"
                 />
                 <select
                   value={classFilter}
-                  onChange={(e) => setClassFilter(e.target.value)}
+                  onChange={(e) => {
+                    setClassFilter(e.target.value);
+                    setSubjectFilter('All Subjects');
+                    setChapterFilter('All Chapters');
+                    setTopicFilter('All Topics');
+                  }}
                   className="h-10 px-3 rounded-lg border border-light-outline-variant bg-light-surface text-xs font-semibold"
                 >
                   <option>All Classes</option>
-                  <option>Class 12</option>
-                  <option>Class 11</option>
-                  <option>Class 10</option>
-                  <option>Class 8</option>
-                  <option>IGCSE 10</option>
+                  {classOptions.map((cls) => (
+                    <option key={cls} value={cls}>
+                      {cls}
+                    </option>
+                  ))}
                 </select>
                 <select
                   value={subjectFilter}
-                  onChange={(e) => setSubjectFilter(e.target.value)}
+                  onChange={(e) => {
+                    setSubjectFilter(e.target.value);
+                    setChapterFilter('All Chapters');
+                    setTopicFilter('All Topics');
+                  }}
                   className="h-10 px-3 rounded-lg border border-light-outline-variant bg-light-surface text-xs font-semibold"
                 >
                   <option>All Subjects</option>
-                  <option>Chemistry</option>
-                  <option>Biology</option>
-                  <option>Mathematics</option>
-                  <option>Physics</option>
-                  <option>English</option>
-                  <option>Science</option>
+                  {subjectOptions.map((sub) => (
+                    <option key={sub} value={sub}>
+                      {sub}
+                    </option>
+                  ))}
                 </select>
                 <select
                   value={chapterFilter}
-                  onChange={(e) => setChapterFilter(e.target.value)}
+                  onChange={(e) => {
+                    setChapterFilter(e.target.value);
+                    setTopicFilter('All Topics');
+                  }}
                   className="h-10 px-3 rounded-lg border border-light-outline-variant bg-light-surface text-xs font-semibold"
                 >
                   <option>All Chapters</option>
                   {chapters.map((ch) => (
                     <option key={ch} value={ch}>
                       {ch}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  value={topicFilter}
+                  onChange={(e) => setTopicFilter(e.target.value)}
+                  className="h-10 px-3 rounded-lg border border-light-outline-variant bg-light-surface text-xs font-semibold"
+                >
+                  <option>All Topics</option>
+                  {topics.map((tp) => (
+                    <option key={tp} value={tp}>
+                      {tp}
                     </option>
                   ))}
                 </select>
@@ -488,9 +635,26 @@ export const VideoLecturesDashboard: React.FC = () => {
                           </button>
                         </div>
                         <div className="p-4 space-y-2">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {v.publishStatus === 'draft' && (
+                              <span className="px-2 py-0.5 rounded bg-warning-container text-on-warning-container font-label text-[10px] font-bold">
+                                Draft
+                              </span>
+                            )}
+                            {v.accessMode === 'free' && (
+                              <span className="px-2 py-0.5 rounded bg-success-container text-on-success-container font-label text-[10px] font-bold">
+                                Free Access
+                              </span>
+                            )}
+                            {v.accessMode === 'paid' && (
+                              <span className="px-2 py-0.5 rounded bg-light-tertiary-container text-light-on-tertiary-container font-label text-[10px] font-bold">
+                                Paid Only
+                              </span>
+                            )}
+                          </div>
                           <h3 className="font-title text-sm font-bold text-light-primary leading-snug">{v.title}</h3>
                           <p className="text-xs text-light-on-surface-variant">
-                            {v.teacherName} • {v.chapter || v.topic}
+                            {v.teacherName} • {v.chapter || 'Core Unit'}{v.topic ? ` • ${v.topic}` : ''}
                           </p>
                           <div className="space-y-1 pt-1">
                             <div className="flex justify-between text-[11px] font-mono">
@@ -515,18 +679,28 @@ export const VideoLecturesDashboard: React.FC = () => {
                           Watch &amp; Practice
                         </button>
                         {isStaff && (
-                          <button
-                            type="button"
-                            onClick={async () => {
-                              await deleteVideoLectureApi(v.videoId);
-                              setVideos((prev) => prev.filter((item) => item.videoId !== v.videoId));
-                              showToast('Lecture archived.');
-                            }}
-                            title="Archive lecture"
-                            className="px-2.5 py-2 rounded-lg border border-light-error/30 text-light-error hover:bg-light-error-container cursor-pointer"
-                          >
-                            <span className="material-symbols-outlined text-base">delete</span>
-                          </button>
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => void handleTogglePublish(v)}
+                              title={v.publishStatus === 'published' ? 'Move to Draft' : 'Publish Lecture'}
+                              className="px-2.5 py-2 rounded-lg border border-light-outline-variant text-light-primary hover:bg-light-surface-container font-label text-[11px] font-semibold cursor-pointer"
+                            >
+                              {v.publishStatus === 'published' ? 'Draft' : 'Publish'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                await deleteVideoLectureApi(v.videoId);
+                                setVideos((prev) => prev.filter((item) => item.videoId !== v.videoId));
+                                showToast('Lecture archived.');
+                              }}
+                              title="Archive lecture"
+                              className="px-2.5 py-2 rounded-lg border border-light-error/30 text-light-error hover:bg-light-error-container cursor-pointer"
+                            >
+                              <span className="material-symbols-outlined text-base">delete</span>
+                            </button>
+                          </>
                         )}
                       </div>
                     </article>
@@ -540,14 +714,45 @@ export const VideoLecturesDashboard: React.FC = () => {
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
               <div className="lg:col-span-8 space-y-4">
                 <div className="rounded-2xl bg-dark-surface overflow-hidden border border-light-outline-variant/40">
-                  {activeVideo.videoUrl && /\.(mp4|webm|ogg)(\?.*)?$/i.test(activeVideo.videoUrl) ? (
-                    <video
-                      controls
-                      src={activeVideo.videoUrl}
-                      poster={activeVideo.thumbnailUrl}
-                      onEnded={() => void persistProgress(activeVideo.videoId, { progressPct: 100 })}
-                      className="w-full h-72 sm:h-96 bg-black object-contain"
-                    />
+                  {activeVideo.videoUrl &&
+                  (activeVideo.videoUrl.startsWith('/api/media/') ||
+                    /\.(mp4|webm|mov|ogg)(\?.*)?$/i.test(activeVideo.videoUrl)) ? (
+                    <div>
+                      <video
+                        ref={videoRef}
+                        controls
+                        src={activeVideo.videoUrl}
+                        poster={activeVideo.thumbnailUrl}
+                        onPlay={() => {
+                          setIsPlaying(true);
+                          if (activeVideo.progressPct < 50) {
+                            void persistProgress(activeVideo.videoId, { progressPct: 50 });
+                          }
+                        }}
+                        onPause={() => setIsPlaying(false)}
+                        onEnded={() => void persistProgress(activeVideo.videoId, { progressPct: 100 })}
+                        className="w-full h-72 sm:h-96 bg-black object-contain"
+                      />
+                      <div className="bg-black/85 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-white text-xs">
+                        <span className="font-mono">
+                          Stream Speed: {playbackSpeed} • {activeVideo.duration}
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          {['0.75x', '1.0x', '1.25x', '1.5x', '2.0x'].map((spd) => (
+                            <button
+                              key={spd}
+                              type="button"
+                              onClick={() => setPlaybackSpeed(spd)}
+                              className={`px-2 py-0.5 rounded font-mono text-[11px] cursor-pointer ${
+                                playbackSpeed === spd ? 'bg-light-secondary' : 'bg-white/15'
+                              }`}
+                            >
+                              {spd}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
                   ) : (
                     <div className="relative h-72 sm:h-96 flex items-center justify-center">
                       <SafeImage
@@ -796,7 +1001,7 @@ export const VideoLecturesDashboard: React.FC = () => {
       {/* Add Video Lecture Modal (Staff/Admin) */}
       {showAddModal && (
         <div className="fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-4">
-          <div className="w-full max-w-lg rounded-2xl bg-light-surface-container-lowest p-6 space-y-4 shadow-xl">
+          <div className="w-full max-w-lg rounded-2xl bg-light-surface-container-lowest p-6 space-y-4 shadow-xl max-h-[92vh] overflow-y-auto">
             <div className="flex items-center justify-between">
               <h3 className="font-display text-lg text-light-primary">Publish Video Lecture</h3>
               <button
@@ -853,7 +1058,7 @@ export const VideoLecturesDashboard: React.FC = () => {
                   <option>All</option>
                 </select>
               </div>
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-3 gap-2">
                 <input
                   type="text"
                   value={newChapter}
@@ -863,26 +1068,100 @@ export const VideoLecturesDashboard: React.FC = () => {
                 />
                 <input
                   type="text"
+                  value={newTopic}
+                  onChange={(e) => setNewTopic(e.target.value)}
+                  placeholder="Topic (e.g., VSEPR)"
+                  className="h-9 px-3 rounded-lg border border-light-outline-variant"
+                />
+                <input
+                  type="text"
                   value={newDuration}
                   onChange={(e) => setNewDuration(e.target.value)}
-                  placeholder="Duration (e.g., 32:10)"
+                  placeholder="Duration (32:10)"
                   className="h-9 px-3 rounded-lg border border-light-outline-variant"
                 />
               </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block font-semibold mb-1">Publish Status</label>
+                  <select
+                    value={newPublishStatus}
+                    onChange={(e) => setNewPublishStatus(e.target.value as 'published' | 'draft')}
+                    className="w-full h-9 px-2 rounded-lg border border-light-outline-variant bg-light-surface"
+                  >
+                    <option value="published">Published (Visible)</option>
+                    <option value="draft">Draft (Staff Only)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-semibold mb-1">Visibility Access</label>
+                  <select
+                    value={newAccessMode}
+                    onChange={(e) => setNewAccessMode(e.target.value as 'enrolled' | 'free' | 'paid')}
+                    className="w-full h-9 px-2 rounded-lg border border-light-outline-variant bg-light-surface"
+                  >
+                    <option value="enrolled">Enrolled Students</option>
+                    <option value="free">Free (All Signed-In)</option>
+                    <option value="paid">Paid Fee Only</option>
+                  </select>
+                </div>
+              </div>
+              <div className="p-3 rounded-lg bg-light-surface-container-low border border-light-outline-variant/50 space-y-2">
+                <div>
+                  <label className="block font-semibold mb-1">Upload Video File (.mp4, .webm, .mov ≤ 500 MB)</label>
+                  <input
+                    type="file"
+                    accept="video/mp4,video/webm,video/quicktime"
+                    onChange={handleUploadVideoFile}
+                    className="w-full text-[11px]"
+                  />
+                  {videoUploadPct !== null && (
+                    <div className="mt-1.5 space-y-1">
+                      <div className="flex justify-between font-mono text-[10px]">
+                        <span>Uploading video stream...</span>
+                        <span>{videoUploadPct}%</span>
+                      </div>
+                      <div className="h-1.5 rounded-full bg-light-surface-container overflow-hidden">
+                        <div className="h-full bg-light-primary transition-all" style={{ width: `${videoUploadPct}%` }} />
+                      </div>
+                    </div>
+                  )}
+                </div>
+                <div>
+                  <label className="block font-semibold mb-1">Upload Thumbnail (.jpg, .png, .webp ≤ 5 MB)</label>
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    onChange={handleUploadThumbnailFile}
+                    className="w-full text-[11px]"
+                  />
+                  {thumbUploadPct !== null && (
+                    <div className="mt-1.5 space-y-1">
+                      <div className="flex justify-between font-mono text-[10px]">
+                        <span>Uploading thumbnail...</span>
+                        <span>{thumbUploadPct}%</span>
+                      </div>
+                      <div className="h-1.5 rounded-full bg-light-surface-container overflow-hidden">
+                        <div className="h-full bg-light-secondary transition-all" style={{ width: `${thumbUploadPct}%` }} />
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
               <div>
-                <label className="block font-semibold mb-1">Video URL (MP4 / WebM / Stream link)</label>
+                <label className="block font-semibold mb-1">Video URL (Uploaded /api/media/... or HTTPS link)</label>
                 <input
-                  type="url"
+                  type="text"
                   value={newVideoUrl}
                   onChange={(e) => setNewVideoUrl(e.target.value)}
-                  placeholder="https://..."
+                  placeholder="/api/media/videos/... or https://..."
                   className="w-full h-9 px-3 rounded-lg border border-light-outline-variant"
                 />
               </div>
               <div>
                 <label className="block font-semibold mb-1">Summary Notes</label>
                 <textarea
-                  rows={3}
+                  rows={2}
                   value={newSummary}
                   onChange={(e) => setNewSummary(e.target.value)}
                   placeholder="Key formulas, derivations, and exam points..."
@@ -899,7 +1178,7 @@ export const VideoLecturesDashboard: React.FC = () => {
                 </button>
                 <button
                   type="submit"
-                  disabled={creatingVideo}
+                  disabled={creatingVideo || videoUploadPct !== null || thumbUploadPct !== null}
                   className="px-4 py-2 rounded-lg bg-light-primary text-light-on-primary font-semibold disabled:opacity-60 cursor-pointer"
                 >
                   {creatingVideo ? 'Publishing...' : 'Publish Lecture'}

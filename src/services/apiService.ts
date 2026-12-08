@@ -10,6 +10,7 @@ import {
   AssignmentSubmissionRecord,
   AssignmentV2Record,
   AttendanceRecordItem,
+  AttendanceReportPayload,
   AuditLogItem,
   AuthCapabilities,
   BatchRecordItem,
@@ -25,6 +26,9 @@ import {
   FeeLedgerEntry,
   FeeLedgerSummary,
   FeePlanRecord,
+  FeeReceiptRecord,
+  FeeReportPayload,
+  FeeTransactionRecord,
   InAppNotificationRecord,
   IntegrationHealthReport,
   IntegrationStatus,
@@ -267,8 +271,31 @@ export async function fetchAdminStatus(): Promise<{
   initialized: boolean;
   countryCode: string;
   maskedMobile: string;
+  maskedAdminEmail?: string;
+  requiresVerification?: boolean;
+  methods?: {
+    emailOtp: boolean;
+    bootstrapKey: boolean;
+    googleBootstrap: boolean;
+  };
 }> {
   return apiJson('/api/auth/admin/status');
+}
+
+export async function requestAdminSetupOtp(params: {
+  phoneNumber: string;
+  countryCode?: string;
+}): Promise<{
+  sent: boolean;
+  challengeId: string;
+  maskedEmail: string;
+  expiresInSeconds: number;
+  cooldownSeconds: number;
+}> {
+  return apiJson('/api/auth/admin/setup/request-otp', {
+    method: 'POST',
+    body: JSON.stringify(params),
+  });
 }
 
 export async function setupSuperAdmin(params: {
@@ -277,6 +304,10 @@ export async function setupSuperAdmin(params: {
   fullName: string;
   password: string;
   confirmPassword: string;
+  challengeId?: string;
+  otpCode?: string;
+  bootstrapKey?: string;
+  firebaseIdToken?: string;
 }): Promise<{ token: string; csrfToken?: string; user: UserAccountProfile }> {
   const res = await apiJson<{ token: string; csrfToken?: string; user: UserAccountProfile }>('/api/auth/admin/setup', {
     method: 'POST',
@@ -741,6 +772,12 @@ export async function fetchAdminStudents(includeArchived = false): Promise<{ stu
 export async function createAdminStudentApi(payload: {
   fullName: string;
   guardianName?: string;
+  motherName?: string;
+  dob?: string;
+  gender?: string;
+  address?: string;
+  admissionDate?: string;
+  assignedTeacherUid?: string | null;
   admissionNumber?: string;
   email: string;
   phoneNumber: string;
@@ -779,6 +816,7 @@ export async function createAdminStudentApi(payload: {
 export async function updateAdminStudent(
   studentId: string,
   payload: {
+    fullName?: string;
     branchId?: BranchId;
     classId?: string;
     batchId?: string;
@@ -786,6 +824,12 @@ export async function updateAdminStudent(
     admissionStatus?: AdmissionStatus;
     accountStatus?: 'active' | 'suspended';
     guardianName?: string;
+    motherName?: string;
+    dob?: string;
+    gender?: string;
+    address?: string;
+    admissionDate?: string;
+    assignedTeacherUid?: string | null;
     district?: string;
     state?: string;
     city?: string;
@@ -956,13 +1000,19 @@ export async function createFeeLedgerEntryApi(payload: {
   baseAmount?: number;
   discountAmount?: number;
   paidAmount?: number;
+  dueDate?: string | null;
   paymentMethod?: string;
   receiptNo?: string;
+  referenceNo?: string;
+  idempotencyKey?: string;
   notes?: string;
 }): Promise<{
   created: boolean;
+  deduplicated?: boolean;
   entry: FeeLedgerEntry;
   studentFees: { feeAmount: number; feePaid: number; feeDue: number; feeStatus: 'Paid' | 'Partial' | 'Unpaid' } | null;
+  transaction?: FeeTransactionRecord | null;
+  receipt?: FeeReceiptRecord | null;
 }> {
   return apiJson('/api/fees/ledger', {
     method: 'POST',
@@ -977,15 +1027,21 @@ export async function updateFeeLedgerEntryApi(
     addPaymentAmount?: number;
     paidAmount?: number;
     discountAmount?: number;
+    dueDate?: string | null;
     paymentMethod?: string;
     receiptNo?: string;
+    referenceNo?: string;
+    idempotencyKey?: string;
     notes?: string;
     billingLabel?: string;
   }
 ): Promise<{
   updated: boolean;
+  deduplicated?: boolean;
   entry: FeeLedgerEntry;
   studentFees: { feeAmount: number; feePaid: number; feeDue: number; feeStatus: 'Paid' | 'Partial' | 'Unpaid' } | null;
+  transaction?: FeeTransactionRecord | null;
+  receipt?: FeeReceiptRecord | null;
 }> {
   return apiJson(`/api/fees/ledger/${encodeURIComponent(ledgerId)}`, {
     method: 'PATCH',
@@ -1003,6 +1059,41 @@ export async function deleteFeeLedgerEntryApi(ledgerId: string): Promise<{
     method: 'DELETE',
     authRequired: true,
   });
+}
+
+export async function fetchFeeTransactionsApi(params?: {
+  branchId?: BranchId | 'all';
+  studentId?: string;
+  from?: string;
+  to?: string;
+}): Promise<{ transactions: FeeTransactionRecord[]; totalAmount: number }> {
+  const sp = new URLSearchParams();
+  if (params?.branchId && params.branchId !== 'all') sp.set('branchId', params.branchId);
+  if (params?.studentId) sp.set('studentId', params.studentId);
+  if (params?.from) sp.set('from', params.from);
+  if (params?.to) sp.set('to', params.to);
+  const q = sp.toString() ? `?${sp.toString()}` : '';
+  return apiJson(`/api/fees/transactions${q}`, { authRequired: true });
+}
+
+export async function fetchFeeReceiptApi(receiptNo: string): Promise<{
+  receipt: FeeReceiptRecord;
+  institute: { name: string; tagline: string; email: string; phone: string };
+}> {
+  return apiJson(`/api/fees/receipts/${encodeURIComponent(receiptNo)}`, { authRequired: true });
+}
+
+export async function fetchFeeReportApi(params?: {
+  branchId?: BranchId | 'all';
+  from?: string;
+  to?: string;
+}): Promise<FeeReportPayload> {
+  const sp = new URLSearchParams();
+  if (params?.branchId && params.branchId !== 'all') sp.set('branchId', params.branchId);
+  if (params?.from) sp.set('from', params.from);
+  if (params?.to) sp.set('to', params.to);
+  const q = sp.toString() ? `?${sp.toString()}` : '';
+  return apiJson(`/api/fees/report${q}`, { authRequired: true });
 }
 
 export async function fetchAdminAuditLogs(): Promise<{ logs: AuditLogItem[] }> {
@@ -1048,6 +1139,11 @@ export async function createAdminTeacher(payload: {
   phoneNumber: string;
   countryCode?: string;
   subject?: string;
+  qualification?: string;
+  joiningDate?: string;
+  salary?: number | null;
+  assignedClasses?: string[];
+  assignedBatches?: string[];
   branchId: BranchId;
   branchScope?: BranchId | 'all' | 'none';
   permissions?: string[];
@@ -1066,9 +1162,15 @@ export async function createAdminTeacher(payload: {
 export async function updateAdminTeacher(
   uid: string,
   payload: {
+    fullName?: string;
     branchId?: BranchId;
     branchScope?: BranchId | 'all' | 'none';
     subject?: string;
+    qualification?: string;
+    joiningDate?: string;
+    salary?: number | null;
+    assignedClasses?: string[];
+    assignedBatches?: string[];
     permissions?: string[];
     accountStatus?: 'active' | 'suspended';
   }
@@ -1124,6 +1226,11 @@ export async function createAdminStaffApi(payload: {
   phoneNumber: string;
   countryCode?: string;
   subject?: string;
+  qualification?: string;
+  joiningDate?: string;
+  salary?: number | null;
+  assignedClasses?: string[];
+  assignedBatches?: string[];
   branchId: BranchId;
   permissions?: string[];
 }): Promise<{
@@ -1141,10 +1248,16 @@ export async function createAdminStaffApi(payload: {
 export async function updateAdminStaffApi(
   uid: string,
   payload: {
+    fullName?: string;
     branchId?: BranchId;
     permissions?: string[];
     accountStatus?: 'active' | 'suspended';
     subject?: string;
+    qualification?: string;
+    joiningDate?: string;
+    salary?: number | null;
+    assignedClasses?: string[];
+    assignedBatches?: string[];
   }
 ): Promise<{ updated: boolean; staff: TeacherAccountSummary }> {
   return apiJson(`/api/admin/staff/${encodeURIComponent(uid)}`, {
@@ -1162,8 +1275,27 @@ export async function downloadAdminBackupApi(): Promise<Record<string, unknown>>
 // PHASE 3: ROLE WORKSPACES, ANALYTICS & REAL ATTENDANCE PERSISTENCE
 // ============================================================================
 
-export async function fetchAdminAnalyticsApi(branchId?: BranchId | 'all'): Promise<AdminAnalyticsPayload> {
-  const q = branchId && branchId !== 'all' ? `?branchId=${encodeURIComponent(branchId)}` : '';
+export async function fetchAdminAnalyticsApi(
+  branchOrOptions?:
+    | BranchId
+    | 'all'
+    | {
+        branchId?: BranchId | 'all';
+        range?: 'all' | 'today' | 'week' | 'month' | 'custom';
+        from?: string;
+        to?: string;
+      }
+): Promise<AdminAnalyticsPayload> {
+  const opts =
+    typeof branchOrOptions === 'string'
+      ? { branchId: branchOrOptions }
+      : branchOrOptions || {};
+  const sp = new URLSearchParams();
+  if (opts.branchId && opts.branchId !== 'all') sp.set('branchId', opts.branchId);
+  if (opts.range && opts.range !== 'all') sp.set('range', opts.range);
+  if (opts.from) sp.set('from', opts.from);
+  if (opts.to) sp.set('to', opts.to);
+  const q = sp.toString() ? `?${sp.toString()}` : '';
   return apiJson<AdminAnalyticsPayload>(`/api/admin/analytics${q}`, { authRequired: true });
 }
 
@@ -1194,6 +1326,23 @@ export async function fetchAttendanceApi(params?: {
   return apiJson(`/api/attendance${q}`, { authRequired: true });
 }
 
+export async function fetchAttendanceReportApi(params?: {
+  branchId?: BranchId | 'all';
+  batchId?: string;
+  from?: string;
+  to?: string;
+  month?: string;
+}): Promise<AttendanceReportPayload> {
+  const sp = new URLSearchParams();
+  if (params?.branchId && params.branchId !== 'all') sp.set('branchId', params.branchId);
+  if (params?.batchId && params.batchId !== 'all') sp.set('batchId', params.batchId);
+  if (params?.from) sp.set('from', params.from);
+  if (params?.to) sp.set('to', params.to);
+  if (params?.month) sp.set('month', params.month);
+  const q = sp.toString() ? `?${sp.toString()}` : '';
+  return apiJson(`/api/attendance/report${q}`, { authRequired: true });
+}
+
 export async function saveAttendanceApi(payload: {
   dateKey?: string;
   batchId: string;
@@ -1209,6 +1358,7 @@ export async function saveAttendanceApi(payload: {
   saved: boolean;
   dateKey: string;
   batchId: string;
+  editedCount?: number;
   records: AttendanceRecordItem[];
   summary: { total: number; present: number; absent: number; late: number; excused: number; ratePct: number | null };
 }> {
@@ -1785,15 +1935,103 @@ export async function deleteTimetableSlotApi(slotId: string): Promise<{ deleted:
   });
 }
 
+export async function uploadMediaWithProgressApi(
+  file: File,
+  opts?: { folder?: 'videos' | 'materials' | 'thumbnails'; onProgress?: (pct: number) => void }
+): Promise<{ uploaded: boolean; key: string; url: string; contentType: string; size: number }> {
+  const headers = await getAuthHeaders(true);
+  let csrf = readCookieValue('eri_csrf') || inMemoryCsrfToken;
+  if (!csrf) {
+    csrf = await ensureCsrfToken();
+  }
+  if (csrf) {
+    headers['X-CSRF-Token'] = csrf;
+  }
+
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', '/api/media/upload');
+    xhr.withCredentials = true;
+    for (const [k, v] of Object.entries(headers)) {
+      if (k.toLowerCase() !== 'content-type' && v) {
+        xhr.setRequestHeader(k, v);
+      }
+    }
+    const inferredMime =
+      file.type ||
+      (file.name.toLowerCase().endsWith('.mp4')
+        ? 'video/mp4'
+        : file.name.toLowerCase().endsWith('.webm')
+          ? 'video/webm'
+          : file.name.toLowerCase().endsWith('.mov')
+            ? 'video/quicktime'
+            : file.name.toLowerCase().endsWith('.pdf')
+              ? 'application/pdf'
+              : file.name.toLowerCase().endsWith('.png')
+                ? 'image/png'
+                : file.name.toLowerCase().endsWith('.webp')
+                  ? 'image/webp'
+                  : 'image/jpeg');
+    xhr.setRequestHeader('Content-Type', inferredMime);
+    xhr.setRequestHeader('X-File-Name', encodeURIComponent(file.name));
+    if (opts?.folder) {
+      xhr.setRequestHeader('X-Media-Folder', opts.folder);
+    }
+
+    xhr.upload.onprogress = (ev) => {
+      if (ev.lengthComputable && ev.total > 0) {
+        opts?.onProgress?.(Math.min(100, Math.round((ev.loaded / ev.total) * 100)));
+      }
+    };
+
+    xhr.onload = () => {
+      try {
+        const parsed = JSON.parse(xhr.responseText || '{}') as {
+          error?: string;
+          uploaded?: boolean;
+          key?: string;
+          url?: string;
+          contentType?: string;
+          size?: number;
+        };
+        if (xhr.status >= 200 && xhr.status < 300 && parsed.url && parsed.key) {
+          opts?.onProgress?.(100);
+          resolve({
+            uploaded: true,
+            key: parsed.key,
+            url: parsed.url,
+            contentType: parsed.contentType || inferredMime,
+            size: Number(parsed.size || file.size),
+          });
+        } else {
+          reject(new Error(parsed.error || `Media upload failed (${xhr.status}).`));
+        }
+      } catch {
+        reject(new Error(`Unexpected response during upload (${xhr.status}).`));
+      }
+    };
+
+    xhr.onerror = () => {
+      reject(new Error('Network error while uploading media file.'));
+    };
+
+    xhr.send(file);
+  });
+}
+
 export async function fetchStudyMaterialsApi(filters?: {
   classLevel?: string;
   subject?: string;
+  chapter?: string;
+  topic?: string;
   materialType?: string;
   search?: string;
 }): Promise<{ materials: StudyMaterialV2Record[] }> {
   const sp = new URLSearchParams();
   if (filters?.classLevel && !filters.classLevel.startsWith('All')) sp.set('classLevel', filters.classLevel);
   if (filters?.subject && !filters.subject.startsWith('All')) sp.set('subject', filters.subject);
+  if (filters?.chapter && !filters.chapter.startsWith('All')) sp.set('chapter', filters.chapter);
+  if (filters?.topic && !filters.topic.startsWith('All')) sp.set('topic', filters.topic);
   if (filters?.materialType && !filters.materialType.startsWith('All')) sp.set('materialType', filters.materialType);
   if (filters?.search) sp.set('search', filters.search);
   const q = sp.toString() ? `?${sp.toString()}` : '';
@@ -1808,6 +2046,7 @@ export async function createStudyMaterialApi(payload: {
   batchId?: string;
   subject: string;
   chapter?: string;
+  topic?: string;
   materialType: 'PDF Notes' | 'JPG Diagram' | 'Worksheet';
   fileUrl?: string;
   fileDataUrl?: string | null;
@@ -1816,9 +2055,32 @@ export async function createStudyMaterialApi(payload: {
   pagesLabel?: string;
   previewText?: string;
   publishStatus?: 'published' | 'draft';
+  accessMode?: 'free' | 'enrolled' | 'paid';
 }): Promise<{ created: boolean; material: StudyMaterialV2Record }> {
   return apiJson('/api/materials', {
     method: 'POST',
+    authRequired: true,
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function updateStudyMaterialApi(
+  materialId: string,
+  payload: Partial<{
+    title: string;
+    classLevel: string;
+    subject: string;
+    chapter: string;
+    topic: string;
+    materialType: 'PDF Notes' | 'JPG Diagram' | 'Worksheet';
+    fileUrl: string;
+    previewText: string;
+    publishStatus: 'published' | 'draft';
+    accessMode: 'free' | 'enrolled' | 'paid';
+  }>
+): Promise<{ updated: boolean; material: StudyMaterialV2Record }> {
+  return apiJson(`/api/materials/${encodeURIComponent(materialId)}`, {
+    method: 'PATCH',
     authRequired: true,
     body: JSON.stringify(payload),
   });
@@ -1834,12 +2096,16 @@ export async function deleteStudyMaterialApi(materialId: string): Promise<{ dele
 export async function fetchVideoLecturesApi(filters?: {
   classLevel?: string;
   subject?: string;
+  chapter?: string;
+  topic?: string;
   board?: string;
   search?: string;
 }): Promise<{ videos: VideoLectureV2Record[] }> {
   const sp = new URLSearchParams();
   if (filters?.classLevel && !filters.classLevel.startsWith('All')) sp.set('classLevel', filters.classLevel);
   if (filters?.subject && !filters.subject.startsWith('All')) sp.set('subject', filters.subject);
+  if (filters?.chapter && !filters.chapter.startsWith('All')) sp.set('chapter', filters.chapter);
+  if (filters?.topic && !filters.topic.startsWith('All')) sp.set('topic', filters.topic);
   if (filters?.board && !filters.board.startsWith('All')) sp.set('board', filters.board);
   if (filters?.search) sp.set('search', filters.search);
   const q = sp.toString() ? `?${sp.toString()}` : '';
@@ -1861,9 +2127,35 @@ export async function createVideoLectureApi(payload: {
   thumbnailUrl?: string;
   objectives?: string[];
   notesSummary?: string;
+  publishStatus?: 'published' | 'draft';
+  accessMode?: 'free' | 'enrolled' | 'paid';
 }): Promise<{ created: boolean; video: VideoLectureV2Record }> {
   return apiJson('/api/videos', {
     method: 'POST',
+    authRequired: true,
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function updateVideoLectureApi(
+  videoId: string,
+  payload: Partial<{
+    title: string;
+    classLevel: string;
+    board: string;
+    subject: string;
+    chapter: string;
+    topic: string;
+    duration: string;
+    videoUrl: string;
+    thumbnailUrl: string;
+    notesSummary: string;
+    publishStatus: 'published' | 'draft';
+    accessMode: 'free' | 'enrolled' | 'paid';
+  }>
+): Promise<{ updated: boolean; video: VideoLectureV2Record }> {
+  return apiJson(`/api/videos/${encodeURIComponent(videoId)}`, {
+    method: 'PATCH',
     authRequired: true,
     body: JSON.stringify(payload),
   });
@@ -2226,4 +2518,27 @@ export async function fetchAnalyticsOverviewApi(filters?: {
   if (filters?.branchId && filters.branchId !== 'all') sp.set('branchId', filters.branchId);
   const q = sp.toString() ? `?${sp.toString()}` : '';
   return apiJson(`/api/analytics/overview${q}`, { authRequired: true });
+}
+
+export async function transferStudentBranchApi(
+  studentId: string,
+  payload: {
+    targetBranchId: BranchId;
+    targetBatchId?: string;
+    targetClassId?: string;
+    reason?: string;
+  }
+): Promise<{
+  transferred: boolean;
+  studentId: string;
+  fromBranchId: BranchId;
+  toBranchId: BranchId;
+  batchId: string;
+  classId: string;
+}> {
+  return apiJson(`/api/admin/students/${encodeURIComponent(studentId)}/transfer`, {
+    method: 'POST',
+    authRequired: true,
+    body: JSON.stringify(payload),
+  });
 }

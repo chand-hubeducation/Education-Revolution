@@ -46,10 +46,12 @@ function installResendOtpMock() {
   const origFetch = globalThis.fetch;
   const origResendKey = process.env.RESEND_API_KEY;
   const origFromEmail = process.env.NOTIFY_FROM_EMAIL;
+  const origBootstrapKey = process.env.ADMIN_BOOTSTRAP_KEY;
   const emails: CapturedResendEmail[] = [];
 
   process.env.RESEND_API_KEY = 're_test_eri_otp_key';
   process.env.NOTIFY_FROM_EMAIL = 'noreply@eri.edu.in';
+  process.env.ADMIN_BOOTSTRAP_KEY = 'eri_test_bootstrap_key_2026';
 
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
@@ -85,6 +87,8 @@ function installResendOtpMock() {
       else process.env.RESEND_API_KEY = origResendKey;
       if (origFromEmail === undefined) delete process.env.NOTIFY_FROM_EMAIL;
       else process.env.NOTIFY_FROM_EMAIL = origFromEmail;
+      if (origBootstrapKey === undefined) delete process.env.ADMIN_BOOTSTRAP_KEY;
+      else process.env.ADMIN_BOOTSTRAP_KEY = origBootstrapKey;
     },
   };
 }
@@ -411,6 +415,33 @@ describe('Module 11 — Strict Password Privacy, Argon2id Auth, Email OTP Activa
       });
       assert.equal(nonAuthSetup.status, 403);
 
+      const unverifiedPrimarySetup = await fetch(`${baseUrl}/api/auth/admin/setup`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          phoneNumber: '7319785754',
+          countryCode: '+91',
+          fullName: 'Unverified Admin',
+          password: 'AdminPass@2026',
+          confirmPassword: 'AdminPass@2026',
+        }),
+      });
+      assert.equal(unverifiedPrimarySetup.status, 403);
+      assert.equal(
+        ((await unverifiedPrimarySetup.json()) as { code: string }).code,
+        'ADMIN_BOOTSTRAP_VERIFICATION_REQUIRED'
+      );
+
+      const adminOtpReq = await fetch(`${baseUrl}/api/auth/admin/setup/request-otp`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phoneNumber: '7319785754', countryCode: '+91' }),
+      });
+      assert.equal(adminOtpReq.status, 200);
+      const adminOtpReqJson = (await adminOtpReq.json()) as { challengeId: string };
+      const adminOtpCode = resendMock.emails[resendMock.emails.length - 1]?.otpCode;
+      assert.ok(adminOtpCode && /^\d{6}$/.test(adminOtpCode));
+
       const setupRes = await fetch(`${baseUrl}/api/auth/admin/setup`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -420,12 +451,14 @@ describe('Module 11 — Strict Password Privacy, Argon2id Auth, Email OTP Activa
           fullName: 'Chand Sir Admin',
           password: 'AdminPass@2026',
           confirmPassword: 'AdminPass@2026',
+          challengeId: adminOtpReqJson.challengeId,
+          otpCode: adminOtpCode,
         }),
       });
       assert.equal(setupRes.status, 201);
       const setupRawText = await setupRes.text();
       assert.ok(!setupRawText.includes('AdminPass@2026'));
-      assert.ok(!setupRawText.includes('$argon2id$'));
+      assert.ok(!setupRawText.includes('$pbkdf2-sha256$'));
       const setupData = JSON.parse(setupRawText) as {
         token: string;
         csrfToken: string;
@@ -449,6 +482,7 @@ describe('Module 11 — Strict Password Privacy, Argon2id Auth, Email OTP Activa
           fullName: 'Duplicate',
           password: 'AdminPass@2026',
           confirmPassword: 'AdminPass@2026',
+          bootstrapKey: 'eri_test_bootstrap_key_2026',
         }),
       });
       assert.equal(dupSetup.status, 409);
@@ -512,12 +546,12 @@ describe('Module 11 — Strict Password Privacy, Argon2id Auth, Email OTP Activa
       });
       assert.equal(newTokenCheck.status, 200);
 
-      // 5. Verify DB stores Argon2id hash and upgrades legacy PBKDF2 & bcrypt hashes on login
+      // 5. Verify DB stores PBKDF2-SHA256 hash and upgrades legacy bcrypt hashes on login
       const dbInspect = new DatabaseSync(tmpDbPath);
       const adminRow = dbInspect
         .prepare('SELECT password_hash FROM auth_accounts WHERE uid = ?')
         .get('admin_super_7319785754') as { password_hash: string };
-      assert.ok(adminRow.password_hash.startsWith('$argon2id$'));
+      assert.ok(adminRow.password_hash.startsWith('$pbkdf2-sha256$100000$'));
 
       const pbkdf2Legacy = await hashPasswordPbkdf2('LegacyPbkdf2@2026');
       const nowIso = new Date().toISOString();
@@ -551,7 +585,7 @@ describe('Module 11 — Strict Password Privacy, Argon2id Auth, Email OTP Activa
       const upgradedPbk = dbInspect
         .prepare('SELECT password_hash FROM auth_accounts WHERE uid = ?')
         .get('stu_legacy_pbkdf2') as { password_hash: string };
-      assert.ok(upgradedPbk.password_hash.startsWith('$argon2id$'));
+      assert.ok(upgradedPbk.password_hash.startsWith('$pbkdf2-sha256$100000$'));
 
       const bcryptLogin = await fetch(`${baseUrl}/api/auth/student/login`, {
         method: 'POST',
@@ -562,7 +596,7 @@ describe('Module 11 — Strict Password Privacy, Argon2id Auth, Email OTP Activa
       const upgradedBcrypt = dbInspect
         .prepare('SELECT password_hash FROM auth_accounts WHERE uid = ?')
         .get('stu_legacy_bcrypt') as { password_hash: string };
-      assert.ok(upgradedBcrypt.password_hash.startsWith('$argon2id$'));
+      assert.ok(upgradedBcrypt.password_hash.startsWith('$pbkdf2-sha256$100000$'));
       dbInspect.close();
 
       // 6. Progressive lockout after 5 failed attempts -> 429 + Retry-After
@@ -732,6 +766,7 @@ describe('Module 11 — Strict Password Privacy, Argon2id Auth, Email OTP Activa
             fullName: 'Super Admin',
             password: 'AdminPass@2026',
             confirmPassword: 'AdminPass@2026',
+            bootstrapKey: 'eri_test_bootstrap_key_2026',
           }),
         })
       ).json()) as { token: string };
@@ -1297,6 +1332,7 @@ describe('Homepage CMS, Sample Test Grading & Admin Content RBAC', () => {
             fullName: 'Super Admin',
             password: 'AdminPass@2026',
             confirmPassword: 'AdminPass@2026',
+            bootstrapKey: 'eri_test_bootstrap_key_2026',
           }),
         })
       ).json()) as { token: string };
@@ -1495,6 +1531,7 @@ describe('Integration Security & Provider Verification (Express Parity)', () => 
       'RAZORPAY_KEY_SECRET',
       'RAZORPAY_WEBHOOK_SECRET',
       'GEMINI_API_KEY',
+      'ADMIN_BOOTSTRAP_KEY',
     ] as const;
     const savedEnv: Record<string, string | undefined> = {};
     for (const k of envKeys) savedEnv[k] = process.env[k];
@@ -1515,6 +1552,7 @@ describe('Integration Security & Provider Verification (Express Parity)', () => 
       process.env.LIVEKIT_API_KEY = 'APILiveKitKey';
       process.env.LIVEKIT_API_SECRET = 'SUPER_SECRET_LIVEKIT_SIGNING_KEY';
       process.env.GEMINI_API_KEY = 'AIza_SECRET_GEMINI';
+      process.env.ADMIN_BOOTSTRAP_KEY = 'eri_test_bootstrap_key_2026';
 
       const smsBlocked = await origFetch(`${baseUrl}/api/auth/student/send-otp`, {
         method: 'POST',
@@ -1543,6 +1581,7 @@ describe('Integration Security & Provider Verification (Express Parity)', () => 
             fullName: 'Super Admin',
             password: 'AdminPass@2026',
             confirmPassword: 'AdminPass@2026',
+            bootstrapKey: 'eri_test_bootstrap_key_2026',
           }),
         })
       ).json()) as { token: string };
@@ -1845,6 +1884,7 @@ describe('Master Upgrade Phase 1 — Branch Manager RBAC, Email OTP Activation, 
           fullName: 'Chand Sir Super Admin',
           password: 'AdminPass@2026',
           confirmPassword: 'AdminPass@2026',
+          bootstrapKey: 'eri_test_bootstrap_key_2026',
         }),
       });
       assert.equal(setupRes.status, 201);
@@ -2041,7 +2081,7 @@ describe('Master Upgrade Phase 1 — Branch Manager RBAC, Email OTP Activation, 
       const backupJson = (await backupRes.json()) as { schemaVersion: string; tables: Record<string, unknown[]> };
       const tablesText = JSON.stringify(backupJson.tables);
       assert.ok(!tablesText.includes('password_hash'));
-      assert.ok(!tablesText.includes('$argon2id$'));
+      assert.ok(!tablesText.includes('$pbkdf2-sha256$'));
       assert.ok(!tablesText.includes('token_hash'));
       assert.ok(!tablesText.includes('otp_challenges'));
       assert.ok(Array.isArray(backupJson.tables.students));
@@ -2079,6 +2119,290 @@ describe('Master Upgrade Phase 1 — Branch Manager RBAC, Email OTP Activation, 
   });
 });
 
+describe('Express ERP Stage 3 — Attendance Audit & Immutable Fee Ledger', () => {
+  it('logs attendance status edits, serves attendance reports with branch guards, tracks overdue invoices, creates distinct receipts per partial payment, deduplicates idempotency keys, and enforces strict fee RBAC', async () => {
+    const tmpDbPath = `/tmp/eri_stage3_${Date.now()}_${Math.random().toString(16).slice(2)}.sqlite`;
+    const app = createServerApp({ dbPath: tmpDbPath });
+    const server = http.createServer(app);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+    const addr = server.address() as { port: number };
+    const baseUrl = `http://127.0.0.1:${addr.port}`;
+    const resendMock = installResendOtpMock();
+
+    try {
+      const adminRes = await fetch(`${baseUrl}/api/auth/admin/setup`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          fullName: 'Stage 3 Admin',
+          phoneNumber: '7319785754',
+          countryCode: '+91',
+          password: 'Stage3Admin#Password',
+          confirmPassword: 'Stage3Admin#Password',
+          bootstrapKey: 'eri_test_bootstrap_key_2026',
+        }),
+      });
+      assert.equal(adminRes.status, 201);
+      const { token: adminToken } = (await adminRes.json()) as { token: string };
+
+      // Pre-register & activate Sobhan Teacher
+      const tchRes = await fetch(`${baseUrl}/api/admin/teachers`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+        body: JSON.stringify({
+          fullName: 'Prof. Stage3 Bio',
+          email: 't3@eri.edu.in',
+          phoneNumber: '9835201001',
+          countryCode: '+91',
+          subject: 'Biology',
+          branchId: 'sobhan',
+        }),
+      });
+      assert.equal(tchRes.status, 201);
+      const { token: teacherToken } = await activateExpressViaEmailOtp(baseUrl, resendMock.emails, {
+        phoneNumber: '9835201001',
+        email: 't3@eri.edu.in',
+        password: 'Stage3Teacher#Pass1',
+      });
+
+      // Create Student 1 (Sobhan) & Student 2 (Allalpatti)
+      const stu1Res = await fetch(`${baseUrl}/api/admin/students`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+        body: JSON.stringify({
+          fullName: 'Sita Sobhan',
+          email: 'sita3@eri.edu.in',
+          phoneNumber: '9835201002',
+          countryCode: '+91',
+          branchId: 'sobhan',
+          classId: 'Class 12',
+          batchId: 'Bio-A',
+          feeAmount: 3000,
+          paidAmount: 0,
+        }),
+      });
+      assert.equal(stu1Res.status, 201);
+      const stu1 = (await stu1Res.json()) as { studentId: string };
+      const { token: stu1Token } = await activateExpressViaEmailOtp(baseUrl, resendMock.emails, {
+        phoneNumber: '9835201002',
+        email: 'sita3@eri.edu.in',
+        password: 'SitaStage3#Password1',
+      });
+
+      const stu2Res = await fetch(`${baseUrl}/api/admin/students`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+        body: JSON.stringify({
+          fullName: 'Rohan Allalpatti',
+          email: 'rohan3@eri.edu.in',
+          phoneNumber: '9835201003',
+          countryCode: '+91',
+          branchId: 'allalpatti',
+          classId: 'Class 12',
+          batchId: 'Bio-B',
+          feeAmount: 4000,
+          paidAmount: 1000,
+        }),
+      });
+      assert.equal(stu2Res.status, 201);
+      const stu2 = (await stu2Res.json()) as { studentId: string };
+
+      // 1. Attendance mark then edit -> triggers ATTENDANCE_RECORD_EDITED audit log
+      const att1 = await fetch(`${baseUrl}/api/attendance`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${teacherToken}` },
+        body: JSON.stringify({
+          dateKey: '2026-11-10',
+          batchId: 'Bio-A',
+          branchId: 'sobhan',
+          records: [{ studentId: stu1.studentId, studentName: 'Sita Sobhan', status: 'Present' }],
+        }),
+      });
+      assert.equal(att1.status, 200);
+      assert.equal(((await att1.json()) as { editedCount: number }).editedCount, 0);
+
+      const att2 = await fetch(`${baseUrl}/api/attendance`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${teacherToken}` },
+        body: JSON.stringify({
+          dateKey: '2026-11-10',
+          batchId: 'Bio-A',
+          branchId: 'sobhan',
+          records: [{ studentId: stu1.studentId, studentName: 'Sita Sobhan', status: 'Late' }],
+        }),
+      });
+      assert.equal(att2.status, 200);
+      assert.equal(((await att2.json()) as { editedCount: number }).editedCount, 1);
+
+      const logsRes = await fetch(`${baseUrl}/api/admin/audit-logs`, {
+        headers: { Authorization: `Bearer ${adminToken}` },
+      });
+      assert.equal(logsRes.status, 200);
+      const logsJson = (await logsRes.json()) as { logs: Array<{ action: string }> };
+      assert.ok(logsJson.logs.some((l) => l.action === 'ATTENDANCE_RECORD_EDITED'));
+
+      // Attendance report & cross-branch block
+      const crossBranchAtt = await fetch(`${baseUrl}/api/attendance/report?branchId=allalpatti`, {
+        headers: { Authorization: `Bearer ${teacherToken}` },
+      });
+      assert.equal(crossBranchAtt.status, 403);
+
+      const attRepRes = await fetch(`${baseUrl}/api/attendance/report?month=2026-11&batchId=Bio-A`, {
+        headers: { Authorization: `Bearer ${teacherToken}` },
+      });
+      assert.equal(attRepRes.status, 200);
+      const attRep = (await attRepRes.json()) as {
+        summary: { totalRecords: number; overallPct: number };
+        studentSummary: Array<{ studentId: string; late: number; attendancePct: number }>;
+      };
+      assert.equal(attRep.summary.totalRecords, 1);
+      assert.equal(attRep.summary.overallPct, 100);
+      assert.equal(attRep.studentSummary[0].studentId, stu1.studentId);
+      assert.equal(attRep.studentSummary[0].late, 1);
+
+      // 2. Past-due invoice -> status 'Overdue'
+      const overdueInvRes = await fetch(`${baseUrl}/api/fees/ledger`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+        body: JSON.stringify({
+          studentId: stu1.studentId,
+          billingLabel: 'November Lab Fee',
+          baseAmount: 2000,
+          discountAmount: 0,
+          paidAmount: 0,
+          dueDate: '2026-01-01',
+        }),
+      });
+      assert.equal(overdueInvRes.status, 201);
+      const overdueInv = (await overdueInvRes.json()) as { entry: { ledgerId: string; status: string; isOverdue: boolean } };
+      assert.equal(overdueInv.entry.status, 'Overdue');
+      assert.equal(overdueInv.entry.isOverdue, true);
+
+      const overdueListRes = await fetch(`${baseUrl}/api/fees/ledger?status=Overdue`, {
+        headers: { Authorization: `Bearer ${adminToken}` },
+      });
+      assert.equal(overdueListRes.status, 200);
+      const overdueList = (await overdueListRes.json()) as {
+        entries: Array<{ ledgerId: string }>;
+        summary: { overdueCount: number; overdueAmount: number };
+      };
+      assert.ok(overdueList.entries.some((e) => e.ledgerId === overdueInv.entry.ledgerId));
+      assert.ok(overdueList.summary.overdueCount >= 1);
+
+      // 3. Two partial payments -> two distinct immutable receipts + idempotency key deduplication
+      const p1Res = await fetch(`${baseUrl}/api/fees/ledger/${encodeURIComponent(overdueInv.entry.ledgerId)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+        body: JSON.stringify({
+          addPaymentAmount: 700,
+          paymentMethod: 'UPI / QR',
+          referenceNo: 'UTR-STAGE3-01',
+          idempotencyKey: 'idem-stage3-pay-1',
+        }),
+      });
+      assert.equal(p1Res.status, 200);
+      const p1Json = (await p1Res.json()) as {
+        entry: { paidAmount: number; dueAmount: number };
+        receipt: { receiptNo: string };
+        deduplicated: boolean;
+      };
+      assert.ok(!p1Json.deduplicated);
+      assert.equal(p1Json.entry.paidAmount, 700);
+
+      // Replay identical idempotencyKey -> must deduplicate cleanly
+      const p1Replay = await fetch(`${baseUrl}/api/fees/ledger/${encodeURIComponent(overdueInv.entry.ledgerId)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+        body: JSON.stringify({
+          addPaymentAmount: 700,
+          paymentMethod: 'UPI / QR',
+          referenceNo: 'UTR-STAGE3-01',
+          idempotencyKey: 'idem-stage3-pay-1',
+        }),
+      });
+      assert.equal(p1Replay.status, 200);
+      const p1ReplayJson = (await p1Replay.json()) as { deduplicated: boolean; entry: { paidAmount: number } };
+      assert.equal(p1ReplayJson.deduplicated, true);
+      assert.equal(p1ReplayJson.entry.paidAmount, 700);
+
+      const p2Res = await fetch(`${baseUrl}/api/fees/ledger/${encodeURIComponent(overdueInv.entry.ledgerId)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+        body: JSON.stringify({
+          addPaymentAmount: 800,
+          paymentMethod: 'Cash / Counter',
+          idempotencyKey: 'idem-stage3-pay-2',
+        }),
+      });
+      assert.equal(p2Res.status, 200);
+      const p2Json = (await p2Res.json()) as {
+        entry: { paidAmount: number; dueAmount: number };
+        receipt: { receiptNo: string };
+      };
+      assert.equal(p2Json.entry.paidAmount, 1500);
+      assert.equal(p2Json.entry.dueAmount, 500);
+      assert.notEqual(p1Json.receipt.receiptNo, p2Json.receipt.receiptNo);
+
+      const txRes = await fetch(`${baseUrl}/api/fees/transactions?studentId=${encodeURIComponent(stu1.studentId)}`, {
+        headers: { Authorization: `Bearer ${adminToken}` },
+      });
+      assert.equal(txRes.status, 200);
+      const txJson = (await txRes.json()) as { transactions: Array<{ amount: number; receiptNo: string }> };
+      assert.equal(txJson.transactions.length, 2);
+
+      const feeRepRes = await fetch(`${baseUrl}/api/fees/report`, {
+        headers: { Authorization: `Bearer ${adminToken}` },
+      });
+      assert.equal(feeRepRes.status, 200);
+      const feeRepJson = (await feeRepRes.json()) as {
+        overdueInvoices: Array<{ ledgerId: string }>;
+        totals: { totalCollectedInRange: number };
+      };
+      assert.ok(feeRepJson.overdueInvoices.some((e) => e.ledgerId === overdueInv.entry.ledgerId));
+      assert.equal(feeRepJson.totals.totalCollectedInRange, 2500);
+
+      // 4. Teacher & Student Receipt/Fee RBAC
+      assert.equal(
+        (await fetch(`${baseUrl}/api/fees/transactions`, { headers: { Authorization: `Bearer ${teacherToken}` } })).status,
+        403
+      );
+      assert.equal(
+        (
+          await fetch(`${baseUrl}/api/fees/receipts/${encodeURIComponent(p1Json.receipt.receiptNo)}`, {
+            headers: { Authorization: `Bearer ${teacherToken}` },
+          })
+        ).status,
+        403
+      );
+      assert.equal(
+        (await fetch(`${baseUrl}/api/fees/report`, { headers: { Authorization: `Bearer ${teacherToken}` } })).status,
+        403
+      );
+
+      // Student 1 can view own receipt, gets 403 on Student 2's receipt
+      const ownReceiptRes = await fetch(`${baseUrl}/api/fees/receipts/${encodeURIComponent(p1Json.receipt.receiptNo)}`, {
+        headers: { Authorization: `Bearer ${stu1Token}` },
+      });
+      assert.equal(ownReceiptRes.status, 200);
+
+      const stu2TxRes = await fetch(`${baseUrl}/api/fees/transactions?studentId=${encodeURIComponent(stu2.studentId)}`, {
+        headers: { Authorization: `Bearer ${adminToken}` },
+      });
+      const stu2Tx = (await stu2TxRes.json()) as { transactions: Array<{ receiptNo: string }> };
+      const otherReceiptRes = await fetch(
+        `${baseUrl}/api/fees/receipts/${encodeURIComponent(stu2Tx.transactions[0].receiptNo)}`,
+        { headers: { Authorization: `Bearer ${stu1Token}` } }
+      );
+      assert.equal(otherReceiptRes.status, 403);
+    } finally {
+      resendMock.restore();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      if (fs.existsSync(tmpDbPath)) fs.unlinkSync(tmpDbPath);
+    }
+  });
+});
+
+
 describe('Master Upgrade Phase 2: Enquiry CRM, Student Lifecycle, Batches & Fee Ledger', () => {
   it('supports extended enquiry CRM, duplicate detection, batch capacity warnings, manual student onboarding, and partial/full fee ledger accounting', async () => {
     const app = createServerApp({ dbPath: ':memory:' });
@@ -2100,6 +2424,7 @@ describe('Master Upgrade Phase 2: Enquiry CRM, Student Lifecycle, Batches & Fee 
             fullName: 'Chand Sir HQ',
             password: 'AdminPass@2026',
             confirmPassword: 'AdminPass@2026',
+            bootstrapKey: 'eri_test_bootstrap_key_2026',
           }),
         })
       ).json()) as { token: string };
@@ -2403,6 +2728,7 @@ describe('Master Upgrade Phase 3: Admin Analytics, Teacher Zero-Financial Privac
             fullName: 'Chand Sir HQ',
             password: 'AdminPass@2026',
             confirmPassword: 'AdminPass@2026',
+            bootstrapKey: 'eri_test_bootstrap_key_2026',
           }),
         })
       ).json()) as { token: string };
@@ -2712,6 +3038,7 @@ describe('Master Upgrade Phase 4 — 6-Type Question Bank, CSV/TSV Bulk Importer
           fullName: 'Phase4 Admin',
           password: 'AdminPass@2026',
           confirmPassword: 'AdminPass@2026',
+          bootstrapKey: 'eri_test_bootstrap_key_2026',
         }),
       });
       assert.equal(adminRes.status, 201);
@@ -3341,4 +3668,883 @@ describe('Master Upgrade Phase 4 — 6-Type Question Bank, CSV/TSV Bulk Importer
     }
   });
 });
+
+describe('ERP Stage 2 — Extended Admissions, Admin-Only Teacher Salary & Strict Teacher Class/Batch Scoping', () => {
+  it('persists student admission details, restricts teacher salary to admin APIs, and scopes teacher roster by assigned class/batch', async () => {
+    const tmpDbPath = path.join(os.tmpdir(), `eri-stage2-test-${Date.now()}-${Math.random().toString(16).slice(2)}.sqlite`);
+    const app = createServerApp({ dbPath: tmpDbPath });
+    const server = http.createServer(app);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+    const addr = server.address() as { port: number };
+    const baseUrl = `http://127.0.0.1:${addr.port}`;
+    const resendMock = installResendOtpMock();
+
+    try {
+      const adminRes = await fetch(`${baseUrl}/api/auth/admin/setup`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          fullName: 'Stage 2 Admin',
+          phoneNumber: '7319785754',
+          countryCode: '+91',
+          password: 'Stage2Admin#Password!',
+          confirmPassword: 'Stage2Admin#Password!',
+          bootstrapKey: 'eri_test_bootstrap_key_2026',
+        }),
+      });
+      assert.equal(adminRes.status, 201);
+      const { token: adminToken } = (await adminRes.json()) as { token: string };
+
+      // 1. Admin creates teacher with qualification, joiningDate, salary, and scoped class/batch
+      const createTeacherRes = await fetch(`${baseUrl}/api/admin/teachers`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+        body: JSON.stringify({
+          fullName: 'Dr. Kavita Biology',
+          email: 'kavita@eri.edu.in',
+          phoneNumber: '9835200911',
+          countryCode: '+91',
+          subject: 'Biology',
+          qualification: 'M.Sc. Botany, B.Ed',
+          joiningDate: '2026-04-01',
+          salary: 48000,
+          assignedClasses: ['Class 12'],
+          assignedBatches: ['Bio-A'],
+          branchId: 'sobhan',
+        }),
+      });
+      assert.equal(createTeacherRes.status, 201);
+      const tCreated = (await createTeacherRes.json()) as {
+        teacher: {
+          uid: string;
+          qualification: string;
+          joiningDate: string;
+          salary: number;
+          assignedClasses: string[];
+          assignedBatches: string[];
+        };
+      };
+      assert.equal(tCreated.teacher.qualification, 'M.Sc. Botany, B.Ed');
+      assert.equal(tCreated.teacher.joiningDate, '2026-04-01');
+      assert.equal(tCreated.teacher.salary, 48000);
+      assert.deepEqual(tCreated.teacher.assignedClasses, ['Class 12']);
+      assert.deepEqual(tCreated.teacher.assignedBatches, ['Bio-A']);
+
+      // Activate teacher via Gmail OTP
+      const { token: teacherToken } = await activateExpressViaEmailOtp(baseUrl, resendMock.emails, {
+        phoneNumber: '9835200911',
+        email: 'kavita@eri.edu.in',
+        password: 'Teacher#Password99',
+      });
+
+      // Verify /api/admin/teachers includes salary
+      const adminTeachersRes = await fetch(`${baseUrl}/api/admin/teachers`, {
+        headers: { Authorization: `Bearer ${adminToken}` },
+      });
+      assert.equal(adminTeachersRes.status, 200);
+      const adminTeachersJson = (await adminTeachersRes.json()) as {
+        teachers: Array<{ uid: string; salary: number | null; qualification: string }>;
+      };
+      const foundT = adminTeachersJson.teachers.find((t) => t.uid === tCreated.teacher.uid);
+      assert.equal(foundT?.salary, 48000);
+      assert.equal(foundT?.qualification, 'M.Sc. Botany, B.Ed');
+
+      // 2. Enroll two students in same branch ('sobhan'):
+      //    Student A matches teacher scope (Class 12 / Bio-A), Student B does NOT (Class 10 / Found-A)
+      const sARes = await fetch(`${baseUrl}/api/admin/students`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+        body: JSON.stringify({
+          fullName: 'Ananya Class12',
+          guardianName: 'Rajesh Sharma',
+          motherName: 'Sunita Sharma',
+          dob: '2009-05-14',
+          gender: 'Female',
+          address: 'Laheriasarai, Darbhanga',
+          admissionDate: '2026-04-10',
+          assignedTeacherUid: tCreated.teacher.uid,
+          email: 'ananya12@eri.edu.in',
+          phoneNumber: '9835200921',
+          countryCode: '+91',
+          branchId: 'sobhan',
+          classId: 'Class 12',
+          batchId: 'Bio-A',
+          feeAmount: 3500,
+        }),
+      });
+      assert.equal(sARes.status, 201);
+      const sA = (await sARes.json()) as { studentId: string; student: Record<string, unknown> };
+      assert.equal(sA.student.mother_name, 'Sunita Sharma');
+      assert.equal(sA.student.dob, '2009-05-14');
+      assert.equal(sA.student.gender, 'Female');
+      assert.equal(sA.student.address, 'Laheriasarai, Darbhanga');
+      assert.equal(sA.student.admission_date, '2026-04-10');
+      assert.equal(sA.student.assigned_teacher_uid, tCreated.teacher.uid);
+
+      const sBRes = await fetch(`${baseUrl}/api/admin/students`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+        body: JSON.stringify({
+          fullName: 'Vikram Class10',
+          guardianName: 'Manoj Verma',
+          email: 'vikram10@eri.edu.in',
+          phoneNumber: '9835200922',
+          countryCode: '+91',
+          branchId: 'sobhan',
+          classId: 'Class 10',
+          batchId: 'Found-A',
+          feeAmount: 2500,
+        }),
+      });
+      assert.equal(sBRes.status, 201);
+
+      // Update Student A address via PATCH and verify
+      const sAPatch = await fetch(`${baseUrl}/api/admin/students/${encodeURIComponent(sA.studentId)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+        body: JSON.stringify({ address: 'Donar Chowk, Darbhanga', motherName: 'Sunita Devi Sharma' }),
+      });
+      assert.equal(sAPatch.status, 200);
+
+      // 3. Teacher session/dashboard/students MUST NOT expose salary, and MUST scope to Class 12 / Bio-A only
+      const sessRaw = await (
+        await fetch(`${baseUrl}/api/auth/session`, {
+          headers: { Authorization: `Bearer ${teacherToken}` },
+        })
+      ).text();
+      assert.ok(!sessRaw.includes('salary') && !sessRaw.includes('48000'), 'Teacher session must never include salary');
+
+      const tDashRes = await fetch(`${baseUrl}/api/teacher/dashboard`, {
+        headers: { Authorization: `Bearer ${teacherToken}` },
+      });
+      assert.equal(tDashRes.status, 200);
+      const tDashRaw = await tDashRes.text();
+      assert.ok(!tDashRaw.includes('salary') && !tDashRaw.includes('48000'), 'Teacher dashboard must never include salary');
+      const tDashJson = JSON.parse(tDashRaw) as {
+        profile: { qualification: string; joiningDate: string; assignedClasses: string[]; assignedBatches: string[] };
+        students: Array<{ studentId: string; fullName: string }>;
+      };
+      assert.equal(tDashJson.profile.qualification, 'M.Sc. Botany, B.Ed');
+      assert.equal(tDashJson.profile.joiningDate, '2026-04-01');
+      assert.deepEqual(tDashJson.students.map((s) => s.studentId), [sA.studentId]);
+
+      const tStuRes = await fetch(`${baseUrl}/api/teacher/students`, {
+        headers: { Authorization: `Bearer ${teacherToken}` },
+      });
+      assert.equal(tStuRes.status, 200);
+      const tStuJson = (await tStuRes.json()) as { students: Array<{ studentId: string }> };
+      assert.deepEqual(tStuJson.students.map((s) => s.studentId), [sA.studentId]);
+    } finally {
+      resendMock.restore();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      if (fs.existsSync(tmpDbPath)) fs.unlinkSync(tmpDbPath);
+    }
+  });
+});
+
+describe('Express ERP Stage 4 — Streaming Media Uploads, Byte-Range Serving & Hierarchical LMS Visibility', () => {
+  it('streams binary/multipart media uploads to disk, enforces mime/extension checks & Range requests, filters by chapter/topic, and gates draft/paid LMS items', async () => {
+    const tmpDbPath = `/tmp/eri_stage4_${Date.now()}_${Math.random().toString(16).slice(2)}.sqlite`;
+    const app = createServerApp({ dbPath: tmpDbPath });
+    const server = http.createServer(app);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+    const addr = server.address() as { port: number };
+    const baseUrl = `http://127.0.0.1:${addr.port}`;
+    const resendMock = installResendOtpMock();
+    const uploadedDiskFiles: string[] = [];
+
+    try {
+      const adminRes = await fetch(`${baseUrl}/api/auth/admin/setup`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          fullName: 'Stage 4 Admin',
+          phoneNumber: '7319785754',
+          countryCode: '+91',
+          password: 'Stage4Admin#Password',
+          confirmPassword: 'Stage4Admin#Password',
+          bootstrapKey: 'eri_test_bootstrap_key_2026',
+        }),
+      });
+      assert.equal(adminRes.status, 201);
+      const { token: adminToken } = (await adminRes.json()) as { token: string };
+
+      // Admitted unpaid student in Sobhan Class 12 Bio-A
+      const stuUnpaidRes = await fetch(`${baseUrl}/api/admin/students`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+        body: JSON.stringify({
+          fullName: 'Unpaid Stage4 Scholar',
+          email: 'unpaid4@eri.edu.in',
+          phoneNumber: '9835204001',
+          countryCode: '+91',
+          branchId: 'sobhan',
+          classId: 'Class 12',
+          batchId: 'Bio-A',
+          feeAmount: 3000,
+          paidAmount: 0,
+        }),
+      });
+      assert.equal(stuUnpaidRes.status, 201);
+      const stuUnpaid = (await stuUnpaidRes.json()) as { studentId: string };
+      const { token: stuToken } = await activateExpressViaEmailOtp(baseUrl, resendMock.emails, {
+        phoneNumber: '9835204001',
+        email: 'unpaid4@eri.edu.in',
+        password: 'StuStage4#Password1',
+      });
+
+      // 1. Student blocked from uploading media (403)
+      const stuUploadDenied = await fetch(`${baseUrl}/api/media/upload`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${stuToken}`,
+          'Content-Type': 'video/mp4',
+          'X-File-Name': 'hack.mp4',
+        },
+        body: new Uint8Array([0, 1, 2, 3]),
+      });
+      assert.equal(stuUploadDenied.status, 403);
+
+      // 2. Disallowed file types & mismatched MIME/extensions rejected (400)
+      for (const bad of [
+        { mime: 'image/svg+xml', name: 'evil.svg' },
+        { mime: 'text/html', name: 'page.html' },
+        { mime: 'video/mp4', name: 'spoof.png' },
+      ]) {
+        const badRes = await fetch(`${baseUrl}/api/media/upload`, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${adminToken}`,
+            'Content-Type': bad.mime,
+            'X-File-Name': bad.name,
+          },
+          body: new Uint8Array([1, 2, 3, 4]),
+        });
+        assert.equal(badRes.status, 400, `Expected 400 for ${bad.mime}/${bad.name}`);
+      }
+
+      // 3. Valid raw binary video upload + PNG thumbnail upload + multipart PDF upload
+      const sampleVideoBytes = Buffer.from('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_MP4_STREAM_PAYLOAD');
+      const vidUpRes = await fetch(`${baseUrl}/api/media/upload`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${adminToken}`,
+          'Content-Type': 'video/mp4',
+          'X-File-Name': 'vsepr_lecture.mp4',
+          'X-Media-Folder': 'videos',
+        },
+        body: sampleVideoBytes,
+      });
+      assert.equal(vidUpRes.status, 201);
+      const vidUp = (await vidUpRes.json()) as { uploaded: boolean; key: string; url: string; size: number };
+      assert.equal(vidUp.uploaded, true);
+      assert.ok(vidUp.url.startsWith('/api/media/videos/'));
+      assert.equal(vidUp.size, sampleVideoBytes.byteLength);
+      uploadedDiskFiles.push(path.resolve(process.cwd(), 'uploads', 'media', vidUp.key));
+
+      const pngUpRes = await fetch(`${baseUrl}/api/media/upload`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${adminToken}`,
+          'Content-Type': 'image/png',
+          'X-File-Name': 'thumb.png',
+          'X-Media-Folder': 'thumbnails',
+        },
+        body: Buffer.from('PNG_THUMBNAIL_BYTES'),
+      });
+      assert.equal(pngUpRes.status, 201);
+      const pngUp = (await pngUpRes.json()) as { key: string; url: string };
+      assert.ok(pngUp.url.startsWith('/api/media/thumbnails/'));
+      uploadedDiskFiles.push(path.resolve(process.cwd(), 'uploads', 'media', pngUp.key));
+
+      const pdfForm = new FormData();
+      pdfForm.append('folder', 'materials');
+      pdfForm.append('file', new Blob([Buffer.from('%PDF-1.4 TEST NOTES BODY')], { type: 'application/pdf' }), 'notes.pdf');
+      const pdfUpRes = await fetch(`${baseUrl}/api/media/upload`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${adminToken}` },
+        body: pdfForm,
+      });
+      assert.equal(pdfUpRes.status, 201);
+      const pdfUp = (await pdfUpRes.json()) as { key: string; url: string };
+      assert.ok(pdfUp.url.startsWith('/api/media/materials/'));
+      uploadedDiskFiles.push(path.resolve(process.cwd(), 'uploads', 'media', pdfUp.key));
+
+      // 4. Unauthenticated media GET -> 401; Range GET -> 206 Partial Content; Invalid range -> 416
+      assert.equal((await fetch(`${baseUrl}${vidUp.url}`)).status, 401);
+
+      const rangeRes = await fetch(`${baseUrl}${vidUp.url}`, {
+        headers: { Authorization: `Bearer ${stuToken}`, Range: 'bytes=0-9' },
+      });
+      assert.equal(rangeRes.status, 206);
+      assert.equal(rangeRes.headers.get('accept-ranges'), 'bytes');
+      assert.equal(rangeRes.headers.get('x-content-type-options'), 'nosniff');
+      assert.equal(rangeRes.headers.get('content-range'), `bytes 0-9/${sampleVideoBytes.byteLength}`);
+      const sliceBuf = Buffer.from(await rangeRes.arrayBuffer());
+      assert.equal(sliceBuf.toString('utf8'), '0123456789');
+
+      const badRangeRes = await fetch(`${baseUrl}${vidUp.url}`, {
+        headers: { Authorization: `Bearer ${stuToken}`, Range: 'bytes=99999-100000' },
+      });
+      assert.equal(badRangeRes.status, 416);
+
+      // 5. Hierarchical LMS items & Draft / Free / Enrolled / Paid access control
+      const createVid = async (payload: Record<string, unknown>) => {
+        const res = await fetch(`${baseUrl}/api/videos`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+          body: JSON.stringify(payload),
+        });
+        assert.equal(res.status, 201);
+        return ((await res.json()) as { video: { videoId: string } }).video;
+      };
+
+      const draftVid = await createVid({
+        title: 'Stage4 Draft Video',
+        classLevel: 'Class 12',
+        subject: 'Chemistry',
+        chapter: 'Ch. 4 Bonding',
+        topic: 'VSEPR',
+        videoUrl: vidUp.url,
+        thumbnailUrl: pngUp.url,
+        publishStatus: 'draft',
+        accessMode: 'free',
+      });
+      await createVid({
+        title: 'Stage4 Free Video',
+        classLevel: 'Class 12',
+        subject: 'Chemistry',
+        chapter: 'Ch. 4 Bonding',
+        topic: 'VSEPR',
+        videoUrl: vidUp.url,
+        publishStatus: 'published',
+        accessMode: 'free',
+      });
+      await createVid({
+        title: 'Stage4 Paid Video',
+        classLevel: 'Class 12',
+        subject: 'Chemistry',
+        chapter: 'Ch. 4 Bonding',
+        topic: 'Hybridization',
+        videoUrl: vidUp.url,
+        publishStatus: 'published',
+        accessMode: 'paid',
+      });
+
+      const matRes = await fetch(`${baseUrl}/api/materials`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+        body: JSON.stringify({
+          title: 'Stage4 Paid Notes',
+          classLevel: 'Class 12',
+          subject: 'Chemistry',
+          chapter: 'Ch. 4 Bonding',
+          topic: 'Hybridization',
+          materialType: 'PDF Notes',
+          fileUrl: pdfUp.url,
+          publishStatus: 'published',
+          accessMode: 'paid',
+        }),
+      });
+      assert.equal(matRes.status, 201);
+
+      // Unpaid student sees ONLY published free/enrolled, NOT draft or paid
+      const stuVid1 = (await (
+        await fetch(`${baseUrl}/api/videos?chapter=${encodeURIComponent('Ch. 4 Bonding')}`, {
+          headers: { Authorization: `Bearer ${stuToken}` },
+        })
+      ).json()) as { videos: Array<{ title: string }> };
+      assert.ok(stuVid1.videos.some((v) => v.title === 'Stage4 Free Video'));
+      assert.ok(!stuVid1.videos.some((v) => v.title === 'Stage4 Draft Video'));
+      assert.ok(!stuVid1.videos.some((v) => v.title === 'Stage4 Paid Video'));
+
+      const stuMat1 = (await (
+        await fetch(`${baseUrl}/api/materials?topic=Hybridization`, {
+          headers: { Authorization: `Bearer ${stuToken}` },
+        })
+      ).json()) as { materials: Array<{ title: string }> };
+      assert.ok(!stuMat1.materials.some((m) => m.title === 'Stage4 Paid Notes'));
+
+      // Pay student's ledger in full & publish the draft video -> both Draft (now Published) and Paid items unlock!
+      const ledgerRes = (await (
+        await fetch(`${baseUrl}/api/fees/ledger?studentId=${encodeURIComponent(stuUnpaid.studentId)}`, {
+          headers: { Authorization: `Bearer ${adminToken}` },
+        })
+      ).json()) as { entries: Array<{ ledgerId: string }> };
+      assert.equal(ledgerRes.entries.length, 1);
+
+      const payRes = await fetch(`${baseUrl}/api/fees/ledger/${encodeURIComponent(ledgerRes.entries[0].ledgerId)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+        body: JSON.stringify({ addPaymentAmount: 3000, paymentMethod: 'Cash / Counter' }),
+      });
+      assert.equal(payRes.status, 200);
+
+      const pubPatch = await fetch(`${baseUrl}/api/videos/${encodeURIComponent(draftVid.videoId)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+        body: JSON.stringify({ publishStatus: 'published' }),
+      });
+      assert.equal(pubPatch.status, 200);
+
+      const stuVid2 = (await (
+        await fetch(`${baseUrl}/api/videos?chapter=${encodeURIComponent('Ch. 4 Bonding')}&topic=Hybridization`, {
+          headers: { Authorization: `Bearer ${stuToken}` },
+        })
+      ).json()) as { videos: Array<{ title: string }> };
+      assert.deepEqual(stuVid2.videos.map((v) => v.title), ['Stage4 Paid Video']);
+
+      const stuVidAllTopic = (await (
+        await fetch(`${baseUrl}/api/videos?chapter=${encodeURIComponent('Ch. 4 Bonding')}&topic=VSEPR`, {
+          headers: { Authorization: `Bearer ${stuToken}` },
+        })
+      ).json()) as { videos: Array<{ title: string }> };
+      assert.ok(stuVidAllTopic.videos.some((v) => v.title === 'Stage4 Draft Video'));
+      assert.ok(stuVidAllTopic.videos.some((v) => v.title === 'Stage4 Free Video'));
+
+      const stuMat2 = (await (
+        await fetch(`${baseUrl}/api/materials?topic=Hybridization`, {
+          headers: { Authorization: `Bearer ${stuToken}` },
+        })
+      ).json()) as { materials: Array<{ title: string }> };
+      assert.ok(stuMat2.materials.some((m) => m.title === 'Stage4 Paid Notes'));
+    } finally {
+      for (const fp of uploadedDiskFiles) {
+        if (fs.existsSync(fp)) fs.unlinkSync(fp);
+      }
+      resendMock.restore();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      if (fs.existsSync(tmpDbPath)) fs.unlinkSync(tmpDbPath);
+    }
+  });
+});
+
+describe('Express ERP Stage 5 — Portals Own-Scope, Timetable Conflicts, Branch Transfer & Analytics Date Filtering', () => {
+  it('enforces student own-scope across ledger/transactions/receipts, blocks timetable time/batch/teacher/room conflicts, transfers branch preserving history, and filters analytics by range preset', async () => {
+    const tmpDbPath = `/tmp/eri_stage5_${Date.now()}_${Math.random().toString(16).slice(2)}.sqlite`;
+    const app = createServerApp({ dbPath: tmpDbPath });
+    const server = http.createServer(app);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+    const addr = server.address() as { port: number };
+    const baseUrl = `http://127.0.0.1:${addr.port}`;
+    const resendMock = installResendOtpMock();
+
+    try {
+      const adminRes = await fetch(`${baseUrl}/api/auth/admin/setup`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          fullName: 'Stage 5 Admin',
+          phoneNumber: '7319785754',
+          countryCode: '+91',
+          password: 'Stage5Admin#Password',
+          confirmPassword: 'Stage5Admin#Password',
+          bootstrapKey: 'eri_test_bootstrap_key_2026',
+        }),
+      });
+      assert.equal(adminRes.status, 201);
+      const { token: adminToken } = (await adminRes.json()) as { token: string };
+
+      // Create branch_manager (allalpatti) + teacher (sobhan) + two students (stuA sobhan, stuB allalpatti)
+      const mgrRes = await fetch(`${baseUrl}/api/admin/staff`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+        body: JSON.stringify({
+          role: 'branch_manager',
+          fullName: 'Stage 5 Allalpatti Manager',
+          phoneNumber: '9835205101',
+          email: 'mgr5@eri.edu.in',
+          branchId: 'allalpatti',
+        }),
+      });
+      assert.equal(mgrRes.status, 201);
+      const { token: mgrToken } = await activateExpressViaEmailOtp(baseUrl, resendMock.emails, {
+        phoneNumber: '9835205101',
+        email: 'mgr5@eri.edu.in',
+        password: 'MgrStage5#Password1',
+      });
+
+      const tchRes = await fetch(`${baseUrl}/api/admin/teachers`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+        body: JSON.stringify({
+          fullName: 'Prof. Stage5 Mentor',
+          email: 'tch5@eri.edu.in',
+          phoneNumber: '9835205102',
+          countryCode: '+91',
+          subject: 'Physics',
+          assignedClasses: ['Class 12'],
+          assignedBatches: ['Bio-A'],
+          branchId: 'sobhan',
+        }),
+      });
+      assert.equal(tchRes.status, 201);
+      const { token: tchToken } = await activateExpressViaEmailOtp(baseUrl, resendMock.emails, {
+        phoneNumber: '9835205102',
+        email: 'tch5@eri.edu.in',
+        password: 'TchStage5#Password1',
+      });
+
+      const stuARes = await fetch(`${baseUrl}/api/admin/students`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+        body: JSON.stringify({
+          fullName: 'Student Alpha',
+          email: 'alpha5@eri.edu.in',
+          phoneNumber: '9835205103',
+          countryCode: '+91',
+          branchId: 'sobhan',
+          classId: 'Class 12',
+          batchId: 'Bio-A',
+          feeAmount: 3000,
+          paidAmount: 1500,
+          paymentMethod: 'Cash / Counter',
+        }),
+      });
+      assert.equal(stuARes.status, 201);
+      const stuA = (await stuARes.json()) as { studentId: string };
+      const { token: stuAToken } = await activateExpressViaEmailOtp(baseUrl, resendMock.emails, {
+        phoneNumber: '9835205103',
+        email: 'alpha5@eri.edu.in',
+        password: 'StuAStage5#Password1',
+      });
+
+      const stuBRes = await fetch(`${baseUrl}/api/admin/students`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+        body: JSON.stringify({
+          fullName: 'Student Beta',
+          email: 'beta5@eri.edu.in',
+          phoneNumber: '9835205104',
+          countryCode: '+91',
+          branchId: 'allalpatti',
+          classId: 'Class 12',
+          batchId: 'Bio-B',
+          feeAmount: 4000,
+          paidAmount: 2000,
+          paymentMethod: 'UPI / QR',
+        }),
+      });
+      assert.equal(stuBRes.status, 201);
+      const stuB = (await stuBRes.json()) as { studentId: string };
+      const { token: stuBToken } = await activateExpressViaEmailOtp(baseUrl, resendMock.emails, {
+        phoneNumber: '9835205104',
+        email: 'beta5@eri.edu.in',
+        password: 'StuBStage5#Password1',
+      });
+
+      // Mark attendance for stuA today
+      const todayKey = new Date().toISOString().slice(0, 10);
+      const attMarkRes = await fetch(`${baseUrl}/api/attendance`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tchToken}` },
+        body: JSON.stringify({
+          dateKey: todayKey,
+          batchId: 'Bio-A',
+          branchId: 'sobhan',
+          records: [{ studentId: stuA.studentId, studentName: 'Student Alpha', status: 'Present', remarks: 'On time' }],
+        }),
+      });
+      assert.equal(attMarkRes.status, 200);
+
+      // 1. Student own-scope across dashboard, ledger, transactions, receipts & teacher 403
+      const stuALedger = (await (
+        await fetch(`${baseUrl}/api/fees/ledger`, { headers: { Authorization: `Bearer ${stuAToken}` } })
+      ).json()) as { entries: Array<{ studentId: string; receiptNo?: string | null }> };
+      assert.equal(stuALedger.entries.length, 1);
+      assert.equal(stuALedger.entries[0].studentId, stuA.studentId);
+      const stuAReceiptNo = stuALedger.entries[0].receiptNo!;
+      assert.ok(stuAReceiptNo);
+
+      const stuBLedger = (await (
+        await fetch(`${baseUrl}/api/fees/ledger`, { headers: { Authorization: `Bearer ${stuBToken}` } })
+      ).json()) as { entries: Array<{ studentId: string; receiptNo?: string | null }> };
+      const stuBReceiptNo = stuBLedger.entries[0].receiptNo!;
+      assert.ok(stuBReceiptNo);
+
+      assert.equal(
+        (
+          await fetch(`${baseUrl}/api/fees/ledger?studentId=${encodeURIComponent(stuB.studentId)}`, {
+            headers: { Authorization: `Bearer ${stuAToken}` },
+          })
+        ).status,
+        403
+      );
+      assert.equal(
+        (
+          await fetch(`${baseUrl}/api/fees/transactions?studentId=${encodeURIComponent(stuB.studentId)}`, {
+            headers: { Authorization: `Bearer ${stuAToken}` },
+          })
+        ).status,
+        403
+      );
+      assert.equal(
+        (
+          await fetch(`${baseUrl}/api/student/dashboard?studentId=${encodeURIComponent(stuB.studentId)}`, {
+            headers: { Authorization: `Bearer ${stuAToken}` },
+          })
+        ).status,
+        403
+      );
+      assert.equal(
+        (
+          await fetch(`${baseUrl}/api/fees/receipts/${encodeURIComponent(stuBReceiptNo)}`, {
+            headers: { Authorization: `Bearer ${stuAToken}` },
+          })
+        ).status,
+        403
+      );
+      assert.equal(
+        (
+          await fetch(`${baseUrl}/api/fees/receipts/${encodeURIComponent(stuAReceiptNo)}`, {
+            headers: { Authorization: `Bearer ${stuAToken}` },
+          })
+        ).status,
+        200
+      );
+      // Teacher blocked from financial endpoints
+      assert.equal((await fetch(`${baseUrl}/api/fees/ledger`, { headers: { Authorization: `Bearer ${tchToken}` } })).status, 403);
+      assert.equal(
+        (await fetch(`${baseUrl}/api/fees/transactions`, { headers: { Authorization: `Bearer ${tchToken}` } })).status,
+        403
+      );
+
+      // 2. Timetable validation & conflict checks (teacher / batch / room)
+      assert.equal(
+        (
+          await fetch(`${baseUrl}/api/timetable`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tchToken}` },
+            body: JSON.stringify({
+              branchId: 'sobhan',
+              batchId: 'Bio-A',
+              classLevel: 'Class 12',
+              subject: 'Physics',
+              dayOfWeek: 'Mon / Wed',
+              startTimeIst: '06:00 PM',
+              endTimeIst: '05:00 PM',
+            }),
+          })
+        ).status,
+        400
+      );
+
+      const ttOk = await fetch(`${baseUrl}/api/timetable`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tchToken}` },
+        body: JSON.stringify({
+          branchId: 'sobhan',
+          batchId: 'Bio-A',
+          classLevel: 'Class 12',
+          subject: 'Physics',
+          dayOfWeek: 'Mon / Wed',
+          startTimeIst: '04:00 PM',
+          endTimeIst: '05:30 PM',
+          roomOrLink: 'Room-101',
+        }),
+      });
+      assert.equal(ttOk.status, 201);
+
+      // Same teacher overlapping Wednesday 05:00-06:00 -> 409 TIMETABLE_CONFLICT
+      const ttTeacherConflict = await fetch(`${baseUrl}/api/timetable`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tchToken}` },
+        body: JSON.stringify({
+          branchId: 'sobhan',
+          batchId: 'Found-A',
+          classLevel: 'Class 10',
+          subject: 'Science',
+          dayOfWeek: 'Wed / Fri',
+          startTimeIst: '05:00 PM',
+          endTimeIst: '06:00 PM',
+          roomOrLink: 'Room-202',
+        }),
+      });
+      assert.equal(ttTeacherConflict.status, 409);
+      assert.equal(((await ttTeacherConflict.json()) as { code: string }).code, 'TIMETABLE_CONFLICT');
+
+      // Different teacher, same batch overlapping -> 409 TIMETABLE_CONFLICT
+      const ttBatchConflict = await fetch(`${baseUrl}/api/timetable`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+        body: JSON.stringify({
+          branchId: 'sobhan',
+          batchId: 'Bio-A',
+          classLevel: 'Class 12',
+          subject: 'Chemistry',
+          teacherName: 'Other Faculty',
+          dayOfWeek: 'Mon',
+          startTimeIst: '04:30 PM',
+          endTimeIst: '05:15 PM',
+          roomOrLink: 'Room-303',
+        }),
+      });
+      assert.equal(ttBatchConflict.status, 409);
+
+      // Different teacher, different batch, SAME room overlapping -> 409 TIMETABLE_CONFLICT
+      const ttRoomConflict = await fetch(`${baseUrl}/api/timetable`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+        body: JSON.stringify({
+          branchId: 'sobhan',
+          batchId: 'Bio-Z',
+          classLevel: 'Class 11',
+          subject: 'Biology',
+          teacherName: 'Other Faculty',
+          dayOfWeek: 'Mon',
+          startTimeIst: '04:30 PM',
+          endTimeIst: '05:15 PM',
+          roomOrLink: 'Room-101',
+        }),
+      });
+      assert.equal(ttRoomConflict.status, 409);
+
+      // Back-to-back non-overlapping slot at 05:30 PM succeeds
+      assert.equal(
+        (
+          await fetch(`${baseUrl}/api/timetable`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tchToken}` },
+            body: JSON.stringify({
+              branchId: 'sobhan',
+              batchId: 'Bio-A',
+              classLevel: 'Class 12',
+              subject: 'Physics Lab',
+              dayOfWeek: 'Mon / Wed',
+              startTimeIst: '05:30 PM',
+              endTimeIst: '06:30 PM',
+              roomOrLink: 'Room-101',
+            }),
+          })
+        ).status,
+        201
+      );
+
+      // 3. Super-Admin branch transfer preserves historical attendance & receipts; manager/student blocked (403)
+      assert.equal(
+        (
+          await fetch(`${baseUrl}/api/admin/students/${encodeURIComponent(stuA.studentId)}/transfer`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${mgrToken}` },
+            body: JSON.stringify({ targetBranchId: 'allalpatti' }),
+          })
+        ).status,
+        403
+      );
+      assert.equal(
+        (
+          await fetch(`${baseUrl}/api/admin/students/${encodeURIComponent(stuA.studentId)}/transfer`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${stuAToken}` },
+            body: JSON.stringify({ targetBranchId: 'allalpatti' }),
+          })
+        ).status,
+        403
+      );
+
+      const transferRes = await fetch(`${baseUrl}/api/admin/students/${encodeURIComponent(stuA.studentId)}/transfer`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+        body: JSON.stringify({
+          targetBranchId: 'allalpatti',
+          targetBatchId: 'Allal-Bio-1',
+          targetClassId: 'Class 12',
+          reason: 'Family shifted campus',
+        }),
+      });
+      assert.equal(transferRes.status, 200);
+      const transferJson = (await transferRes.json()) as {
+        transferred: boolean;
+        fromBranchId: string;
+        toBranchId: string;
+      };
+      assert.equal(transferJson.transferred, true);
+      assert.equal(transferJson.fromBranchId, 'sobhan');
+      assert.equal(transferJson.toBranchId, 'allalpatti');
+
+      // Re-login after token_version bump and verify historical records preserved on student dashboard
+      const stuARelogin = await fetch(`${baseUrl}/api/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phoneNumber: '9835205103', countryCode: '+91', password: 'StuAStage5#Password1' }),
+      });
+      assert.equal(stuARelogin.status, 200);
+      const stuANewToken = ((await stuARelogin.json()) as { token: string }).token;
+
+      const dashAfterTransfer = (await (
+        await fetch(`${baseUrl}/api/student/dashboard`, {
+          headers: { Authorization: `Bearer ${stuANewToken}` },
+        })
+      ).json()) as {
+        profile: { branchId: string; batchId: string };
+        attendanceSummary: { totalMarked: number };
+        feeSummary: { feePaid: number; latestReceiptNo: string };
+      };
+      assert.equal(dashAfterTransfer.profile.branchId, 'allalpatti');
+      assert.equal(dashAfterTransfer.profile.batchId, 'Allal-Bio-1');
+      assert.equal(dashAfterTransfer.attendanceSummary.totalMarked, 1);
+      assert.equal(dashAfterTransfer.feeSummary.feePaid, 1500);
+      assert.equal(dashAfterTransfer.feeSummary.latestReceiptNo, stuAReceiptNo);
+
+      const auditLogsRes = (await (
+        await fetch(`${baseUrl}/api/admin/audit-logs`, { headers: { Authorization: `Bearer ${adminToken}` } })
+      ).json()) as { logs: Array<{ action: string; target_path: string }> };
+      assert.ok(
+        auditLogsRes.logs.some(
+          (l) => l.action === 'STUDENT_BRANCH_TRANSFER' && l.target_path.includes(stuA.studentId)
+        )
+      );
+
+      // 4. Analytics date range presets (today, week, month, custom) & invalid custom rejection (400)
+      const analyticsToday = await fetch(`${baseUrl}/api/admin/analytics?range=today`, {
+        headers: { Authorization: `Bearer ${adminToken}` },
+      });
+      assert.equal(analyticsToday.status, 200);
+      const analyticsTodayJson = (await analyticsToday.json()) as {
+        range: { preset: string; from: string; to: string };
+        feeTotals: { totalCollected: number };
+        attendanceRate: { totalMarked: number };
+      };
+      assert.equal(analyticsTodayJson.range.preset, 'today');
+      assert.equal(analyticsTodayJson.range.from, todayKey);
+      assert.equal(analyticsTodayJson.feeTotals.totalCollected, 3500);
+      assert.equal(analyticsTodayJson.attendanceRate.totalMarked, 1);
+
+      const analyticsOldCustom = await fetch(
+        `${baseUrl}/api/admin/analytics?range=custom&from=2020-01-01&to=2020-01-31`,
+        { headers: { Authorization: `Bearer ${adminToken}` } }
+      );
+      assert.equal(analyticsOldCustom.status, 200);
+      const analyticsOldJson = (await analyticsOldCustom.json()) as {
+        feeTotals: { totalCollected: number };
+        attendanceRate: { totalMarked: number };
+      };
+      assert.equal(analyticsOldJson.feeTotals.totalCollected, 0);
+      assert.equal(analyticsOldJson.attendanceRate.totalMarked, 0);
+
+      assert.equal(
+        (
+          await fetch(`${baseUrl}/api/admin/analytics?range=custom&from=2026-05-10&to=2026-05-01`, {
+            headers: { Authorization: `Bearer ${adminToken}` },
+          })
+        ).status,
+        400
+      );
+      assert.equal(
+        (
+          await fetch(`${baseUrl}/api/admin/analytics?range=today&branchId=sobhan`, {
+            headers: { Authorization: `Bearer ${mgrToken}` },
+          })
+        ).status,
+        403
+      );
+    } finally {
+      resendMock.restore();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      if (fs.existsSync(tmpDbPath)) fs.unlinkSync(tmpDbPath);
+    }
+  });
+});
+
+
 

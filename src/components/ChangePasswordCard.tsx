@@ -76,7 +76,7 @@ export const ChangePasswordCard: React.FC<{ compact?: boolean }> = ({ compact = 
       setCurrentPassword('');
       setNewPassword('');
       setConfirmPassword('');
-      const msg = 'Password updated with Argon2id hashing. Prior sessions were revoked.';
+      const msg = 'Password updated with PBKDF2-SHA256 hashing. Prior sessions were revoked.';
       setSuccessMsg(msg);
       showToast(msg);
     } catch (err) {
@@ -100,7 +100,7 @@ export const ChangePasswordCard: React.FC<{ compact?: boolean }> = ({ compact = 
               Account Security &amp; Password Management
             </h2>
             <p className="text-[11px] text-light-on-surface-variant">
-              Strict zero-visibility privacy: only you control your password via verified Argon2id hashing.
+              Strict zero-visibility privacy: only you control your password via verified PBKDF2-SHA256 hashing.
             </p>
           </div>
         </div>

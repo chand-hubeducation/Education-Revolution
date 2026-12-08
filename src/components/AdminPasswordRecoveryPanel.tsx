@@ -39,7 +39,7 @@ function resetStatusBadge(status: PasswordResetRequestItem['status']): string {
 }
 
 export const AdminPasswordRecoveryPanel: React.FC = () => {
-  const { currentUser, showToast } = useApp();
+  const { currentUser, batches, students, showToast } = useApp();
   const [requests, setRequests] = useState<PasswordResetRequestItem[]>([]);
   const [teachers, setTeachers] = useState<TeacherAccountSummary[]>([]);
   const [loading, setLoading] = useState(false);
@@ -69,9 +69,49 @@ export const AdminPasswordRecoveryPanel: React.FC = () => {
   const [tEmail, setTEmail] = useState('');
   const [tPhone, setTPhone] = useState('');
   const [tSubject, setTSubject] = useState('Biology / Science');
+  const [tQualification, setTQualification] = useState('');
+  const [tJoiningDate, setTJoiningDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [tSalary, setTSalary] = useState('');
+  const [tAssignedClasses, setTAssignedClasses] = useState<string[]>([]);
+  const [tAssignedBatches, setTAssignedBatches] = useState<string[]>([]);
   const [tBranch, setTBranch] = useState<BranchId>('sobhan');
   const [tPerms, setTPerms] = useState<string[]>(TEACHER_PERMISSION_OPTIONS.map((p) => p.id));
   const [creatingTeacher, setCreatingTeacher] = useState(false);
+
+  const [editTeacher, setEditTeacher] = useState<{
+    uid: string;
+    fullName: string;
+    subject: string;
+    qualification: string;
+    joiningDate: string;
+    salary: string;
+    branchId: BranchId;
+    assignedClasses: string[];
+    assignedBatches: string[];
+  } | null>(null);
+  const [savingTeacher, setSavingTeacher] = useState(false);
+
+  const availableClassOptions = Array.from(
+    new Set([
+      'Class 8',
+      'Class 9',
+      'Class 10',
+      'Class 11',
+      'Class 12',
+      'IGCSE 10',
+      ...batches.map((b) => b.classLevel).filter(Boolean),
+      ...students.map((s) => s.classLevel).filter(Boolean),
+    ])
+  );
+  const availableBatchOptions = Array.from(
+    new Set([
+      'Bio-A',
+      'Bio-B',
+      'Found-A',
+      'IGCSE-Global',
+      ...batches.map((b) => b.name).filter(Boolean),
+    ])
+  );
 
   const isSuperAdmin = currentUser?.role === 'admin';
   const isAdminOrManager = currentUser?.role === 'admin' || currentUser?.role === 'branch_manager';
@@ -155,12 +195,18 @@ export const AdminPasswordRecoveryPanel: React.FC = () => {
     setCreatingTeacher(true);
     try {
       const cleanedPhone = tPhone.replace(/\D/g, '');
+      const parsedSalary = tSalary.trim() ? Number(tSalary.trim()) : null;
       const res = await createAdminTeacher({
         fullName: tFullName.trim(),
         email: tEmail.trim(),
         phoneNumber: cleanedPhone,
         countryCode: '+91',
         subject: tSubject.trim() || 'Biology / Science',
+        qualification: tQualification.trim() || undefined,
+        joiningDate: tJoiningDate.trim() || undefined,
+        salary: parsedSalary !== null && Number.isFinite(parsedSalary) ? parsedSalary : null,
+        assignedClasses: tAssignedClasses,
+        assignedBatches: tAssignedBatches,
         branchId: tBranch,
         branchScope: tBranch,
         permissions: tPerms,
@@ -173,12 +219,43 @@ export const AdminPasswordRecoveryPanel: React.FC = () => {
       setTFullName('');
       setTEmail('');
       setTPhone('');
+      setTQualification('');
+      setTSalary('');
+      setTAssignedClasses([]);
+      setTAssignedBatches([]);
       showToast(`Teacher ${res.teacher.displayName} pre-registered. Ready for Gmail OTP activation.`);
       await loadData();
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Unable to create teacher account.');
     } finally {
       setCreatingTeacher(false);
+    }
+  };
+
+  const handleSaveEditTeacher = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editTeacher) return;
+    setSavingTeacher(true);
+    try {
+      const parsedSalary = editTeacher.salary.trim() ? Number(editTeacher.salary.trim()) : null;
+      await updateAdminTeacher(editTeacher.uid, {
+        fullName: editTeacher.fullName.trim() || undefined,
+        subject: editTeacher.subject.trim() || undefined,
+        qualification: editTeacher.qualification.trim() || undefined,
+        joiningDate: editTeacher.joiningDate.trim() || undefined,
+        salary: parsedSalary !== null && Number.isFinite(parsedSalary) ? parsedSalary : null,
+        branchId: editTeacher.branchId,
+        branchScope: editTeacher.branchId,
+        assignedClasses: editTeacher.assignedClasses,
+        assignedBatches: editTeacher.assignedBatches,
+      });
+      showToast(`Updated faculty profile for ${editTeacher.fullName}.`);
+      setEditTeacher(null);
+      await loadData();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Unable to update teacher profile.');
+    } finally {
+      setSavingTeacher(false);
     }
   };
 
@@ -472,7 +549,7 @@ export const AdminPasswordRecoveryPanel: React.FC = () => {
                 Pre-Register Faculty Account (Gmail OTP Activation)
               </h3>
               <p className="text-[11px] text-light-on-surface-variant">
-                No password field here by design — faculty activate their own Argon2id password via a 6-digit Gmail OTP.
+                No password field here by design — faculty activate their own PBKDF2-SHA256 password via a 6-digit Gmail OTP.
               </p>
             </div>
 
@@ -492,6 +569,32 @@ export const AdminPasswordRecoveryPanel: React.FC = () => {
                 placeholder="Subject (e.g., Biology)"
                 className="min-h-[38px] px-2.5 rounded-lg border border-light-outline-variant bg-light-surface-container-lowest"
               />
+              <input
+                type="text"
+                value={tQualification}
+                onChange={(e) => setTQualification(e.target.value)}
+                placeholder="Qualification (e.g., M.Sc. Zoology, B.Ed)"
+                className="min-h-[38px] px-2.5 rounded-lg border border-light-outline-variant bg-light-surface-container-lowest"
+              />
+              <div className="flex gap-1.5">
+                <input
+                  type="date"
+                  value={tJoiningDate}
+                  onChange={(e) => setTJoiningDate(e.target.value)}
+                  aria-label="Joining Date"
+                  className="flex-1 min-h-[38px] px-2.5 rounded-lg border border-light-outline-variant bg-light-surface-container-lowest"
+                />
+                {isSuperAdmin && (
+                  <input
+                    type="number"
+                    min={0}
+                    value={tSalary}
+                    onChange={(e) => setTSalary(e.target.value)}
+                    placeholder="Salary ₹/mo (Admin)"
+                    className="w-36 min-h-[38px] px-2.5 rounded-lg border border-light-outline-variant bg-light-surface-container-lowest"
+                  />
+                )}
+              </div>
               <input
                 type="email"
                 required
@@ -520,6 +623,62 @@ export const AdminPasswordRecoveryPanel: React.FC = () => {
                   <option value="allalpatti">Allalpatti</option>
                   <option value="online-global">Global</option>
                 </select>
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <p className="font-label text-[11px] font-semibold text-light-primary">
+                Assigned Classes (Scope — leave empty for branch-wide roster)
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {availableClassOptions.map((cls) => {
+                  const active = tAssignedClasses.includes(cls);
+                  return (
+                    <button
+                      key={cls}
+                      type="button"
+                      onClick={() =>
+                        setTAssignedClasses((prev) =>
+                          active ? prev.filter((c) => c !== cls) : [...prev, cls]
+                        )
+                      }
+                      className={`px-2 py-0.5 rounded border text-[11px] font-semibold cursor-pointer ${
+                        active
+                          ? 'bg-light-primary text-light-on-primary border-light-primary'
+                          : 'bg-light-surface-container-lowest border-light-outline-variant text-light-on-surface-variant'
+                      }`}
+                    >
+                      {cls}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <p className="font-label text-[11px] font-semibold text-light-primary">Assigned Batches (Scope)</p>
+              <div className="flex flex-wrap gap-1.5">
+                {availableBatchOptions.map((bName) => {
+                  const active = tAssignedBatches.includes(bName);
+                  return (
+                    <button
+                      key={bName}
+                      type="button"
+                      onClick={() =>
+                        setTAssignedBatches((prev) =>
+                          active ? prev.filter((b) => b !== bName) : [...prev, bName]
+                        )
+                      }
+                      className={`px-2 py-0.5 rounded border text-[11px] font-semibold cursor-pointer ${
+                        active
+                          ? 'bg-light-secondary text-light-on-secondary border-light-secondary'
+                          : 'bg-light-surface-container-lowest border-light-outline-variant text-light-on-surface-variant'
+                      }`}
+                    >
+                      {bName}
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
@@ -579,7 +738,30 @@ export const AdminPasswordRecoveryPanel: React.FC = () => {
                         <p className="font-bold text-light-primary">{t.displayName}</p>
                         <p className="text-[11px] text-light-on-surface-variant">
                           {t.subject || 'Faculty'} • {t.branchId} • {t.phoneNumber || t.email}
+                          {t.qualification ? ` • ${t.qualification}` : ''}
+                          {t.joiningDate ? ` • Joined ${t.joiningDate}` : ''}
                         </p>
+                        {((t.assignedClasses && t.assignedClasses.length > 0) ||
+                          (t.assignedBatches && t.assignedBatches.length > 0) ||
+                          (isSuperAdmin && typeof t.salary === 'number')) && (
+                          <div className="flex flex-wrap gap-1 mt-1">
+                            {isSuperAdmin && typeof t.salary === 'number' && (
+                              <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 font-mono text-[10px] font-semibold">
+                                Salary ₹{t.salary.toLocaleString('en-IN')}/mo
+                              </span>
+                            )}
+                            {t.assignedClasses?.map((cls) => (
+                              <span key={cls} className="px-1.5 py-0.5 rounded bg-light-surface-container text-[10px] font-semibold">
+                                {cls}
+                              </span>
+                            ))}
+                            {t.assignedBatches?.map((b) => (
+                              <span key={b} className="px-1.5 py-0.5 rounded bg-light-secondary-container text-light-on-secondary-container text-[10px] font-semibold">
+                                {b}
+                              </span>
+                            ))}
+                          </div>
+                        )}
                       </div>
                       <div className="flex items-center gap-1.5 shrink-0">
                         <span
@@ -595,6 +777,25 @@ export const AdminPasswordRecoveryPanel: React.FC = () => {
                             ? 'Password Active'
                             : 'Setup Pending'}
                         </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setEditTeacher({
+                              uid: t.uid,
+                              fullName: t.displayName,
+                              subject: t.subject || '',
+                              qualification: t.qualification || '',
+                              joiningDate: t.joiningDate || '',
+                              salary: typeof t.salary === 'number' ? String(t.salary) : '',
+                              branchId: t.branchId,
+                              assignedClasses: t.assignedClasses || [],
+                              assignedBatches: t.assignedBatches || [],
+                            })
+                          }
+                          className="px-2 py-0.5 rounded border border-light-outline-variant text-[10px] font-semibold text-light-primary hover:bg-light-surface-container cursor-pointer"
+                        >
+                          Edit
+                        </button>
                         <button
                           type="button"
                           disabled={busyId === t.uid}
@@ -790,6 +991,168 @@ export const AdminPasswordRecoveryPanel: React.FC = () => {
               </button>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Edit Faculty Profile & Scoping Modal */}
+      {editTeacher && (
+        <div className="fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-4 overflow-y-auto">
+          <form
+            onSubmit={handleSaveEditTeacher}
+            className="w-full max-w-lg rounded-2xl bg-light-surface-container-lowest p-5 space-y-3 shadow-xl text-xs"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="font-display text-base text-light-primary">
+                Edit Faculty Profile — {editTeacher.fullName}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setEditTeacher(null)}
+                className="p-1 text-light-outline hover:text-light-primary cursor-pointer"
+              >
+                <span className="material-symbols-outlined">close</span>
+              </button>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div>
+                <label className="block font-semibold mb-1">Full Name</label>
+                <input
+                  type="text"
+                  required
+                  value={editTeacher.fullName}
+                  onChange={(e) => setEditTeacher({ ...editTeacher, fullName: e.target.value })}
+                  className="w-full min-h-[38px] px-2.5 rounded-lg border border-light-outline-variant bg-light-surface"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">Subject</label>
+                <input
+                  type="text"
+                  value={editTeacher.subject}
+                  onChange={(e) => setEditTeacher({ ...editTeacher, subject: e.target.value })}
+                  className="w-full min-h-[38px] px-2.5 rounded-lg border border-light-outline-variant bg-light-surface"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">Qualification</label>
+                <input
+                  type="text"
+                  value={editTeacher.qualification}
+                  onChange={(e) => setEditTeacher({ ...editTeacher, qualification: e.target.value })}
+                  placeholder="M.Sc., B.Ed"
+                  className="w-full min-h-[38px] px-2.5 rounded-lg border border-light-outline-variant bg-light-surface"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">Joining Date</label>
+                <input
+                  type="date"
+                  value={editTeacher.joiningDate}
+                  onChange={(e) => setEditTeacher({ ...editTeacher, joiningDate: e.target.value })}
+                  className="w-full min-h-[38px] px-2.5 rounded-lg border border-light-outline-variant bg-light-surface"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">Branch</label>
+                <select
+                  value={editTeacher.branchId}
+                  disabled={!isSuperAdmin}
+                  onChange={(e) => setEditTeacher({ ...editTeacher, branchId: e.target.value as BranchId })}
+                  className="w-full min-h-[38px] px-2 rounded-lg border border-light-outline-variant bg-light-surface"
+                >
+                  <option value="sobhan">Sobhan</option>
+                  <option value="allalpatti">Allalpatti</option>
+                  <option value="online-global">Global Online</option>
+                </select>
+              </div>
+              {isSuperAdmin && (
+                <div>
+                  <label className="block font-semibold mb-1">Monthly Salary (₹ Admin Only)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={editTeacher.salary}
+                    onChange={(e) => setEditTeacher({ ...editTeacher, salary: e.target.value })}
+                    className="w-full min-h-[38px] px-2.5 rounded-lg border border-light-outline-variant bg-light-surface"
+                  />
+                </div>
+              )}
+            </div>
+            <div className="space-y-1">
+              <p className="font-semibold">Assigned Classes</p>
+              <div className="flex flex-wrap gap-1.5">
+                {availableClassOptions.map((cls) => {
+                  const active = editTeacher.assignedClasses.includes(cls);
+                  return (
+                    <button
+                      key={cls}
+                      type="button"
+                      onClick={() =>
+                        setEditTeacher({
+                          ...editTeacher,
+                          assignedClasses: active
+                            ? editTeacher.assignedClasses.filter((c) => c !== cls)
+                            : [...editTeacher.assignedClasses, cls],
+                        })
+                      }
+                      className={`px-2 py-0.5 rounded border text-[11px] font-semibold cursor-pointer ${
+                        active
+                          ? 'bg-light-primary text-light-on-primary border-light-primary'
+                          : 'bg-light-surface border-light-outline-variant'
+                      }`}
+                    >
+                      {cls}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+            <div className="space-y-1">
+              <p className="font-semibold">Assigned Batches</p>
+              <div className="flex flex-wrap gap-1.5">
+                {availableBatchOptions.map((bName) => {
+                  const active = editTeacher.assignedBatches.includes(bName);
+                  return (
+                    <button
+                      key={bName}
+                      type="button"
+                      onClick={() =>
+                        setEditTeacher({
+                          ...editTeacher,
+                          assignedBatches: active
+                            ? editTeacher.assignedBatches.filter((b) => b !== bName)
+                            : [...editTeacher.assignedBatches, bName],
+                        })
+                      }
+                      className={`px-2 py-0.5 rounded border text-[11px] font-semibold cursor-pointer ${
+                        active
+                          ? 'bg-light-secondary text-light-on-secondary border-light-secondary'
+                          : 'bg-light-surface border-light-outline-variant'
+                      }`}
+                    >
+                      {bName}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setEditTeacher(null)}
+                className="px-4 min-h-[38px] rounded-lg border border-light-outline-variant font-semibold cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={savingTeacher}
+                className="px-4 min-h-[38px] rounded-lg bg-light-primary text-light-on-primary font-semibold cursor-pointer disabled:opacity-60"
+              >
+                {savingTeacher ? 'Saving...' : 'Save Faculty Profile'}
+              </button>
+            </div>
+          </form>
         </div>
       )}
     </section>

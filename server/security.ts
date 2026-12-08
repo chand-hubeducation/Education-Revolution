@@ -1,6 +1,5 @@
 import crypto from 'node:crypto';
 import bcrypt from 'bcryptjs';
-import { argon2id, argon2Verify } from 'hash-wasm';
 
 export const PRIMARY_ADMIN_DIGITS = '7319785754';
 export const PRIMARY_ADMIN_COUNTRY_CODE = '+91';
@@ -185,31 +184,20 @@ export function sha256Hex(value: string): string {
 }
 
 export function needsPasswordRehash(hash: string | null | undefined): boolean {
-  return !hash || !hash.startsWith('$argon2id$');
+  return !hash || !hash.startsWith('$pbkdf2-sha256$');
 }
 
 export async function hashPassword(password: string): Promise<string> {
+  const iterations = 100000;
   const salt = crypto.randomBytes(16);
-  return argon2id({
-    password,
-    salt,
-    parallelism: 1,
-    iterations: 2,
-    memorySize: 19456,
-    hashLength: 32,
-    outputType: 'encoded',
-  });
+  const derived = crypto.pbkdf2Sync(password, salt, iterations, 32, 'sha256');
+  const toB64Url = (buf: Buffer) =>
+    buf.toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+  return `$pbkdf2-sha256$${iterations}$${toB64Url(salt)}$${toB64Url(derived)}`;
 }
 
 export async function verifyPassword(password: string, hash: string): Promise<boolean> {
   if (!password || !hash) return false;
-  if (hash.startsWith('$argon2id$')) {
-    try {
-      return await argon2Verify({ password, hash });
-    } catch {
-      return false;
-    }
-  }
   if (hash.startsWith('$pbkdf2-sha256$')) {
     const parts = hash.split('$');
     if (parts.length !== 5) return false;

@@ -8,6 +8,7 @@ import {
   getDefaultRouteForUser,
   loginWithGoogle,
 } from '../services/authService';
+import { auth } from '../services/firebase';
 import {
   completeAccountActivation,
   completePasswordResetApi,
@@ -18,6 +19,7 @@ import {
   loginTeacherWithPassword,
   registerInternationalStudent,
   requestAccountActivationOtp,
+  requestAdminSetupOtp,
   requestForgotPasswordOtp,
   requestPasswordResetApi,
   resetPasswordWithEmailOtp,
@@ -206,6 +208,8 @@ export const LoginPage: React.FC = () => {
     loaded: boolean;
     initialized: boolean;
     maskedMobile: string;
+    maskedAdminEmail?: string;
+    methods?: { emailOtp: boolean; bootstrapKey: boolean; googleBootstrap: boolean };
   }>({ loaded: false, initialized: true, maskedMobile: '+91 ******5754' });
   const [adminMode, setAdminMode] = useState<'signin' | 'forgot'>('signin');
   const [adminPhone, setAdminPhone] = useState('7319785754');
@@ -213,6 +217,12 @@ export const LoginPage: React.FC = () => {
   const [adminPassword, setAdminPassword] = useState('');
   const [adminConfirmPassword, setAdminConfirmPassword] = useState('');
   const [showAdminPassword, setShowAdminPassword] = useState(false);
+  const [adminSetupChallengeId, setAdminSetupChallengeId] = useState('');
+  const [adminSetupOtp, setAdminSetupOtp] = useState('');
+  const [adminSetupMaskedEmail, setAdminSetupMaskedEmail] = useState('');
+  const [adminSetupCooldown, setAdminSetupCooldown] = useState(0);
+  const [adminBootstrapKey, setAdminBootstrapKey] = useState('');
+  const [adminUseKeyMode, setAdminUseKeyMode] = useState(false);
 
   useEffect(() => {
     if (activateCooldown <= 0) return;
@@ -231,12 +241,22 @@ export const LoginPage: React.FC = () => {
   }, [forgotCooldown]);
 
   useEffect(() => {
+    if (adminSetupCooldown <= 0) return;
+    const timer = window.setInterval(() => {
+      setAdminSetupCooldown((c) => (c > 0 ? c - 1 : 0));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [adminSetupCooldown]);
+
+  useEffect(() => {
     fetchAdminStatus()
       .then((res) => {
         setAdminStatus({
           loaded: true,
           initialized: res.initialized,
           maskedMobile: res.maskedMobile,
+          maskedAdminEmail: res.maskedAdminEmail,
+          methods: res.methods,
         });
       })
       .catch(() => {
@@ -270,7 +290,15 @@ export const LoginPage: React.FC = () => {
     clearFeedback();
     if (r === 'admin') {
       fetchAdminStatus()
-        .then((res) => setAdminStatus({ loaded: true, initialized: res.initialized, maskedMobile: res.maskedMobile }))
+        .then((res) =>
+          setAdminStatus({
+            loaded: true,
+            initialized: res.initialized,
+            maskedMobile: res.maskedMobile,
+            maskedAdminEmail: res.maskedAdminEmail,
+            methods: res.methods,
+          })
+        )
         .catch(() => {});
     }
   };
@@ -718,6 +746,30 @@ export const LoginPage: React.FC = () => {
     }
   };
 
+  const handleRequestAdminSetupOtp = async () => {
+    clearFeedback();
+    const digits = adminPhone.replace(/\D/g, '');
+    if (digits.length !== 10) {
+      setAuthError('Enter the authorized 10-digit Super Admin mobile number.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const res = await requestAdminSetupOtp({
+        countryCode: '+91',
+        phoneNumber: digits,
+      });
+      setAdminSetupChallengeId(res.challengeId);
+      setAdminSetupMaskedEmail(res.maskedEmail);
+      setAdminSetupCooldown(res.cooldownSeconds || 60);
+      setInfoNotice(`6-digit Super Admin setup OTP sent to ${res.maskedEmail}. Valid for 5 minutes.`);
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : 'Unable to send Super Admin verification OTP.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleAdminSetupSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     clearFeedback();
@@ -732,6 +784,26 @@ export const LoginPage: React.FC = () => {
       setAuthError('Password and Confirm Password do not match.');
       return;
     }
+
+    const fbEmail = auth.currentUser?.email?.toLowerCase();
+    let firebaseIdToken: string | undefined;
+    if (fbEmail === 'educationrevolution90@gmail.com' && auth.currentUser) {
+      try {
+        firebaseIdToken = await auth.currentUser.getIdToken();
+      } catch {
+        firebaseIdToken = undefined;
+      }
+    }
+
+    const hasOtp = Boolean(adminSetupChallengeId.trim() && /^\d{6}$/.test(adminSetupOtp.trim()));
+    const hasKey = Boolean(adminBootstrapKey.trim());
+    if (!hasOtp && !hasKey && !firebaseIdToken) {
+      setAuthError(
+        'Verify your identity first: request & enter the 6-digit OTP sent to educationrevolution90@gmail.com, enter a server Bootstrap Key, or sign in via Google (educationrevolution90@gmail.com).'
+      );
+      return;
+    }
+
     setBusy(true);
     try {
       const res = await setupSuperAdmin({
@@ -740,8 +812,12 @@ export const LoginPage: React.FC = () => {
         fullName: adminFullName.trim() || 'ERI Super Administrator',
         password: adminPassword,
         confirmPassword: adminConfirmPassword,
+        challengeId: hasOtp ? adminSetupChallengeId.trim() : undefined,
+        otpCode: hasOtp ? adminSetupOtp.trim() : undefined,
+        bootstrapKey: hasKey ? adminBootstrapKey.trim() : undefined,
+        firebaseIdToken,
       });
-      setAdminStatus({ loaded: true, initialized: true, maskedMobile: '+91 ******5754' });
+      setAdminStatus((prev) => ({ ...prev, loaded: true, initialized: true, maskedMobile: '+91 ******5754' }));
       completeSignIn(res.user, 'Super Admin account initialized and signed in.');
     } catch (err) {
       setAuthError(err instanceof Error ? err.message : 'Super Admin setup failed.');
@@ -988,7 +1064,7 @@ export const LoginPage: React.FC = () => {
                     Set New Account Password (Single-Use Approval Link)
                   </h3>
                   <p className="text-[11px] text-light-on-surface-variant">
-                    Your password is hashed directly with Argon2id on the server; no administrator can view it.
+                    Your password is hashed directly with PBKDF2-SHA256 on the server; no administrator can view it.
                   </p>
                 </div>
                 <button
@@ -2132,7 +2208,7 @@ export const LoginPage: React.FC = () => {
                     </p>
                     <p className="text-[11px] text-light-on-surface-variant">
                       Enter your pre-registered mobile number to receive a 6-digit OTP at your registered Gmail address
-                      and create your personal Argon2id password.
+                      and create your personal PBKDF2-SHA256 password.
                     </p>
                   </div>
 
@@ -2519,12 +2595,70 @@ export const LoginPage: React.FC = () => {
                       className="w-full min-h-[44px] px-3 rounded-lg border border-light-outline-variant bg-light-surface text-sm"
                     />
                   </div>
+
+                  {/* Server Verification Proof: Gmail OTP or Bootstrap Key */}
+                  <div className="rounded-xl bg-light-surface-container-low border border-light-outline-variant/60 p-3 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-light-primary">
+                        Server Ownership Verification ({adminStatus.maskedAdminEmail || 'ed***@gmail.com'})
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setAdminUseKeyMode((v) => !v)}
+                        className="text-[11px] font-semibold text-light-secondary hover:underline cursor-pointer"
+                      >
+                        {adminUseKeyMode ? 'Use Gmail OTP' : 'Have Bootstrap Key?'}
+                      </button>
+                    </div>
+
+                    {!adminUseKeyMode ? (
+                      <div className="space-y-2">
+                        <div className="flex flex-wrap gap-2">
+                          <button
+                            type="button"
+                            disabled={busy || adminSetupCooldown > 0}
+                            onClick={() => void handleRequestAdminSetupOtp()}
+                            className="px-3 min-h-[38px] rounded-lg border border-light-primary text-light-primary font-label font-semibold hover:bg-light-primary-container/40 disabled:opacity-50 cursor-pointer"
+                          >
+                            {adminSetupCooldown > 0
+                              ? `Resend OTP (${adminSetupCooldown}s)`
+                              : adminSetupChallengeId
+                                ? 'Resend Setup OTP'
+                                : 'Send 6-Digit Setup OTP to Admin Gmail'}
+                          </button>
+                          {adminSetupMaskedEmail && (
+                            <span className="self-center text-[11px] text-on-success-container font-mono">
+                              Sent to {adminSetupMaskedEmail}
+                            </span>
+                          )}
+                        </div>
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          maxLength={6}
+                          value={adminSetupOtp}
+                          onChange={(e) => setAdminSetupOtp(e.target.value.replace(/\D/g, ''))}
+                          placeholder="Enter 6-digit verification OTP from Admin Gmail"
+                          className="w-full min-h-[42px] px-3 rounded-lg border border-light-outline-variant bg-light-surface font-mono text-sm tracking-[0.25em] text-center"
+                        />
+                      </div>
+                    ) : (
+                      <input
+                        type="password"
+                        value={adminBootstrapKey}
+                        onChange={(e) => setAdminBootstrapKey(e.target.value)}
+                        placeholder="Enter server ADMIN_BOOTSTRAP_KEY"
+                        className="w-full min-h-[42px] px-3 rounded-lg border border-light-outline-variant bg-light-surface font-mono text-xs"
+                      />
+                    )}
+                  </div>
+
                   <button
                     type="submit"
                     disabled={busy}
                     className="w-full min-h-[44px] rounded-lg bg-light-primary text-light-on-primary font-label text-xs font-bold hover:bg-light-secondary cursor-pointer"
                   >
-                    {busy ? 'Creating Secure Hash...' : 'Initialize Super Admin Account'}
+                    {busy ? 'Creating Secure Hash...' : 'Verify & Initialize Super Admin Account'}
                   </button>
                 </form>
               ) : adminMode === 'signin' ? (

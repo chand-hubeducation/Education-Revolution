@@ -12,6 +12,7 @@ import {
   fetchAssignmentsApi,
   fetchAssignmentSubmissionsApi,
   fetchAttendanceApi,
+  fetchAttendanceReportApi,
   fetchTeacherDashboardApi,
   fetchTimetableApi,
   generateQuestionsWithAI,
@@ -21,10 +22,12 @@ import {
 import {
   AssignmentSubmissionRecord,
   AssignmentV2Record,
+  AttendanceReportPayload,
   QuestionBankItem,
   TeacherDashboardPayload,
   TimetableSlotRecord,
 } from '../types';
+import { downloadCsvFile } from '../utils/csvExport';
 
 type AttStatus = 'Present' | 'Absent' | 'Late' | 'Excused';
 
@@ -49,6 +52,12 @@ export const TeacherPortal: React.FC = () => {
   const [dateKey, setDateKey] = useState<string>(() => new Date().toISOString().slice(0, 10));
   const [attendanceMap, setAttendanceMap] = useState<Record<string, AttStatus>>({});
   const [savingAtt, setSavingAtt] = useState(false);
+  const [attViewMode, setAttViewMode] = useState<'mark' | 'report'>('mark');
+  const [attReportMonth, setAttReportMonth] = useState<string>(() => new Date().toISOString().slice(0, 7));
+  const [attReportFrom, setAttReportFrom] = useState<string>('');
+  const [attReportTo, setAttReportTo] = useState<string>('');
+  const [attReport, setAttReport] = useState<AttendanceReportPayload | null>(null);
+  const [loadingAttReport, setLoadingAttReport] = useState(false);
 
   const [annTitle, setAnnTitle] = useState('');
   const [annTarget, setAnnTarget] = useState('All Science Batches');
@@ -72,6 +81,8 @@ export const TeacherPortal: React.FC = () => {
   const [ttStart, setTtStart] = useState('04:30 PM');
   const [ttEnd, setTtEnd] = useState('06:00 PM');
   const [ttSubject, setTtSubject] = useState('Biology');
+  const [ttRoomOrLink, setTtRoomOrLink] = useState('');
+  const [ttConflictError, setTtConflictError] = useState<string | null>(null);
 
   // Gemini AI PDF / Topic Question Generator Modal
   const [showCreateTestModal, setShowCreateTestModal] = useState(false);
@@ -183,6 +194,41 @@ export const TeacherPortal: React.FC = () => {
   const setStudentStatus = (studentId: string, status: AttStatus) => {
     setAttendanceMap((prev) => ({ ...prev, [studentId]: status }));
   };
+
+  const handleMarkAllPresent = () => {
+    if (activeBatchStudents.length === 0) return;
+    setAttendanceMap((prev) => {
+      const next = { ...prev };
+      for (const stu of activeBatchStudents) {
+        next[stu.studentId] = 'Present';
+      }
+      return next;
+    });
+    showToast(`Marked all ${activeBatchStudents.length} scholars Present. Click Save Attendance to save.`);
+  };
+
+  const loadAttendanceReport = useCallback(async () => {
+    setLoadingAttReport(true);
+    try {
+      const rep = await fetchAttendanceReportApi({
+        batchId: selectedBatch === 'all' ? undefined : selectedBatch,
+        from: attReportFrom || undefined,
+        to: attReportTo || undefined,
+        month: !attReportFrom && !attReportTo ? attReportMonth : undefined,
+      });
+      setAttReport(rep);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Unable to load attendance report.');
+    } finally {
+      setLoadingAttReport(false);
+    }
+  }, [selectedBatch, attReportFrom, attReportTo, attReportMonth, showToast]);
+
+  useEffect(() => {
+    if (attViewMode === 'report') {
+      void loadAttendanceReport();
+    }
+  }, [attViewMode, loadAttendanceReport]);
 
   const presentCount = activeBatchStudents.filter((s) => s.status === 'Present').length;
   const absentCount = activeBatchStudents.filter((s) => s.status === 'Absent').length;
@@ -398,117 +444,298 @@ export const TeacherPortal: React.FC = () => {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h2 className="font-title text-base font-bold text-light-primary">
-                  Interactive Attendance Marking
+                  Interactive Attendance &amp; Reports
                 </h2>
                 <p className="text-xs text-light-on-surface-variant">
                   {selectedBatch === 'all' ? 'All Assigned Scholars' : selectedBatch} • {dateKey}
                 </p>
               </div>
-              <div className="flex flex-wrap items-center gap-2 text-xs font-mono">
-                <input
-                  type="date"
-                  value={dateKey}
-                  onChange={(e) => setDateKey(e.target.value)}
-                  className="h-8 px-2 rounded border border-light-outline-variant bg-light-surface text-xs"
-                />
-                <span className="px-2 py-0.5 rounded bg-success-container text-on-success-container">
-                  P: {presentCount}
-                </span>
-                <span className="px-2 py-0.5 rounded bg-light-error-container text-light-on-error-container">
-                  A: {absentCount}
-                </span>
-                <span className="px-2 py-0.5 rounded bg-warning-container text-on-warning-container">
-                  L: {lateCount}
-                </span>
-                <span className="px-2 py-0.5 rounded bg-light-surface-container text-light-primary">
-                  E: {excusedCount}
-                </span>
+              <div className="flex flex-wrap items-center gap-1.5 text-xs print:hidden">
+                <button
+                  type="button"
+                  onClick={() => setAttViewMode('mark')}
+                  className={`px-3 py-1.5 rounded-lg font-label font-semibold cursor-pointer ${
+                    attViewMode === 'mark'
+                      ? 'bg-light-primary text-light-on-primary'
+                      : 'border border-light-outline-variant text-light-primary'
+                  }`}
+                >
+                  Daily Marking
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAttViewMode('report')}
+                  className={`px-3 py-1.5 rounded-lg font-label font-semibold cursor-pointer ${
+                    attViewMode === 'report'
+                      ? 'bg-light-primary text-light-on-primary'
+                      : 'border border-light-outline-variant text-light-primary'
+                  }`}
+                >
+                  Attendance Report
+                </button>
               </div>
             </div>
 
-            {activeBatchStudents.length === 0 ? (
-              <div className="p-4 rounded-xl bg-light-surface-container-low text-xs text-light-on-surface-variant">
-                No students are enrolled in <strong>{selectedBatch}</strong> yet. Once admitted to this batch, you can mark Present / Absent / Late / Excused attendance here.
-              </div>
+            {attViewMode === 'mark' ? (
+              <>
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      type="date"
+                      value={dateKey}
+                      onChange={(e) => setDateKey(e.target.value)}
+                      className="h-8 px-2 rounded border border-light-outline-variant bg-light-surface text-xs"
+                    />
+                    <button
+                      type="button"
+                      disabled={activeBatchStudents.length === 0}
+                      onClick={handleMarkAllPresent}
+                      className="px-2.5 h-8 rounded border border-success/50 bg-success-container/60 text-on-success-container font-sans text-xs font-semibold hover:bg-success-container disabled:opacity-50 cursor-pointer"
+                    >
+                      Mark All Present
+                    </button>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="px-2 py-0.5 rounded bg-success-container text-on-success-container">
+                      P: {presentCount}
+                    </span>
+                    <span className="px-2 py-0.5 rounded bg-light-error-container text-light-on-error-container">
+                      A: {absentCount}
+                    </span>
+                    <span className="px-2 py-0.5 rounded bg-warning-container text-on-warning-container">
+                      L: {lateCount}
+                    </span>
+                    <span className="px-2 py-0.5 rounded bg-light-surface-container text-light-primary">
+                      E: {excusedCount}
+                    </span>
+                  </div>
+                </div>
+
+                {activeBatchStudents.length === 0 ? (
+                  <div className="p-4 rounded-xl bg-light-surface-container-low text-xs text-light-on-surface-variant">
+                    No students are enrolled in <strong>{selectedBatch}</strong> yet. Once admitted to this batch, you can mark Present / Absent / Late / Excused attendance here.
+                  </div>
+                ) : (
+                  <div className="divide-y divide-light-outline-variant/40 max-h-80 overflow-y-auto">
+                    {activeBatchStudents.map((stu) => (
+                      <div key={stu.studentId} className="py-3 flex flex-wrap items-center justify-between gap-3">
+                        <div>
+                          <p className="font-title text-sm font-bold text-light-primary">{stu.studentName}</p>
+                          <p className="font-mono text-[11px] text-light-on-surface-variant">
+                            {stu.rollNo} • {stu.batchId || 'Unassigned Batch'}
+                          </p>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {(['Present', 'Absent', 'Late', 'Excused'] as AttStatus[]).map((st) => (
+                            <button
+                              key={st}
+                              type="button"
+                              onClick={() => setStudentStatus(stu.studentId, st)}
+                              className={`px-2.5 py-1 rounded-md font-label text-xs font-semibold border cursor-pointer ${
+                                stu.status === st
+                                  ? st === 'Present'
+                                    ? 'bg-success text-on-success border-success'
+                                    : st === 'Absent'
+                                    ? 'bg-light-error text-light-on-error border-light-error'
+                                    : st === 'Late'
+                                    ? 'bg-warning text-on-warning border-warning'
+                                    : 'bg-light-primary text-light-on-primary border-light-primary'
+                                  : 'bg-light-surface border-light-outline-variant text-light-on-surface-variant'
+                              }`}
+                            >
+                              {st}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <div className="flex items-center justify-between pt-2">
+                  <button
+                    type="button"
+                    onClick={() => navigate('teacher-analytics')}
+                    className="text-xs font-label font-semibold text-light-secondary hover:underline cursor-pointer"
+                  >
+                    View Student Risk &amp; Engagement Analytics →
+                  </button>
+                  <button
+                    type="button"
+                    disabled={savingAtt || activeBatchStudents.length === 0}
+                    onClick={async () => {
+                      if (!currentUser || activeBatchStudents.length === 0) return;
+                      setSavingAtt(true);
+                      try {
+                        const batchObj = assignedBatches.find((b) => b.name === selectedBatch || b.batchId === selectedBatch);
+                        const res = await saveAttendanceApi({
+                          dateKey,
+                          batchId: selectedBatch === 'all' ? 'All-Branch' : selectedBatch,
+                          branchId: batchObj?.branchId || currentUser.branchId,
+                          records: activeBatchStudents.map((stu) => ({
+                            studentId: stu.studentId,
+                            studentUid: stu.studentUid,
+                            studentName: stu.studentName,
+                            status: stu.status,
+                          })),
+                        });
+                        showToast(
+                          `Attendance saved for ${res.batchId} (${res.dateKey}): ${res.summary.present} P, ${res.summary.absent} A, ${res.summary.late} L.${
+                            res.editedCount ? ` (${res.editedCount} status edit logged)` : ''
+                          }`
+                        );
+                        await loadTeacherDashboard();
+                      } catch (err) {
+                        showToast(err instanceof Error ? err.message : 'Unable to save attendance.');
+                      } finally {
+                        setSavingAtt(false);
+                      }
+                    }}
+                    className="px-4 py-2 rounded-lg bg-light-primary text-light-on-primary font-label text-xs font-semibold hover:bg-light-secondary disabled:opacity-60 cursor-pointer"
+                  >
+                    {savingAtt ? 'Saving...' : 'Save Attendance'}
+                  </button>
+                </div>
+              </>
             ) : (
-              <div className="divide-y divide-light-outline-variant/40 max-h-80 overflow-y-auto">
-                {activeBatchStudents.map((stu) => (
-                  <div key={stu.studentId} className="py-3 flex flex-wrap items-center justify-between gap-3">
-                    <div>
-                      <p className="font-title text-sm font-bold text-light-primary">{stu.studentName}</p>
-                      <p className="font-mono text-[11px] text-light-on-surface-variant">
-                        {stu.rollNo} • {stu.batchId || 'Unassigned Batch'}
+              <div className="space-y-3 text-xs">
+                <div className="flex flex-wrap items-end gap-2 print:hidden">
+                  <div>
+                    <label className="block text-[10px] font-semibold text-light-on-surface-variant mb-0.5">Month</label>
+                    <input
+                      type="month"
+                      value={attReportMonth}
+                      onChange={(e) => {
+                        setAttReportMonth(e.target.value);
+                        setAttReportFrom('');
+                        setAttReportTo('');
+                      }}
+                      className="h-8 px-2 rounded border border-light-outline-variant bg-light-surface"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-semibold text-light-on-surface-variant mb-0.5">From</label>
+                    <input
+                      type="date"
+                      value={attReportFrom}
+                      onChange={(e) => setAttReportFrom(e.target.value)}
+                      className="h-8 px-2 rounded border border-light-outline-variant bg-light-surface"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-semibold text-light-on-surface-variant mb-0.5">To</label>
+                    <input
+                      type="date"
+                      value={attReportTo}
+                      onChange={(e) => setAttReportTo(e.target.value)}
+                      className="h-8 px-2 rounded border border-light-outline-variant bg-light-surface"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void loadAttendanceReport()}
+                    disabled={loadingAttReport}
+                    className="h-8 px-3 rounded bg-light-primary text-light-on-primary font-semibold cursor-pointer"
+                  >
+                    {loadingAttReport ? 'Loading...' : 'Refresh'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!attReport || attReport.studentSummary.length === 0}
+                    onClick={() => {
+                      if (!attReport) return;
+                      downloadCsvFile(
+                        `eri-attendance-report-${selectedBatch}-${attReportFrom || attReportMonth}.csv`,
+                        [
+                          { key: 'studentId', label: 'Student ID' },
+                          { key: 'studentName', label: 'Scholar Name' },
+                          { key: 'batchId', label: 'Batch' },
+                          { key: 'present', label: 'Present' },
+                          { key: 'absent', label: 'Absent' },
+                          { key: 'late', label: 'Late' },
+                          { key: 'excused', label: 'Excused' },
+                          { key: 'totalMarked', label: 'Total Sessions' },
+                          { key: 'attendancePct', label: 'Attendance %' },
+                        ],
+                        attReport.studentSummary
+                      );
+                    }}
+                    className="h-8 px-3 rounded border border-light-outline-variant font-semibold text-light-primary hover:bg-light-surface-container disabled:opacity-50 cursor-pointer"
+                  >
+                    Export CSV
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => window.print()}
+                    className="h-8 px-3 rounded border border-light-outline-variant font-semibold text-light-primary hover:bg-light-surface-container cursor-pointer"
+                  >
+                    Print
+                  </button>
+                </div>
+
+                {attReport && (
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    <div className="p-2.5 rounded-lg bg-light-surface-container-low">
+                      <p className="text-[10px] text-light-on-surface-variant">Marked Entries</p>
+                      <p className="font-mono text-sm font-bold text-light-primary">{attReport.summary.totalRecords}</p>
+                    </div>
+                    <div className="p-2.5 rounded-lg bg-success-container/60">
+                      <p className="text-[10px] text-on-success-container">Present / Late</p>
+                      <p className="font-mono text-sm font-bold text-on-success-container">
+                        {attReport.summary.present} / {attReport.summary.late}
                       </p>
                     </div>
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {(['Present', 'Absent', 'Late', 'Excused'] as AttStatus[]).map((st) => (
-                        <button
-                          key={st}
-                          type="button"
-                          onClick={() => setStudentStatus(stu.studentId, st)}
-                          className={`px-2.5 py-1 rounded-md font-label text-xs font-semibold border cursor-pointer ${
-                            stu.status === st
-                              ? st === 'Present'
-                                ? 'bg-success text-on-success border-success'
-                                : st === 'Absent'
-                                ? 'bg-light-error text-light-on-error border-light-error'
-                                : st === 'Late'
-                                ? 'bg-warning text-on-warning border-warning'
-                                : 'bg-light-primary text-light-on-primary border-light-primary'
-                              : 'bg-light-surface border-light-outline-variant text-light-on-surface-variant'
-                          }`}
-                        >
-                          {st}
-                        </button>
-                      ))}
+                    <div className="p-2.5 rounded-lg bg-light-error-container/60">
+                      <p className="text-[10px] text-light-on-error-container">Absent</p>
+                      <p className="font-mono text-sm font-bold text-light-on-error-container">{attReport.summary.absent}</p>
+                    </div>
+                    <div className="p-2.5 rounded-lg bg-light-primary-container/50">
+                      <p className="text-[10px] text-light-on-primary-container">Overall Rate</p>
+                      <p className="font-mono text-sm font-bold text-light-primary">
+                        {attReport.summary.overallPct != null ? `${attReport.summary.overallPct}%` : '—'}
+                      </p>
                     </div>
                   </div>
-                ))}
+                )}
+
+                <div className="max-h-72 overflow-y-auto overflow-x-auto border border-light-outline-variant/40 rounded-lg">
+                  {!attReport || attReport.studentSummary.length === 0 ? (
+                    <p className="p-4 text-center text-light-on-surface-variant">
+                      No attendance records found for the selected batch and period.
+                    </p>
+                  ) : (
+                    <table className="w-full text-left border-collapse text-xs">
+                      <thead className="bg-light-surface-container-low text-light-on-surface-variant sticky top-0">
+                        <tr>
+                          <th className="py-2 px-3">Scholar</th>
+                          <th className="py-2 px-2">Batch</th>
+                          <th className="py-2 px-2 text-center">P</th>
+                          <th className="py-2 px-2 text-center">A</th>
+                          <th className="py-2 px-2 text-center">L</th>
+                          <th className="py-2 px-2 text-center">Total</th>
+                          <th className="py-2 px-3 text-right">Rate</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-light-outline-variant/40">
+                        {attReport.studentSummary.map((row) => (
+                          <tr key={row.studentId}>
+                            <td className="py-2 px-3 font-semibold text-light-primary">{row.studentName}</td>
+                            <td className="py-2 px-2 text-light-on-surface-variant">{row.batchId}</td>
+                            <td className="py-2 px-2 text-center font-mono text-emerald-700">{row.present}</td>
+                            <td className="py-2 px-2 text-center font-mono text-light-error">{row.absent}</td>
+                            <td className="py-2 px-2 text-center font-mono">{row.late}</td>
+                            <td className="py-2 px-2 text-center font-mono">{row.totalMarked}</td>
+                            <td className="py-2 px-3 text-right font-mono font-bold text-light-primary">
+                              {row.attendancePct}%
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  )}
+                </div>
               </div>
             )}
-
-            <div className="flex items-center justify-between pt-2">
-              <button
-                type="button"
-                onClick={() => navigate('teacher-analytics')}
-                className="text-xs font-label font-semibold text-light-secondary hover:underline cursor-pointer"
-              >
-                View Student Risk &amp; Engagement Analytics →
-              </button>
-              <button
-                type="button"
-                disabled={savingAtt || activeBatchStudents.length === 0}
-                onClick={async () => {
-                  if (!currentUser || activeBatchStudents.length === 0) return;
-                  setSavingAtt(true);
-                  try {
-                    const batchObj = assignedBatches.find((b) => b.name === selectedBatch || b.batchId === selectedBatch);
-                    const res = await saveAttendanceApi({
-                      dateKey,
-                      batchId: selectedBatch === 'all' ? 'All-Branch' : selectedBatch,
-                      branchId: batchObj?.branchId || currentUser.branchId,
-                      records: activeBatchStudents.map((stu) => ({
-                        studentId: stu.studentId,
-                        studentUid: stu.studentUid,
-                        studentName: stu.studentName,
-                        status: stu.status,
-                      })),
-                    });
-                    showToast(
-                      `Attendance saved for ${res.batchId} (${res.dateKey}): ${res.summary.present} P, ${res.summary.absent} A, ${res.summary.late} L.`
-                    );
-                    await loadTeacherDashboard();
-                  } catch (err) {
-                    showToast(err instanceof Error ? err.message : 'Unable to save attendance.');
-                  } finally {
-                    setSavingAtt(false);
-                  }
-                }}
-                className="px-4 py-2 rounded-lg bg-light-primary text-light-on-primary font-label text-xs font-semibold hover:bg-light-secondary disabled:opacity-60 cursor-pointer"
-              >
-                {savingAtt ? 'Saving...' : 'Save Attendance'}
-              </button>
-            </div>
           </section>
 
           <section className="lg:col-span-5 rounded-xl bg-light-surface-container-lowest border border-light-outline-variant/60 p-5 space-y-4">
@@ -748,10 +975,19 @@ export const TeacherPortal: React.FC = () => {
                 placeholder="End"
                 className="w-20 h-8 px-2 rounded border border-light-outline-variant bg-light-surface font-mono"
               />
+              <input
+                type="text"
+                value={ttRoomOrLink}
+                onChange={(e) => setTtRoomOrLink(e.target.value)}
+                placeholder="Room / Meet Link (opt)"
+                aria-label="Room or meeting link"
+                className="w-36 h-8 px-2 rounded border border-light-outline-variant bg-light-surface"
+              />
               <button
                 type="button"
                 onClick={async () => {
                   const batchObj = assignedBatches.find((b) => b.name === selectedBatch);
+                  setTtConflictError(null);
                   try {
                     const res = await createTimetableSlotApi({
                       branchId: batchObj?.branchId || currentUser?.branchId || 'sobhan',
@@ -761,11 +997,15 @@ export const TeacherPortal: React.FC = () => {
                       dayOfWeek: ttDay.trim() || 'Mon / Wed / Fri',
                       startTimeIst: ttStart.trim() || '04:30 PM',
                       endTimeIst: ttEnd.trim() || '06:00 PM',
+                      roomOrLink: ttRoomOrLink.trim(),
                     });
                     setTimetableSlots((prev) => [...prev, res.slot]);
+                    setTtRoomOrLink('');
                     showToast('Timetable slot added.');
                   } catch (err) {
-                    showToast(err instanceof Error ? err.message : 'Unable to add slot.');
+                    const msg = err instanceof Error ? err.message : 'Unable to add slot.';
+                    setTtConflictError(msg);
+                    showToast(msg);
                   }
                 }}
                 className="px-3 h-8 rounded bg-light-primary text-light-on-primary font-semibold cursor-pointer"
@@ -774,6 +1014,25 @@ export const TeacherPortal: React.FC = () => {
               </button>
             </div>
           </div>
+
+          {ttConflictError && (
+            <div
+              role="alert"
+              className="p-3 rounded-lg bg-light-error-container/60 border border-light-error/40 text-light-on-error-container text-xs flex items-center justify-between gap-2"
+            >
+              <div className="flex items-center gap-2">
+                <span className="material-symbols-outlined text-base text-light-error">schedule_send</span>
+                <span>{ttConflictError}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setTtConflictError(null)}
+                className="font-semibold underline cursor-pointer shrink-0"
+              >
+                Dismiss
+              </button>
+            </div>
+          )}
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
             {timetableSlots.map((slot) => (
@@ -787,6 +1046,7 @@ export const TeacherPortal: React.FC = () => {
                   </p>
                   <p className="text-[11px] text-light-on-surface-variant">
                     {slot.dayOfWeek} • {slot.startTimeIst}–{slot.endTimeIst}
+                    {slot.roomOrLink ? ` • ${slot.roomOrLink}` : ''}
                   </p>
                 </div>
                 <button

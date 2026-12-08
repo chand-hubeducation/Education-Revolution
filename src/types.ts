@@ -50,6 +50,16 @@ export interface UserAccountProfile {
   academicSession?: string;
   learningMode?: string;
   guardianName?: string;
+  motherName?: string;
+  dob?: string;
+  gender?: string;
+  address?: string;
+  admissionDate?: string;
+  assignedTeacherUid?: string | null;
+  qualification?: string;
+  joiningDate?: string;
+  assignedClasses?: string[];
+  assignedBatches?: string[];
   district?: string;
   state?: string;
   city?: string;
@@ -114,6 +124,12 @@ export interface StudentRecord {
   phoneVerified?: boolean;
   emailVerified?: boolean;
   guardian: string;
+  motherName?: string;
+  dob?: string;
+  gender?: string;
+  address?: string;
+  admissionDate?: string;
+  assignedTeacherUid?: string | null;
   phone: string;
   attendance: string;
   feeStatus: 'Paid' | 'Partial' | 'Unpaid';
@@ -453,6 +469,12 @@ export interface AdmissionApplicationItem {
   country_code: string | null;
   email: string | null;
   guardian_name: string | null;
+  mother_name?: string | null;
+  dob?: string | null;
+  gender?: string | null;
+  address?: string | null;
+  admission_date?: string | null;
+  assigned_teacher_uid?: string | null;
   class_id: string | null;
   subject: string | null;
   branch_id: BranchId;
@@ -629,6 +651,7 @@ export interface PasswordResetRequestItem {
 export interface TeacherAccountSummary extends UserAccountProfile {
   hasPasswordSet: boolean;
   passwordUpdatedAt?: string | null;
+  salary?: number | null;
 }
 
 export interface TeacherStudentRosterItem {
@@ -723,7 +746,9 @@ export interface FeeLedgerEntry {
   netAmount: number;
   paidAmount: number;
   dueAmount: number;
-  status: 'Paid' | 'Partial' | 'Unpaid';
+  dueDate?: string | null;
+  isOverdue?: boolean;
+  status: 'Paid' | 'Partial' | 'Unpaid' | 'Overdue';
   paymentMethod?: string | null;
   receiptNo?: string | null;
   verifiedByUid?: string | null;
@@ -738,6 +763,77 @@ export interface FeeLedgerSummary {
   totalNet: number;
   totalCollected: number;
   totalDue: number;
+  overdueCount?: number;
+  overdueAmount?: number;
+}
+
+export interface FeeTransactionRecord {
+  txId: string;
+  ledgerId: string;
+  studentId: string;
+  studentUid?: string | null;
+  studentName?: string;
+  rollNo?: string;
+  admissionNumber?: string | null;
+  classLevel?: string;
+  batchId?: string;
+  branchId: BranchId;
+  billingLabel?: string;
+  amount: number;
+  paymentMethod: string;
+  referenceNo?: string | null;
+  idempotencyKey?: string | null;
+  receiptId: string;
+  receiptNo: string;
+  recordedByUid: string;
+  notes?: string | null;
+  paidAt: string;
+  createdAt: string;
+}
+
+export interface FeeReceiptRecord {
+  receiptId: string;
+  receiptNo: string;
+  txId: string;
+  ledgerId: string;
+  studentId: string;
+  studentUid?: string | null;
+  studentName: string;
+  admissionNumber?: string | null;
+  classLevel?: string;
+  batchId?: string;
+  branchId: BranchId;
+  billingLabel: string;
+  amountPaid: number;
+  totalNet: number;
+  balanceAfter: number;
+  paymentMethod: string;
+  issuedByUid: string;
+  issuedAt: string;
+}
+
+export interface FeeReportPayload {
+  filters: { branchId: string; from: string | null; to: string | null };
+  totals: {
+    totalCollectedInRange: number;
+    transactionCount: number;
+    totalNetBilled: number;
+    totalCollectedAllTime: number;
+    totalPendingDue: number;
+    overdueCount: number;
+    overdueAmount: number;
+  };
+  dailyCollections: Array<{ date: string; amount: number; count: number }>;
+  monthlyCollections: Array<{ month: string; amount: number; count: number }>;
+  branchBreakdown: Array<{
+    branchId: BranchId;
+    collected: number;
+    pendingDue: number;
+    overdueCount: number;
+    transactionCount: number;
+  }>;
+  overdueInvoices: FeeLedgerEntry[];
+  transactions: FeeTransactionRecord[];
 }
 
 export interface SiteCmsItem {
@@ -762,6 +858,11 @@ export interface SiteSectionVisibilityItem {
 
 export interface AdminAnalyticsPayload {
   scope: BranchId | 'all';
+  range?: {
+    preset: string;
+    from: string | null;
+    to: string | null;
+  };
   counts: {
     totalStudents: number;
     activeStudents: number;
@@ -856,6 +957,38 @@ export interface AttendanceRecordItem {
   updatedAt: string;
 }
 
+export interface AttendanceReportPayload {
+  filters: {
+    branchId: string;
+    batchId: string;
+    from: string | null;
+    to: string | null;
+    month: string | null;
+  };
+  records: AttendanceRecordItem[];
+  studentSummary: Array<{
+    studentId: string;
+    studentName: string;
+    batchId: string;
+    branchId: BranchId;
+    totalMarked: number;
+    present: number;
+    absent: number;
+    late: number;
+    excused: number;
+    attendancePct: number;
+  }>;
+  summary: {
+    totalRecords: number;
+    totalStudents: number;
+    present: number;
+    absent: number;
+    late: number;
+    excused: number;
+    overallPct: number | null;
+  };
+}
+
 export interface TeacherDashboardPayload {
   profile: {
     uid: string;
@@ -866,6 +999,10 @@ export interface TeacherDashboardPayload {
     branchId: BranchId;
     branchScope: string;
     subject: string;
+    qualification?: string;
+    joiningDate?: string;
+    assignedClasses?: string[];
+    assignedBatches?: string[];
   } | null;
   assignedBatches: Array<BatchRecordItem & { attendanceRatePct: number | null }>;
   students: Array<{
@@ -1305,6 +1442,7 @@ export interface StudyMaterialV2Record {
   batchId: string;
   subject: string;
   chapter: string;
+  topic: string;
   materialType: 'PDF Notes' | 'JPG Diagram' | 'Worksheet';
   fileUrl: string;
   fileDataUrl?: string | null;
@@ -1315,6 +1453,7 @@ export interface StudyMaterialV2Record {
   teacherUid?: string | null;
   teacherName: string;
   publishStatus: 'published' | 'draft';
+  accessMode: 'free' | 'enrolled' | 'paid';
   archived: boolean;
   createdAt: string;
   updatedAt: string;
@@ -1338,6 +1477,7 @@ export interface VideoLectureV2Record {
   objectives: string[];
   notesSummary: string;
   publishStatus: 'published' | 'draft';
+  accessMode: 'free' | 'enrolled' | 'paid';
   archived: boolean;
   createdAt: string;
   updatedAt: string;

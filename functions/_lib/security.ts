@@ -1,4 +1,3 @@
-import { argon2id, argon2Verify } from 'hash-wasm';
 import { CloudflareEnv, D1Database, IntegrationHealthServiceCheck } from './types';
 
 export const PRIMARY_ADMIN_DIGITS = '7319785754';
@@ -229,21 +228,7 @@ export async function sha256Hex(value: string): Promise<string> {
 }
 
 export function needsPasswordRehash(hash: string | null | undefined): boolean {
-  return !hash || !hash.startsWith('$argon2id$');
-}
-
-export async function hashPasswordArgon2id(password: string): Promise<string> {
-  const salt = new Uint8Array(16);
-  crypto.getRandomValues(salt);
-  return argon2id({
-    password,
-    salt,
-    parallelism: 1,
-    iterations: 2,
-    memorySize: 19456,
-    hashLength: 32,
-    outputType: 'encoded',
-  });
+  return !hash || !hash.startsWith('$pbkdf2-sha256$');
 }
 
 export async function hashPasswordPbkdf2(password: string): Promise<string> {
@@ -261,13 +246,6 @@ export async function hashPasswordPbkdf2(password: string): Promise<string> {
 
 export async function verifyPasswordHash(password: string, storedHash: string): Promise<boolean> {
   if (!password || !storedHash) return false;
-  if (storedHash.startsWith('$argon2id$')) {
-    try {
-      return await argon2Verify({ password, hash: storedHash });
-    } catch {
-      return false;
-    }
-  }
   if (!storedHash.startsWith('$pbkdf2-sha256$')) {
     return false;
   }

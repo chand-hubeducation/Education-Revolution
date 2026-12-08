@@ -3,8 +3,8 @@ import { useApp } from '../context/AppContext';
 import { IMAGES, INITIAL_VIDEOS } from '../data/instituteCatalog';
 import { SafeImage } from '../components/SafeImage';
 import { ChangePasswordCard } from '../components/ChangePasswordCard';
-import { fetchStudentDashboardApi } from '../services/apiService';
-import { FeatureKey, StudentDashboardPayload, TimezoneCode } from '../types';
+import { fetchFeeReceiptApi, fetchStudentDashboardApi } from '../services/apiService';
+import { FeatureKey, FeeReceiptRecord, StudentDashboardPayload, TimezoneCode } from '../types';
 import { resolveFeatureAccess } from '../services/accessService';
 import { sendLiveClassroomMessage, subscribeLiveMessages } from '../services/dbService';
 
@@ -35,6 +35,28 @@ export const InternationalStudentPortal: React.FC = () => {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [dashboard, setDashboard] = useState<StudentDashboardPayload | null>(null);
   const [loadingDashboard, setLoadingDashboard] = useState(false);
+  const [parentView, setParentView] = useState(false);
+  const [receiptData, setReceiptData] = useState<FeeReceiptRecord | null>(null);
+  const [receiptInstitute, setReceiptInstitute] = useState<{
+    name: string;
+    tagline: string;
+    email: string;
+    phone: string;
+  } | null>(null);
+  const [loadingReceipt, setLoadingReceipt] = useState(false);
+
+  const openReceiptModal = async (receiptNo: string) => {
+    setLoadingReceipt(true);
+    try {
+      const res = await fetchFeeReceiptApi(receiptNo);
+      setReceiptData(res.receipt);
+      setReceiptInstitute(res.institute);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Unable to load receipt.');
+    } finally {
+      setLoadingReceipt(false);
+    }
+  };
 
   // Notes & PDFs tab filters + viewer
   const [noteQuery, setNoteQuery] = useState('');
@@ -262,7 +284,18 @@ export const InternationalStudentPortal: React.FC = () => {
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 print:hidden">
+            <button
+              type="button"
+              onClick={() => setParentView((v) => !v)}
+              className={`h-9 px-3 rounded-md text-xs font-label font-semibold cursor-pointer ${
+                parentView
+                  ? 'bg-light-tertiary text-light-on-tertiary'
+                  : 'border border-light-outline-variant bg-light-surface text-light-primary hover:bg-light-surface-container'
+              }`}
+            >
+              {parentView ? 'Parent View Active' : 'Parent Summary View'}
+            </button>
             <span className="font-label text-xs text-light-on-surface-variant hidden sm:inline">Time Zone:</span>
             <select
               value={timezone}
@@ -408,6 +441,127 @@ export const InternationalStudentPortal: React.FC = () => {
                   >
                     Launch Full Live Studio
                   </button>
+                </div>
+              </div>
+
+              {parentView && (
+                <div className="rounded-xl bg-light-secondary-container/35 border border-light-secondary/40 p-5 space-y-3 text-xs">
+                  <div className="flex items-center justify-between">
+                    <h2 className="font-title text-base font-bold text-light-primary">
+                      Parent &amp; Guardian Academic Overview
+                    </h2>
+                    <span className="px-2.5 py-0.5 rounded-full bg-light-secondary text-light-on-secondary font-label text-[10px] font-bold">
+                      Guardian Mode
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                    <div className="p-3 rounded-lg bg-light-surface-container-lowest">
+                      <span className="text-[10px] text-light-on-surface-variant block">Guardian</span>
+                      <span className="font-bold text-light-primary">{profile?.guardianName || 'Registered Guardian'}</span>
+                    </div>
+                    <div className="p-3 rounded-lg bg-light-surface-container-lowest">
+                      <span className="text-[10px] text-light-on-surface-variant block">Mentor &amp; Batch</span>
+                      <span className="font-bold text-light-primary">
+                        {mentorName} ({dashboard?.batch?.name || profile?.batchId || 'Global'})
+                      </span>
+                    </div>
+                    <div className="p-3 rounded-lg bg-light-surface-container-lowest">
+                      <span className="text-[10px] text-light-on-surface-variant block">Session Attendance</span>
+                      <span className="font-mono font-bold text-light-primary">
+                        {att ? `${att.presentCount}P / ${att.lateCount}L / ${att.absentCount}A` : '0 Sessions'}
+                      </span>
+                    </div>
+                    <div className="p-3 rounded-lg bg-light-surface-container-lowest">
+                      <span className="text-[10px] text-light-on-surface-variant block">Fee Ledger Summary</span>
+                      <span className="font-mono font-bold text-light-primary">
+                        Paid ₹{(dashboard?.feeSummary?.feePaid ?? 0).toLocaleString('en-IN')} • Due ₹
+                        {(dashboard?.feeSummary?.feeDue ?? 0).toLocaleString('en-IN')}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                <div className="rounded-xl bg-light-surface-container-lowest border border-light-outline-variant/60 p-5 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h2 className="font-title text-base font-bold text-light-primary">Attendance History</h2>
+                    <span className="font-mono text-xs font-bold text-light-secondary">{attDisplay}</span>
+                  </div>
+                  {att && att.recentRecords.length > 0 ? (
+                    <div className="space-y-2 max-h-56 overflow-y-auto text-xs">
+                      {att.recentRecords.map((rec) => (
+                        <div
+                          key={rec.recordId}
+                          className="p-2.5 rounded-lg bg-light-surface-container-low flex items-center justify-between"
+                        >
+                          <div>
+                            <p className="font-mono font-bold text-light-primary">{rec.dateKey}</p>
+                            <p className="text-[11px] text-light-on-surface-variant">
+                              {rec.batchId}
+                              {rec.remarks ? ` • ${rec.remarks}` : ''}
+                            </p>
+                          </div>
+                          <span
+                            className={`px-2 py-0.5 rounded-full font-label text-[10px] font-bold ${
+                              rec.status === 'Present'
+                                ? 'bg-success-container text-on-success-container'
+                                : rec.status === 'Absent'
+                                ? 'bg-light-error-container text-light-on-error-container'
+                                : 'bg-warning-container text-on-warning-container'
+                            }`}
+                          >
+                            {rec.status}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-xs text-light-on-surface-variant">No attendance sessions marked yet.</p>
+                  )}
+                </div>
+
+                <div className="rounded-xl bg-light-surface-container-lowest border border-light-outline-variant/60 p-5 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h2 className="font-title text-base font-bold text-light-primary">Fee Ledger &amp; Receipts</h2>
+                    <span className="font-mono text-xs text-light-on-surface-variant">
+                      Due ₹{(dashboard?.feeSummary?.feeDue ?? 0).toLocaleString('en-IN')}
+                    </span>
+                  </div>
+                  {dashboard?.feeSummary && dashboard.feeSummary.entries.length > 0 ? (
+                    <div className="space-y-2 max-h-56 overflow-y-auto text-xs">
+                      {dashboard.feeSummary.entries.map((entry) => (
+                        <div
+                          key={entry.ledgerId}
+                          className="p-2.5 rounded-lg bg-light-surface-container-low flex items-center justify-between gap-2"
+                        >
+                          <div className="min-w-0">
+                            <p className="font-bold text-light-primary truncate">{entry.billingLabel}</p>
+                            <p className="text-[11px] text-light-on-surface-variant font-mono">
+                              Paid ₹{entry.paidAmount.toLocaleString('en-IN')} / ₹{entry.netAmount.toLocaleString('en-IN')} •{' '}
+                              {entry.status}
+                            </p>
+                          </div>
+                          {entry.receiptNo ? (
+                            <button
+                              type="button"
+                              disabled={loadingReceipt}
+                              onClick={() => void openReceiptModal(entry.receiptNo!)}
+                              className="px-2.5 py-1 rounded bg-light-primary text-light-on-primary text-[11px] font-semibold shrink-0 cursor-pointer disabled:opacity-60"
+                            >
+                              {loadingReceipt ? '...' : 'View Receipt'}
+                            </button>
+                          ) : (
+                            <span className="text-[11px] font-semibold text-light-outline shrink-0">
+                              {entry.status}
+                            </span>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-xs text-light-on-surface-variant">No fee invoices recorded yet.</p>
+                  )}
                 </div>
               </div>
             </div>
@@ -759,6 +913,76 @@ export const InternationalStudentPortal: React.FC = () => {
           )}
         </main>
       </div>
+
+      {receiptData && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4 overflow-y-auto print:static print:bg-white print:p-0">
+          <div className="w-full max-w-md rounded-2xl bg-white text-slate-900 p-6 space-y-4 shadow-2xl print:shadow-none print:rounded-none">
+            <div className="flex items-start justify-between gap-3 border-b border-slate-200 pb-3">
+              <div>
+                <h3 className="font-display text-base font-bold text-light-primary">
+                  {receiptInstitute?.name || 'EDUCATION REVOLUTION INSTITUTE'}
+                </h3>
+                <p className="text-[11px] text-slate-500">
+                  {receiptInstitute?.tagline || 'Shape Your Future Today'} • Official Fee Receipt
+                </p>
+              </div>
+              <span className="font-mono text-xs font-bold text-light-primary">{receiptData.receiptNo}</span>
+            </div>
+            <div className="grid grid-cols-2 gap-2 text-xs">
+              <div>
+                <span className="text-[10px] text-slate-500 block uppercase">Student</span>
+                <span className="font-bold">{receiptData.studentName}</span>
+              </div>
+              <div>
+                <span className="text-[10px] text-slate-500 block uppercase">Student ID / Branch</span>
+                <span className="font-mono">
+                  {receiptData.studentId} ({receiptData.branchId})
+                </span>
+              </div>
+              <div>
+                <span className="text-[10px] text-slate-500 block uppercase">Fee Particular</span>
+                <span className="font-semibold">{receiptData.billingLabel}</span>
+              </div>
+              <div>
+                <span className="text-[10px] text-slate-500 block uppercase">Payment Method</span>
+                <span className="font-semibold">{receiptData.paymentMethod}</span>
+              </div>
+              <div>
+                <span className="text-[10px] text-slate-500 block uppercase">Amount Paid</span>
+                <span className="font-mono font-bold text-emerald-700">
+                  ₹{receiptData.amountPaid.toLocaleString('en-IN')}
+                </span>
+              </div>
+              <div>
+                <span className="text-[10px] text-slate-500 block uppercase">Remaining Balance</span>
+                <span className="font-mono font-bold">
+                  ₹{receiptData.balanceAfter.toLocaleString('en-IN')}
+                </span>
+              </div>
+            </div>
+            <p className="text-[10px] text-slate-500 font-mono">
+              Issued At: {receiptData.issuedAt.slice(0, 19).replace('T', ' ')}
+            </p>
+            <div className="flex justify-end gap-2 pt-2 print:hidden">
+              <button
+                type="button"
+                onClick={() => setReceiptData(null)}
+                className="px-3 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold cursor-pointer"
+              >
+                Close
+              </button>
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="px-3 py-1.5 rounded-lg bg-light-primary text-white text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-sm">print</span>
+                <span>Print Receipt</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

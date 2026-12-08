@@ -17,6 +17,8 @@ import {
   shuffleQuestionIds,
 } from '../shared/cbtEngine';
 import { SIMULATIONS_BY_ID, VIRTUAL_LAB_56_SIMULATIONS } from '../shared/simulationsCatalog';
+import { findTimetableConflict, TimetableCandidate } from '../shared/timetableUtils';
+import { AnalyticsDateWindow } from '../shared/analyticsUtils';
 
 export type ServerRole = 'admin' | 'branch_manager' | 'teacher' | 'student' | 'international_student';
 export type ServerBranchId = 'sobhan' | 'allalpatti' | 'online-global';
@@ -50,6 +52,17 @@ export interface AuthAccountRow {
   academic_session: string | null;
   learning_mode: string | null;
   guardian_name: string | null;
+  mother_name?: string | null;
+  dob?: string | null;
+  gender?: string | null;
+  address?: string | null;
+  admission_date?: string | null;
+  assigned_teacher_uid?: string | null;
+  qualification?: string | null;
+  joining_date?: string | null;
+  salary?: number | null;
+  assigned_classes_json?: string | null;
+  assigned_batches_json?: string | null;
   country: string | null;
   registration_method: string | null;
   phone_verified: number;
@@ -146,6 +159,12 @@ export interface ServerStudentRow {
   country_code: string | null;
   email: string | null;
   guardian_name: string | null;
+  mother_name?: string | null;
+  dob?: string | null;
+  gender?: string | null;
+  address?: string | null;
+  admission_date?: string | null;
+  assigned_teacher_uid?: string | null;
   class_id: string;
   subject: string | null;
   branch_id: ServerBranchId;
@@ -174,6 +193,7 @@ export interface OtpChallengeRow {
   email?: string | null;
   ip_hash?: string | null;
   purpose:
+    | 'admin_setup'
     | 'admin_reset'
     | 'student_register'
     | 'student_reset'
@@ -1032,10 +1052,62 @@ export class EriServerStore {
         updated_at TEXT NOT NULL
       );
 
+      CREATE TABLE IF NOT EXISTS fee_transactions (
+        tx_id TEXT PRIMARY KEY,
+        ledger_id TEXT NOT NULL,
+        student_id TEXT NOT NULL,
+        student_uid TEXT,
+        branch_id TEXT NOT NULL,
+        amount INTEGER NOT NULL,
+        payment_method TEXT NOT NULL,
+        reference_no TEXT,
+        idempotency_key TEXT UNIQUE,
+        receipt_id TEXT NOT NULL,
+        receipt_no TEXT NOT NULL,
+        recorded_by_uid TEXT NOT NULL,
+        notes TEXT,
+        paid_at TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS receipts (
+        receipt_id TEXT PRIMARY KEY,
+        receipt_no TEXT UNIQUE NOT NULL,
+        tx_id TEXT UNIQUE NOT NULL,
+        ledger_id TEXT NOT NULL,
+        student_id TEXT NOT NULL,
+        student_uid TEXT,
+        student_name TEXT NOT NULL,
+        admission_number TEXT,
+        class_id TEXT,
+        batch_id TEXT,
+        branch_id TEXT NOT NULL,
+        billing_label TEXT NOT NULL,
+        amount_paid INTEGER NOT NULL,
+        total_net INTEGER NOT NULL,
+        balance_after INTEGER NOT NULL,
+        payment_method TEXT NOT NULL,
+        issued_by_uid TEXT NOT NULL,
+        issued_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS access_grants (
+        grant_id TEXT PRIMARY KEY,
+        user_uid TEXT NOT NULL,
+        feature_key TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'active',
+        expires_at TEXT,
+        granted_by_uid TEXT,
+        created_at TEXT NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_access_grants_uid ON access_grants(user_uid, status);
       CREATE INDEX IF NOT EXISTS idx_pwr_target_uid ON password_reset_requests(target_uid);
       CREATE INDEX IF NOT EXISTS idx_pwr_status ON password_reset_requests(status);
       CREATE INDEX IF NOT EXISTS idx_pwr_token_hash ON password_reset_requests(token_hash);
       CREATE INDEX IF NOT EXISTS idx_fee_ledger_student ON fee_ledger(student_id, branch_id);
+      CREATE INDEX IF NOT EXISTS idx_fee_tx_student ON fee_transactions(student_id, branch_id, paid_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_receipts_student ON receipts(student_id, branch_id, issued_at DESC);
       CREATE INDEX IF NOT EXISTS idx_attendance_batch_date ON attendance_records(batch_id, date_key);
       CREATE INDEX IF NOT EXISTS idx_qbank_subject_class ON question_bank(subject, class_level, status);
       CREATE INDEX IF NOT EXISTS idx_exam_attempts_student ON exam_attempts(student_uid, exam_id);
@@ -1089,11 +1161,38 @@ export class EriServerStore {
     this.ensureColumn('students', 'admission_number', 'TEXT');
     this.ensureColumn('students', 'activation_status', "TEXT NOT NULL DEFAULT 'active'");
     this.ensureColumn('students', 'activated_at', 'TEXT');
+    this.ensureColumn('auth_accounts', 'mother_name', 'TEXT');
+    this.ensureColumn('auth_accounts', 'dob', 'TEXT');
+    this.ensureColumn('auth_accounts', 'gender', 'TEXT');
+    this.ensureColumn('auth_accounts', 'address', 'TEXT');
+    this.ensureColumn('auth_accounts', 'admission_date', 'TEXT');
+    this.ensureColumn('auth_accounts', 'assigned_teacher_uid', 'TEXT');
+    this.ensureColumn('auth_accounts', 'qualification', 'TEXT');
+    this.ensureColumn('auth_accounts', 'joining_date', 'TEXT');
+    this.ensureColumn('auth_accounts', 'salary', 'INTEGER');
+    this.ensureColumn('auth_accounts', 'assigned_classes_json', "TEXT NOT NULL DEFAULT '[]'");
+    this.ensureColumn('auth_accounts', 'assigned_batches_json', "TEXT NOT NULL DEFAULT '[]'");
+    this.ensureColumn('admission_applications', 'mother_name', 'TEXT');
+    this.ensureColumn('admission_applications', 'dob', 'TEXT');
+    this.ensureColumn('admission_applications', 'gender', 'TEXT');
+    this.ensureColumn('admission_applications', 'address', 'TEXT');
+    this.ensureColumn('admission_applications', 'admission_date', 'TEXT');
+    this.ensureColumn('admission_applications', 'assigned_teacher_uid', 'TEXT');
+    this.ensureColumn('students', 'mother_name', 'TEXT');
+    this.ensureColumn('students', 'dob', 'TEXT');
+    this.ensureColumn('students', 'gender', 'TEXT');
+    this.ensureColumn('students', 'address', 'TEXT');
+    this.ensureColumn('students', 'admission_date', 'TEXT');
+    this.ensureColumn('students', 'assigned_teacher_uid', 'TEXT');
+    this.ensureColumn('fee_ledger', 'due_date', 'TEXT');
     this.ensureColumn('otp_challenges', 'target_uid', 'TEXT');
     this.ensureColumn('otp_challenges', 'email', 'TEXT');
     this.ensureColumn('otp_challenges', 'ip_hash', 'TEXT');
     this.ensureColumn('otp_challenges', 'resend_available_at', 'INTEGER');
     this.ensureColumn('exam_attempts', 'manual_grades_json', "TEXT NOT NULL DEFAULT '{}'");
+    this.ensureColumn('study_materials_v2', 'topic', "TEXT DEFAULT ''");
+    this.ensureColumn('study_materials_v2', 'access_mode', "TEXT NOT NULL DEFAULT 'enrolled'");
+    this.ensureColumn('video_lectures_v2', 'access_mode', "TEXT NOT NULL DEFAULT 'enrolled'");
     this.db.exec(`
       CREATE UNIQUE INDEX IF NOT EXISTS idx_auth_accounts_adm_no
         ON auth_accounts(admission_number) WHERE admission_number IS NOT NULL AND admission_number != '';
@@ -2566,6 +2665,63 @@ export class EriServerStore {
       .all(branchScope) as unknown as ServerStudentRow[];
   }
 
+  private parseStringList(raw: unknown): string[] {
+    if (Array.isArray(raw)) return raw.map((x) => String(x).trim()).filter(Boolean);
+    if (!raw) return [];
+    try {
+      const parsed = JSON.parse(String(raw));
+      return Array.isArray(parsed) ? parsed.map((x) => String(x).trim()).filter(Boolean) : [];
+    } catch {
+      return [];
+    }
+  }
+
+  listTeacherScopedStudents(
+    teacherUid: string,
+    branchId: ServerBranchId,
+    role: string,
+    branchScope?: ServerBranchScope
+  ) {
+    const scope: ServerBranchScope = role === 'admin' || branchScope === 'all' ? 'all' : branchId;
+    const allStudents = this.listStudents(scope, false);
+    const allBatches = this.listBatches(scope, false);
+    if (role !== 'teacher') {
+      return { students: allStudents, batches: allBatches, hasExplicitScope: false };
+    }
+    const acc = this.getAccountByUid(teacherUid);
+    const assignedClasses = new Set(this.parseStringList(acc?.assigned_classes_json).map((c) => c.toLowerCase()));
+    const assignedBatches = new Set(this.parseStringList(acc?.assigned_batches_json).map((b) => b.toLowerCase()));
+    for (const b of allBatches) {
+      if (b.teacherUid === teacherUid) {
+        assignedBatches.add(b.name.toLowerCase());
+        assignedBatches.add(b.batchId.toLowerCase());
+      }
+    }
+    const hasStudentDirect = allStudents.some((s) => s.assigned_teacher_uid && String(s.assigned_teacher_uid) === teacherUid);
+    const hasExplicitScope = assignedClasses.size > 0 || assignedBatches.size > 0 || hasStudentDirect;
+    if (!hasExplicitScope) {
+      return { students: allStudents, batches: allBatches, hasExplicitScope: false };
+    }
+    const scopedStudents = allStudents.filter((s) => {
+      const sBatch = String(s.batch_id || '').toLowerCase();
+      const sClass = String(s.class_id || '').toLowerCase();
+      const sTeacher = s.assigned_teacher_uid ? String(s.assigned_teacher_uid) : '';
+      return (
+        sTeacher === teacherUid ||
+        (sBatch && assignedBatches.has(sBatch)) ||
+        (sClass && assignedClasses.has(sClass))
+      );
+    });
+    const scopedBatches = allBatches.filter(
+      (b) =>
+        b.teacherUid === teacherUid ||
+        assignedBatches.has(b.name.toLowerCase()) ||
+        assignedBatches.has(b.batchId.toLowerCase()) ||
+        assignedClasses.has(b.classLevel.toLowerCase())
+    );
+    return { students: scopedStudents, batches: scopedBatches, hasExplicitScope: true };
+  }
+
   listEnquiries(branchScope: ServerBranchScope, statusFilter?: string) {
     const conditions: string[] = [];
     const args: Array<string> = [];
@@ -2707,6 +2863,7 @@ export class EriServerStore {
   }
 
   listFeeLedger(branchScope: ServerBranchScope, studentId?: string, statusFilter?: string) {
+    const todayKey = this.nowIso().slice(0, 10);
     const conditions: string[] = [];
     const args: string[] = [];
     if (branchScope !== 'all') {
@@ -2718,8 +2875,13 @@ export class EriServerStore {
       args.push(studentId);
     }
     if (statusFilter && statusFilter !== 'All') {
-      conditions.push('l.status = ?');
-      args.push(statusFilter);
+      if (statusFilter === 'Overdue') {
+        conditions.push("l.due_amount > 0 AND l.due_date IS NOT NULL AND l.due_date != '' AND l.due_date < ?");
+        args.push(todayKey);
+      } else {
+        conditions.push('l.status = ?');
+        args.push(statusFilter);
+      }
     }
     const whereClause = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
     const rows = this.db
@@ -2732,30 +2894,39 @@ export class EriServerStore {
       )
       .all(...args) as Array<Record<string, unknown>>;
 
-    const entries = rows.map((r) => ({
-      ledgerId: String(r.ledger_id),
-      studentId: String(r.student_id),
-      studentUid: r.student_uid ? String(r.student_uid) : null,
-      studentName: r.student_name ? String(r.student_name) : String(r.student_id),
-      rollNo: r.roll_no ? String(r.roll_no) : String(r.student_id),
-      classLevel: r.class_level ? String(r.class_level) : '',
-      batchName: r.batch_name ? String(r.batch_name) : '',
-      branchId: String(r.branch_id) as ServerBranchId,
-      planId: r.plan_id ? String(r.plan_id) : null,
-      billingLabel: String(r.billing_label),
-      baseAmount: Number(r.base_amount || 0),
-      discountAmount: Number(r.discount_amount || 0),
-      netAmount: Number(r.net_amount || 0),
-      paidAmount: Number(r.paid_amount || 0),
-      dueAmount: Number(r.due_amount || 0),
-      status: String(r.status || 'Unpaid') as 'Paid' | 'Partial' | 'Unpaid',
-      paymentMethod: r.payment_method ? String(r.payment_method) : null,
-      receiptNo: r.receipt_no ? String(r.receipt_no) : null,
-      verifiedByUid: r.verified_by_uid ? String(r.verified_by_uid) : null,
-      paidAt: r.paid_at ? String(r.paid_at) : null,
-      notes: r.notes ? String(r.notes) : null,
-      createdAt: String(r.created_at),
-    }));
+    const entries = rows.map((r) => {
+      const dueAmount = Number(r.due_amount || 0);
+      const dueDate = r.due_date ? String(r.due_date) : null;
+      const baseStatus = String(r.status || 'Unpaid') as 'Paid' | 'Partial' | 'Unpaid';
+      const isOverdue = Boolean(dueAmount > 0 && dueDate && dueDate < todayKey);
+      const effectiveStatus = (isOverdue ? 'Overdue' : baseStatus) as 'Paid' | 'Partial' | 'Unpaid' | 'Overdue';
+      return {
+        ledgerId: String(r.ledger_id),
+        studentId: String(r.student_id),
+        studentUid: r.student_uid ? String(r.student_uid) : null,
+        studentName: r.student_name ? String(r.student_name) : String(r.student_id),
+        rollNo: r.roll_no ? String(r.roll_no) : String(r.student_id),
+        classLevel: r.class_level ? String(r.class_level) : '',
+        batchName: r.batch_name ? String(r.batch_name) : '',
+        branchId: String(r.branch_id) as ServerBranchId,
+        planId: r.plan_id ? String(r.plan_id) : null,
+        billingLabel: String(r.billing_label),
+        baseAmount: Number(r.base_amount || 0),
+        discountAmount: Number(r.discount_amount || 0),
+        netAmount: Number(r.net_amount || 0),
+        paidAmount: Number(r.paid_amount || 0),
+        dueAmount,
+        dueDate,
+        isOverdue,
+        status: effectiveStatus,
+        paymentMethod: r.payment_method ? String(r.payment_method) : null,
+        receiptNo: r.receipt_no ? String(r.receipt_no) : null,
+        verifiedByUid: r.verified_by_uid ? String(r.verified_by_uid) : null,
+        paidAt: r.paid_at ? String(r.paid_at) : null,
+        notes: r.notes ? String(r.notes) : null,
+        createdAt: String(r.created_at),
+      };
+    });
 
     const summary = entries.reduce(
       (acc, e) => {
@@ -2764,11 +2935,366 @@ export class EriServerStore {
         acc.totalNet += e.netAmount;
         acc.totalCollected += e.paidAmount;
         acc.totalDue += e.dueAmount;
+        if (e.isOverdue) {
+          acc.overdueCount += 1;
+          acc.overdueAmount += e.dueAmount;
+        }
         return acc;
       },
-      { totalBase: 0, totalDiscount: 0, totalNet: 0, totalCollected: 0, totalDue: 0 }
+      { totalBase: 0, totalDiscount: 0, totalNet: 0, totalCollected: 0, totalDue: 0, overdueCount: 0, overdueAmount: 0 }
     );
     return { entries, summary };
+  }
+
+  hasFeeTransactionIdempotencyKey(idempotencyKey: string) {
+    const clean = idempotencyKey.trim();
+    if (!clean) return null;
+    const row = this.db
+      .prepare('SELECT * FROM fee_transactions WHERE idempotency_key = ? LIMIT 1')
+      .get(clean) as Record<string, unknown> | undefined;
+    if (!row) return null;
+    const receipt = this.getFeeReceipt(String(row.receipt_no));
+    return {
+      transaction: {
+        txId: String(row.tx_id),
+        ledgerId: String(row.ledger_id),
+        studentId: String(row.student_id),
+        studentUid: row.student_uid ? String(row.student_uid) : null,
+        branchId: String(row.branch_id) as ServerBranchId,
+        amount: Number(row.amount || 0),
+        paymentMethod: String(row.payment_method),
+        referenceNo: row.reference_no ? String(row.reference_no) : null,
+        idempotencyKey: row.idempotency_key ? String(row.idempotency_key) : null,
+        receiptId: String(row.receipt_id),
+        receiptNo: String(row.receipt_no),
+        recordedByUid: String(row.recorded_by_uid),
+        notes: row.notes ? String(row.notes) : null,
+        paidAt: String(row.paid_at),
+        createdAt: String(row.created_at),
+      },
+      receipt,
+    };
+  }
+
+  recordFeeTransactionAndReceipt(input: {
+    ledgerId: string;
+    studentId: string;
+    studentUid?: string | null;
+    branchId: ServerBranchId;
+    amount: number;
+    paymentMethod: string;
+    referenceNo?: string | null;
+    idempotencyKey?: string | null;
+    preferredReceiptNo?: string | null;
+    recordedByUid: string;
+    notes?: string | null;
+    paidAt: string;
+    billingLabel: string;
+    totalNet: number;
+    balanceAfter: number;
+  }) {
+    const cleanIdem = input.idempotencyKey?.trim() || null;
+    if (cleanIdem) {
+      const existingIdem = this.hasFeeTransactionIdempotencyKey(cleanIdem);
+      if (existingIdem) {
+        return { ...existingIdem, deduplicated: true };
+      }
+    }
+
+    const stu = this.db
+      .prepare('SELECT full_name, admission_number, roll_no, class_id, batch_id, uid FROM students WHERE student_id = ?')
+      .get(input.studentId) as
+      | {
+          full_name: string;
+          admission_number: string | null;
+          roll_no: string | null;
+          class_id: string | null;
+          batch_id: string | null;
+          uid: string | null;
+        }
+      | undefined;
+
+    const txId = this.generateId('ftx');
+    const receiptId = this.generateId('rcp');
+    let receiptNo =
+      input.preferredReceiptNo?.trim() ||
+      `#ERI-${new Date().getFullYear()}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+    const existingReceipt = this.db.prepare('SELECT receipt_id FROM receipts WHERE receipt_no = ?').get(receiptNo);
+    if (existingReceipt) {
+      receiptNo = `#ERI-${new Date().getFullYear()}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+    }
+
+    const now = this.nowIso();
+    const safeAmount = Math.max(0, Math.round(input.amount));
+    const safeMethod = (input.paymentMethod || 'Cash / Counter').slice(0, 60);
+    const safeNotes = input.notes ? String(input.notes).slice(0, 400) : null;
+    const studentUid = input.studentUid ?? stu?.uid ?? null;
+
+    this.db
+      .prepare(
+        `INSERT INTO fee_transactions (
+          tx_id, ledger_id, student_id, student_uid, branch_id, amount, payment_method,
+          reference_no, idempotency_key, receipt_id, receipt_no, recorded_by_uid, notes, paid_at, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        txId,
+        input.ledgerId,
+        input.studentId,
+        studentUid,
+        input.branchId,
+        safeAmount,
+        safeMethod,
+        input.referenceNo?.trim() ? input.referenceNo.trim().slice(0, 80) : null,
+        cleanIdem,
+        receiptId,
+        receiptNo,
+        input.recordedByUid,
+        safeNotes,
+        input.paidAt,
+        now
+      );
+
+    this.db
+      .prepare(
+        `INSERT INTO receipts (
+          receipt_id, receipt_no, tx_id, ledger_id, student_id, student_uid, student_name,
+          admission_number, class_id, batch_id, branch_id, billing_label, amount_paid,
+          total_net, balance_after, payment_method, issued_by_uid, issued_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        receiptId,
+        receiptNo,
+        txId,
+        input.ledgerId,
+        input.studentId,
+        studentUid,
+        stu?.full_name || input.studentId,
+        stu?.admission_number || stu?.roll_no || input.studentId,
+        stu?.class_id || '',
+        stu?.batch_id || '',
+        input.branchId,
+        input.billingLabel,
+        safeAmount,
+        Math.max(0, Math.round(input.totalNet)),
+        Math.max(0, Math.round(input.balanceAfter)),
+        safeMethod,
+        input.recordedByUid,
+        input.paidAt
+      );
+
+    return {
+      deduplicated: false,
+      transaction: {
+        txId,
+        ledgerId: input.ledgerId,
+        studentId: input.studentId,
+        studentUid,
+        branchId: input.branchId,
+        amount: safeAmount,
+        paymentMethod: safeMethod,
+        referenceNo: input.referenceNo?.trim() || null,
+        idempotencyKey: cleanIdem,
+        receiptId,
+        receiptNo,
+        recordedByUid: input.recordedByUid,
+        notes: safeNotes,
+        paidAt: input.paidAt,
+        createdAt: now,
+      },
+      receipt: this.getFeeReceipt(receiptNo),
+    };
+  }
+
+  listFeeTransactions(params: { branchScope: ServerBranchScope; studentId?: string; from?: string; to?: string }) {
+    const conditions: string[] = [];
+    const args: string[] = [];
+    if (params.branchScope !== 'all') {
+      conditions.push('t.branch_id = ?');
+      args.push(params.branchScope);
+    }
+    if (params.studentId) {
+      conditions.push('t.student_id = ?');
+      args.push(params.studentId);
+    }
+    if (params.from && /^\d{4}-\d{2}-\d{2}$/.test(params.from)) {
+      conditions.push('substr(t.paid_at, 1, 10) >= ?');
+      args.push(params.from);
+    }
+    if (params.to && /^\d{4}-\d{2}-\d{2}$/.test(params.to)) {
+      conditions.push('substr(t.paid_at, 1, 10) <= ?');
+      args.push(params.to);
+    }
+    const whereClause = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
+    const rows = this.db
+      .prepare(
+        `SELECT t.*, s.full_name AS student_name, s.roll_no AS roll_no, s.admission_number AS admission_number,
+                s.class_id AS class_level, s.batch_id AS batch_id, l.billing_label AS billing_label
+         FROM fee_transactions t
+         LEFT JOIN students s ON s.student_id = t.student_id
+         LEFT JOIN fee_ledger l ON l.ledger_id = t.ledger_id
+         ${whereClause}
+         ORDER BY t.paid_at DESC, t.created_at DESC LIMIT 500`
+      )
+      .all(...args) as Array<Record<string, unknown>>;
+
+    const transactions = rows.map((r) => ({
+      txId: String(r.tx_id),
+      ledgerId: String(r.ledger_id),
+      studentId: String(r.student_id),
+      studentUid: r.student_uid ? String(r.student_uid) : null,
+      studentName: r.student_name ? String(r.student_name) : String(r.student_id),
+      rollNo: r.roll_no ? String(r.roll_no) : String(r.student_id),
+      admissionNumber: r.admission_number ? String(r.admission_number) : null,
+      classLevel: r.class_level ? String(r.class_level) : '',
+      batchId: r.batch_id ? String(r.batch_id) : '',
+      branchId: String(r.branch_id) as ServerBranchId,
+      billingLabel: r.billing_label ? String(r.billing_label) : 'Fee Payment',
+      amount: Number(r.amount || 0),
+      paymentMethod: String(r.payment_method),
+      referenceNo: r.reference_no ? String(r.reference_no) : null,
+      receiptId: String(r.receipt_id),
+      receiptNo: String(r.receipt_no),
+      recordedByUid: String(r.recorded_by_uid),
+      notes: r.notes ? String(r.notes) : null,
+      paidAt: String(r.paid_at),
+      createdAt: String(r.created_at),
+    }));
+
+    const totalAmount = transactions.reduce((sum, tx) => sum + tx.amount, 0);
+    return { transactions, totalAmount };
+  }
+
+  getFeeReceipt(receiptNoOrId: string) {
+    const clean = receiptNoOrId.trim();
+    if (!clean) return null;
+    const row = this.db
+      .prepare('SELECT * FROM receipts WHERE receipt_no = ? OR receipt_id = ? LIMIT 1')
+      .get(clean, clean) as Record<string, unknown> | undefined;
+    if (row) {
+      return {
+        receiptId: String(row.receipt_id),
+        receiptNo: String(row.receipt_no),
+        txId: String(row.tx_id),
+        ledgerId: String(row.ledger_id),
+        studentId: String(row.student_id),
+        studentUid: row.student_uid ? String(row.student_uid) : null,
+        studentName: String(row.student_name),
+        admissionNumber: row.admission_number ? String(row.admission_number) : null,
+        classLevel: row.class_id ? String(row.class_id) : '',
+        batchId: row.batch_id ? String(row.batch_id) : '',
+        branchId: String(row.branch_id) as ServerBranchId,
+        billingLabel: String(row.billing_label),
+        amountPaid: Number(row.amount_paid || 0),
+        totalNet: Number(row.total_net || 0),
+        balanceAfter: Number(row.balance_after || 0),
+        paymentMethod: String(row.payment_method || 'Cash / Counter'),
+        issuedByUid: String(row.issued_by_uid),
+        issuedAt: String(row.issued_at),
+      };
+    }
+
+    const legacy = this.db
+      .prepare(
+        `SELECT l.*, s.full_name AS student_name, s.admission_number AS admission_number, s.roll_no AS roll_no,
+                s.class_id AS class_level, s.batch_id AS batch_id
+         FROM fee_ledger l
+         LEFT JOIN students s ON s.student_id = l.student_id
+         WHERE l.receipt_no = ? OR l.ledger_id = ? LIMIT 1`
+      )
+      .get(clean, clean) as Record<string, unknown> | undefined;
+    if (!legacy) return null;
+    return {
+      receiptId: String(legacy.ledger_id),
+      receiptNo: String(legacy.receipt_no || legacy.ledger_id),
+      txId: String(legacy.ledger_id),
+      ledgerId: String(legacy.ledger_id),
+      studentId: String(legacy.student_id),
+      studentUid: legacy.student_uid ? String(legacy.student_uid) : null,
+      studentName: String(legacy.student_name || legacy.student_id),
+      admissionNumber: String(legacy.admission_number || legacy.roll_no || legacy.student_id),
+      classLevel: legacy.class_level ? String(legacy.class_level) : '',
+      batchId: legacy.batch_id ? String(legacy.batch_id) : '',
+      branchId: String(legacy.branch_id) as ServerBranchId,
+      billingLabel: String(legacy.billing_label),
+      amountPaid: Number(legacy.paid_amount || 0),
+      totalNet: Number(legacy.net_amount || 0),
+      balanceAfter: Number(legacy.due_amount || 0),
+      paymentMethod: String(legacy.payment_method || 'Cash / Counter'),
+      issuedByUid: String(legacy.verified_by_uid || 'admin'),
+      issuedAt: String(legacy.paid_at || legacy.created_at),
+    };
+  }
+
+  getFeeReport(params: { branchScope: ServerBranchScope; from?: string; to?: string }) {
+    const txRes = this.listFeeTransactions(params);
+    const ledgerRes = this.listFeeLedger(params.branchScope);
+
+    const dailyMap = new Map<string, { date: string; amount: number; count: number }>();
+    const monthlyMap = new Map<string, { month: string; amount: number; count: number }>();
+    const branchTxMap = new Map<string, { collected: number; count: number }>();
+
+    for (const tx of txRes.transactions) {
+      const dateKey = tx.paidAt.slice(0, 10);
+      const monthKey = tx.paidAt.slice(0, 7);
+      const d = dailyMap.get(dateKey) || { date: dateKey, amount: 0, count: 0 };
+      d.amount += tx.amount;
+      d.count += 1;
+      dailyMap.set(dateKey, d);
+
+      const m = monthlyMap.get(monthKey) || { month: monthKey, amount: 0, count: 0 };
+      m.amount += tx.amount;
+      m.count += 1;
+      monthlyMap.set(monthKey, m);
+
+      const b = branchTxMap.get(tx.branchId) || { collected: 0, count: 0 };
+      b.collected += tx.amount;
+      b.count += 1;
+      branchTxMap.set(tx.branchId, b);
+    }
+
+    const branchList: ServerBranchId[] =
+      params.branchScope === 'all'
+        ? ['sobhan', 'allalpatti', 'online-global']
+        : params.branchScope === 'none'
+          ? []
+          : [params.branchScope];
+    const branchBreakdown = branchList.map((branchId) => {
+      const branchLedger = ledgerRes.entries.filter((e) => e.branchId === branchId);
+      const txStats = branchTxMap.get(branchId) || { collected: 0, count: 0 };
+      return {
+        branchId,
+        collected: txStats.collected,
+        pendingDue: branchLedger.reduce((s, e) => s + e.dueAmount, 0),
+        overdueCount: branchLedger.filter((e) => e.isOverdue).length,
+        transactionCount: txStats.count,
+      };
+    });
+
+    const overdueInvoices = ledgerRes.entries.filter((e) => e.isOverdue);
+
+    return {
+      filters: {
+        branchId: params.branchScope,
+        from: params.from || null,
+        to: params.to || null,
+      },
+      totals: {
+        totalCollectedInRange: txRes.totalAmount,
+        transactionCount: txRes.transactions.length,
+        totalNetBilled: ledgerRes.summary.totalNet,
+        totalCollectedAllTime: ledgerRes.summary.totalCollected,
+        totalPendingDue: ledgerRes.summary.totalDue,
+        overdueCount: ledgerRes.summary.overdueCount,
+        overdueAmount: ledgerRes.summary.overdueAmount,
+      },
+      dailyCollections: Array.from(dailyMap.values()).sort((a, b) => b.date.localeCompare(a.date)),
+      monthlyCollections: Array.from(monthlyMap.values()).sort((a, b) => b.month.localeCompare(a.month)),
+      branchBreakdown,
+      overdueInvoices,
+      transactions: txRes.transactions,
+    };
   }
 
   recalculateStudentFees(studentId: string) {
@@ -3218,6 +3744,8 @@ export class EriServerStore {
       'batches',
       'fee_plans',
       'fee_ledger',
+      'fee_transactions',
+      'receipts',
       'students',
       'admission_applications',
       'public_enquiries',
@@ -3315,9 +3843,16 @@ export class EriServerStore {
     };
   }
 
-  getAdminAnalytics(branchScope: ServerBranchScope, filterBranch?: ServerBranchId | 'all') {
+  getAdminAnalytics(
+    branchScope: ServerBranchScope,
+    filterBranch?: ServerBranchId | 'all',
+    dateWindow?: AnalyticsDateWindow
+  ) {
     const effectiveBranch: ServerBranchScope =
       branchScope !== 'all' ? branchScope : filterBranch && filterBranch !== 'all' ? filterBranch : 'all';
+    const hasRange = Boolean(dateWindow?.from && dateWindow?.to);
+    const rangeFrom = dateWindow?.from || null;
+    const rangeTo = dateWindow?.to || null;
 
     const studentWhere =
       effectiveBranch === 'all' ? 'WHERE COALESCE(archived, 0) = 0' : 'WHERE COALESCE(archived, 0) = 0 AND branch_id = ?';
@@ -3341,21 +3876,34 @@ export class EriServerStore {
     const partialCount = studentRows.filter((s) => s.fee_status === 'Partial').length;
     const unpaidCount = studentRows.filter((s) => s.fee_status === 'Unpaid').length;
 
+    const admArgs = [...studentArgs, ...(hasRange ? [rangeFrom!, rangeTo!] : [])];
     const admRow = this.db
       .prepare(
         `SELECT COUNT(*) AS cnt FROM admission_applications
          WHERE admission_status IN ('Pending Approval', 'OTP Verified', 'Registration Completed')
-         ${effectiveBranch === 'all' ? '' : 'AND branch_id = ?'}`
+         ${effectiveBranch === 'all' ? '' : 'AND branch_id = ?'}
+         ${hasRange ? 'AND substr(created_at, 1, 10) >= ? AND substr(created_at, 1, 10) <= ?' : ''}`
       )
-      .get(...studentArgs) as { cnt: number };
+      .get(...admArgs) as { cnt: number };
 
+    const enqConds: string[] = [];
+    const enqArgs: string[] = [];
+    if (effectiveBranch !== 'all') {
+      enqConds.push('branch_id = ?');
+      enqArgs.push(effectiveBranch);
+    }
+    if (hasRange) {
+      enqConds.push('substr(created_at, 1, 10) >= ? AND substr(created_at, 1, 10) <= ?');
+      enqArgs.push(rangeFrom!, rangeTo!);
+    }
+    const enqWhere = enqConds.length ? `WHERE ${enqConds.join(' AND ')}` : '';
     const enqRows = this.db
       .prepare(
         `SELECT admission_status, COUNT(*) AS cnt FROM public_enquiries
-         ${effectiveBranch === 'all' ? '' : 'WHERE branch_id = ?'}
+         ${enqWhere}
          GROUP BY admission_status`
       )
-      .all(...studentArgs) as Array<{ admission_status: string; cnt: number }>;
+      .all(...enqArgs) as Array<{ admission_status: string; cnt: number }>;
 
     const openEnquiriesByStatus: Record<string, number> = {};
     let newEnquiries = 0;
@@ -3369,16 +3917,27 @@ export class EriServerStore {
     const batches = this.listBatches(effectiveBranch, false);
     const totalBatches = batches.length;
 
+    const feeRangeConds: string[] = [];
+    const feeRangeArgs: string[] = [];
+    if (effectiveBranch !== 'all') {
+      feeRangeConds.push('branch_id = ?');
+      feeRangeArgs.push(effectiveBranch);
+    }
+    if (hasRange) {
+      feeRangeConds.push('substr(COALESCE(paid_at, created_at), 1, 10) >= ? AND substr(COALESCE(paid_at, created_at), 1, 10) <= ?');
+      feeRangeArgs.push(rangeFrom!, rangeTo!);
+    }
     const feeWhere = effectiveBranch === 'all' ? '' : 'WHERE branch_id = ?';
+    const feeRangeWhere = feeRangeConds.length ? `WHERE ${feeRangeConds.join(' AND ')}` : '';
     const feeAgg = this.db
       .prepare(
         `SELECT COALESCE(SUM(paid_amount), 0) AS total_collected,
                 COALESCE(SUM(due_amount), 0) AS total_due,
                 COALESCE(SUM(discount_amount), 0) AS total_discount,
                 COALESCE(SUM(net_amount), 0) AS total_net
-         FROM fee_ledger ${feeWhere}`
+         FROM fee_ledger ${feeRangeWhere}`
       )
-      .get(...studentArgs) as {
+      .get(...feeRangeArgs) as {
       total_collected: number;
       total_due: number;
       total_discount: number;
@@ -3396,9 +3955,9 @@ export class EriServerStore {
     const ledgerByBranchRows = this.db
       .prepare(
         `SELECT branch_id, COALESCE(SUM(paid_amount), 0) AS collected, COALESCE(SUM(due_amount), 0) AS due
-         FROM fee_ledger ${feeWhere} GROUP BY branch_id`
+         FROM fee_ledger ${feeRangeWhere} GROUP BY branch_id`
       )
-      .all(...studentArgs) as Array<{ branch_id: string; collected: number; due: number }>;
+      .all(...feeRangeArgs) as Array<{ branch_id: string; collected: number; due: number }>;
     const ledgerByBranch = new Map(ledgerByBranchRows.map((r) => [r.branch_id, r]));
 
     const branchBreakdown = branchesToInclude.map((bid) => {
@@ -3470,7 +4029,17 @@ export class EriServerStore {
       )
       .all(...studentArgs) as Array<Record<string, unknown>>;
 
-    const attWhere = effectiveBranch === 'all' ? '' : 'WHERE branch_id = ?';
+    const attConds: string[] = [];
+    const attArgs: string[] = [];
+    if (effectiveBranch !== 'all') {
+      attConds.push('branch_id = ?');
+      attArgs.push(effectiveBranch);
+    }
+    if (hasRange) {
+      attConds.push('date_key >= ? AND date_key <= ?');
+      attArgs.push(rangeFrom!, rangeTo!);
+    }
+    const attWhere = attConds.length ? `WHERE ${attConds.join(' AND ')}` : '';
     const attAgg = this.db
       .prepare(
         `SELECT COUNT(*) AS total_marked,
@@ -3479,7 +4048,7 @@ export class EriServerStore {
                 SUM(CASE WHEN status = 'Absent' THEN 1 ELSE 0 END) AS absent_cnt
          FROM attendance_records ${attWhere}`
       )
-      .get(...studentArgs) as {
+      .get(...attArgs) as {
       total_marked: number;
       present_cnt: number | null;
       late_cnt: number | null;
@@ -3490,19 +4059,34 @@ export class EriServerStore {
     const lateCnt = Number(attAgg?.late_cnt || 0);
     const absentCnt = Number(attAgg?.absent_cnt || 0);
 
+    const payConds = ['l.paid_amount > 0'];
+    const payArgs: string[] = [];
+    if (effectiveBranch !== 'all') {
+      payConds.push('l.branch_id = ?');
+      payArgs.push(effectiveBranch);
+    }
+    if (hasRange) {
+      payConds.push('substr(COALESCE(l.paid_at, l.created_at), 1, 10) >= ? AND substr(COALESCE(l.paid_at, l.created_at), 1, 10) <= ?');
+      payArgs.push(rangeFrom!, rangeTo!);
+    }
     const recentPayments = this.db
       .prepare(
         `SELECT l.ledger_id, l.student_id, s.full_name AS student_name, l.branch_id, l.billing_label,
                 l.paid_amount, l.due_amount, l.status, l.payment_method, l.receipt_no, l.paid_at, l.created_at
          FROM fee_ledger l
          LEFT JOIN students s ON s.student_id = l.student_id
-         ${effectiveBranch === 'all' ? 'WHERE l.paid_amount > 0' : 'WHERE l.paid_amount > 0 AND l.branch_id = ?'}
+         WHERE ${payConds.join(' AND ')}
          ORDER BY COALESCE(l.paid_at, l.updated_at) DESC LIMIT 6`
       )
-      .all(...studentArgs) as Array<Record<string, unknown>>;
+      .all(...payArgs) as Array<Record<string, unknown>>;
 
     return {
       scope: effectiveBranch,
+      range: {
+        preset: dateWindow?.preset || 'all',
+        from: rangeFrom,
+        to: rangeTo,
+      },
       counts: {
         totalStudents,
         activeStudents,
@@ -3573,8 +4157,7 @@ export class EriServerStore {
   getTeacherDashboard(teacherUid: string, branchId: ServerBranchId, role: string, branchScope?: ServerBranchScope) {
     const acc = this.getAccountByUid(teacherUid);
     const scope: ServerBranchScope = role === 'admin' || branchScope === 'all' ? 'all' : branchId;
-    const batches = this.listBatches(scope, false);
-    const studentsRaw = this.listStudents(scope, false);
+    const { students: studentsRaw, batches } = this.listTeacherScopedStudents(teacherUid, branchId, role, branchScope);
 
     // Strictly zero financial columns & zero credential hashes
     const students = studentsRaw.map((r) => {
@@ -3685,6 +4268,10 @@ export class EriServerStore {
             branchId: acc.branch_id,
             branchScope: acc.branch_scope,
             subject: acc.subject || '',
+            qualification: acc.qualification || '',
+            joiningDate: acc.joining_date || '',
+            assignedClasses: this.parseStringList(acc.assigned_classes_json),
+            assignedBatches: this.parseStringList(acc.assigned_batches_json),
           }
         : null,
       assignedBatches,
@@ -4113,6 +4700,12 @@ export class EriServerStore {
     }>;
   }) {
     const now = this.nowIso();
+    const existingRows = this.db
+      .prepare('SELECT student_id, status FROM attendance_records WHERE date_key = ? AND batch_id = ?')
+      .all(input.dateKey, input.batchId) as Array<{ student_id: string; status: string }>;
+    const existingMap = new Map(existingRows.map((r) => [String(r.student_id), String(r.status)]));
+    const edits: Array<{ studentId: string; studentName: string; previousStatus: string; newStatus: string }> = [];
+
     const stmt = this.db.prepare(
       `INSERT INTO attendance_records (
         record_id, date_key, branch_id, batch_id, student_id, student_uid, student_name, status, remarks, marked_by_uid, created_at, updated_at
@@ -4128,6 +4721,15 @@ export class EriServerStore {
     );
 
     for (const rec of input.records) {
+      const prevStatus = existingMap.get(rec.studentId);
+      if (prevStatus && prevStatus !== rec.status) {
+        edits.push({
+          studentId: rec.studentId,
+          studentName: rec.studentName,
+          previousStatus: prevStatus,
+          newStatus: rec.status,
+        });
+      }
       const id = this.generateId('att');
       stmt.run(
         id,
@@ -4160,6 +4762,7 @@ export class EriServerStore {
       dateKey: input.dateKey,
       batchId: input.batchId,
       records: saved,
+      edits,
       summary: {
         total,
         present,
@@ -4167,6 +4770,136 @@ export class EriServerStore {
         late,
         excused,
         ratePct: total > 0 ? Math.round(((present + late) / total) * 1000) / 10 : null,
+      },
+    };
+  }
+
+  getAttendanceReport(params: {
+    branchScope: ServerBranchScope;
+    batchId?: string;
+    from?: string;
+    to?: string;
+    month?: string;
+    allowedStudentIds?: Set<string> | null;
+  }) {
+    const resolvedFrom =
+      params.from && /^\d{4}-\d{2}-\d{2}$/.test(params.from)
+        ? params.from
+        : params.month && /^\d{4}-\d{2}$/.test(params.month)
+        ? `${params.month}-01`
+        : null;
+    const resolvedTo =
+      params.to && /^\d{4}-\d{2}-\d{2}$/.test(params.to)
+        ? params.to
+        : params.month && /^\d{4}-\d{2}$/.test(params.month)
+        ? `${params.month}-31`
+        : null;
+
+    const conditions: string[] = [];
+    const args: string[] = [];
+    if (params.branchScope !== 'all') {
+      conditions.push('branch_id = ?');
+      args.push(params.branchScope);
+    }
+    if (params.batchId && params.batchId !== 'all') {
+      conditions.push('batch_id = ?');
+      args.push(params.batchId);
+    }
+    if (resolvedFrom) {
+      conditions.push('date_key >= ?');
+      args.push(resolvedFrom);
+    }
+    if (resolvedTo) {
+      conditions.push('date_key <= ?');
+      args.push(resolvedTo);
+    }
+    const whereClause = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
+    const rawRows = this.db
+      .prepare(`SELECT * FROM attendance_records ${whereClause} ORDER BY date_key DESC, student_name ASC LIMIT 2000`)
+      .all(...args) as Array<Record<string, unknown>>;
+
+    const mapped = rawRows
+      .filter((r) => !params.allowedStudentIds || params.allowedStudentIds.has(String(r.student_id)))
+      .map((r) => ({
+        recordId: String(r.record_id),
+        dateKey: String(r.date_key),
+        branchId: String(r.branch_id) as ServerBranchId,
+        batchId: String(r.batch_id),
+        studentId: String(r.student_id),
+        studentUid: r.student_uid ? String(r.student_uid) : null,
+        studentName: String(r.student_name),
+        status: String(r.status) as 'Present' | 'Absent' | 'Late' | 'Excused',
+        remarks: String(r.remarks || ''),
+        markedByUid: String(r.marked_by_uid),
+        updatedAt: String(r.updated_at),
+      }));
+
+    const studentMap = new Map<
+      string,
+      {
+        studentId: string;
+        studentName: string;
+        batchId: string;
+        branchId: ServerBranchId;
+        totalMarked: number;
+        present: number;
+        absent: number;
+        late: number;
+        excused: number;
+      }
+    >();
+
+    for (const r of mapped) {
+      const cur = studentMap.get(r.studentId) || {
+        studentId: r.studentId,
+        studentName: r.studentName,
+        batchId: r.batchId,
+        branchId: r.branchId,
+        totalMarked: 0,
+        present: 0,
+        absent: 0,
+        late: 0,
+        excused: 0,
+      };
+      cur.totalMarked += 1;
+      if (r.status === 'Present') cur.present += 1;
+      else if (r.status === 'Absent') cur.absent += 1;
+      else if (r.status === 'Late') cur.late += 1;
+      else if (r.status === 'Excused') cur.excused += 1;
+      studentMap.set(r.studentId, cur);
+    }
+
+    const studentSummary = Array.from(studentMap.values())
+      .map((s) => ({
+        ...s,
+        attendancePct: s.totalMarked > 0 ? Math.round(((s.present + s.late) / s.totalMarked) * 1000) / 10 : 0,
+      }))
+      .sort((a, b) => a.studentName.localeCompare(b.studentName));
+
+    const totalRecords = mapped.length;
+    const present = mapped.filter((r) => r.status === 'Present').length;
+    const absent = mapped.filter((r) => r.status === 'Absent').length;
+    const late = mapped.filter((r) => r.status === 'Late').length;
+    const excused = mapped.filter((r) => r.status === 'Excused').length;
+
+    return {
+      filters: {
+        branchId: params.branchScope,
+        batchId: params.batchId || 'all',
+        from: resolvedFrom,
+        to: resolvedTo,
+        month: params.month || null,
+      },
+      records: mapped,
+      studentSummary,
+      summary: {
+        totalRecords,
+        totalStudents: studentSummary.length,
+        present,
+        absent,
+        late,
+        excused,
+        overallPct: totalRecords > 0 ? Math.round(((present + late) / totalRecords) * 1000) / 10 : null,
       },
     };
   }
@@ -5712,6 +6445,21 @@ export class EriServerStore {
     return rows.map((r) => this.mapTimetableRow(r));
   }
 
+  getTimetableSlot(slotId: string) {
+    const row = this.db.prepare('SELECT * FROM timetable_slots WHERE slot_id = ?').get(slotId) as
+      | Record<string, unknown>
+      | undefined;
+    return row ? this.mapTimetableRow(row) : null;
+  }
+
+  checkTimetableSlotConflict(candidate: TimetableCandidate) {
+    const rows = this.db
+      .prepare('SELECT * FROM timetable_slots WHERE active = 1 LIMIT 500')
+      .all() as Array<Record<string, unknown>>;
+    const existing = rows.map((r) => this.mapTimetableRow(r));
+    return findTimetableConflict(candidate, existing);
+  }
+
   createTimetableSlot(input: {
     branchId: ServerBranchId | 'all';
     batchId: string;
@@ -5802,6 +6550,35 @@ export class EriServerStore {
     return Number(res.changes || 0) > 0;
   }
 
+  private normalizeLmsAccessMode(raw: unknown): 'free' | 'enrolled' | 'paid' {
+    const val = String(raw || '').toLowerCase().trim();
+    if (val === 'free') return 'free';
+    if (val === 'paid') return 'paid';
+    return 'enrolled';
+  }
+
+  private getStudentLmsEntitlement(uid: string): { isAdmitted: boolean; hasPaidAccess: boolean; batchId: string } {
+    const stu = this.db
+      .prepare('SELECT admission_status, fee_status, batch_id FROM students WHERE uid = ? LIMIT 1')
+      .get(uid) as { admission_status?: string; fee_status?: string; batch_id?: string } | undefined;
+    const acc = this.db
+      .prepare('SELECT admission_status, batch_id FROM auth_accounts WHERE uid = ? LIMIT 1')
+      .get(uid) as { admission_status?: string; batch_id?: string } | undefined;
+    const grants = this.db
+      .prepare("SELECT feature_key, expires_at FROM access_grants WHERE user_uid = ? AND status = 'active'")
+      .all(uid) as Array<{ feature_key?: string; expires_at?: string | null }>;
+    const now = Date.now();
+    const hasGrant = grants.some((g) => !g.expires_at || Date.parse(g.expires_at) > now);
+    const isAdmitted =
+      String(stu?.admission_status || acc?.admission_status || 'Admitted') === 'Admitted';
+    const hasPaidAccess = isAdmitted && (String(stu?.fee_status || '') === 'Paid' || hasGrant);
+    return {
+      isAdmitted,
+      hasPaidAccess,
+      batchId: String(stu?.batch_id || acc?.batch_id || ''),
+    };
+  }
+
   private mapStudyMaterialRow(r: Record<string, unknown>) {
     return {
       materialId: String(r.material_id),
@@ -5812,6 +6589,7 @@ export class EriServerStore {
       batchId: String(r.batch_id || 'all'),
       subject: String(r.subject || ''),
       chapter: String(r.chapter || ''),
+      topic: String(r.topic || ''),
       materialType: (String(r.material_type || 'PDF Notes') as 'PDF Notes' | 'JPG Diagram' | 'Worksheet'),
       fileUrl: String(r.file_url || ''),
       fileDataUrl: r.file_data_url ? String(r.file_data_url) : null,
@@ -5822,6 +6600,7 @@ export class EriServerStore {
       teacherUid: r.teacher_uid ? String(r.teacher_uid) : null,
       teacherName: String(r.teacher_name || 'ERI Faculty'),
       publishStatus: (String(r.publish_status || 'published') as 'published' | 'draft'),
+      accessMode: this.normalizeLmsAccessMode(r.access_mode),
       archived: Number(r.archived ?? 0) === 1,
       createdAt: String(r.created_at || ''),
       updatedAt: String(r.updated_at || ''),
@@ -5829,8 +6608,8 @@ export class EriServerStore {
   }
 
   listStudyMaterials(
-    ctx: { role: ServerRole; branchId: ServerBranchId; branchScope: ServerBranchScope },
-    filters?: { classLevel?: string; subject?: string; materialType?: string; search?: string }
+    ctx: { uid?: string; role: ServerRole; branchId: ServerBranchId; branchScope: ServerBranchScope },
+    filters?: { classLevel?: string; subject?: string; chapter?: string; topic?: string; materialType?: string; search?: string }
   ) {
     const isStaff = ctx.role === 'admin' || ctx.role === 'branch_manager' || ctx.role === 'teacher';
     const conds = ['COALESCE(archived, 0) = 0'];
@@ -5851,19 +6630,38 @@ export class EriServerStore {
       conds.push('LOWER(subject) LIKE ?');
       args.push(`%${filters.subject.trim().toLowerCase()}%`);
     }
+    if (filters?.chapter && !filters.chapter.toLowerCase().startsWith('all')) {
+      conds.push('LOWER(chapter) LIKE ?');
+      args.push(`%${filters.chapter.trim().toLowerCase()}%`);
+    }
+    if (filters?.topic && !filters.topic.toLowerCase().startsWith('all')) {
+      conds.push('LOWER(topic) LIKE ?');
+      args.push(`%${filters.topic.trim().toLowerCase()}%`);
+    }
     if (filters?.materialType && !filters.materialType.toLowerCase().startsWith('all')) {
       conds.push('material_type = ?');
       args.push(filters.materialType);
     }
     if (filters?.search?.trim()) {
       const q = `%${filters.search.trim().toLowerCase()}%`;
-      conds.push('(LOWER(title) LIKE ? OR LOWER(subject) LIKE ? OR LOWER(chapter) LIKE ? OR LOWER(teacher_name) LIKE ?)');
-      args.push(q, q, q, q);
+      conds.push('(LOWER(title) LIKE ? OR LOWER(subject) LIKE ? OR LOWER(chapter) LIKE ? OR LOWER(topic) LIKE ? OR LOWER(teacher_name) LIKE ?)');
+      args.push(q, q, q, q, q);
     }
     const rows = this.db
       .prepare(`SELECT * FROM study_materials_v2 WHERE ${conds.join(' AND ')} ORDER BY created_at DESC LIMIT 250`)
       .all(...args) as Array<Record<string, unknown>>;
-    return rows.map((r) => this.mapStudyMaterialRow(r));
+    const items = rows.map((r) => this.mapStudyMaterialRow(r));
+    if (isStaff || !ctx.uid) return items;
+
+    const ent = this.getStudentLmsEntitlement(ctx.uid);
+    return items.filter((item) => {
+      if (item.batchId !== 'all' && item.batchId && ent.batchId && item.batchId !== ent.batchId) {
+        return false;
+      }
+      if (item.accessMode === 'free') return true;
+      if (item.accessMode === 'paid') return ent.hasPaidAccess;
+      return ent.isAdmitted;
+    });
   }
 
   createStudyMaterial(
@@ -5875,6 +6673,7 @@ export class EriServerStore {
       batchId?: string;
       subject: string;
       chapter?: string;
+      topic?: string;
       materialType: 'PDF Notes' | 'JPG Diagram' | 'Worksheet';
       fileUrl?: string;
       fileDataUrl?: string | null;
@@ -5883,6 +6682,7 @@ export class EriServerStore {
       pagesLabel?: string;
       previewText?: string;
       publishStatus?: 'published' | 'draft';
+      accessMode?: 'free' | 'enrolled' | 'paid';
     },
     teacherUid: string,
     teacherName: string
@@ -5898,10 +6698,10 @@ export class EriServerStore {
     this.db
       .prepare(
         `INSERT INTO study_materials_v2 (
-          material_id, title, branch_id, class_level, board, batch_id, subject, chapter,
+          material_id, title, branch_id, class_level, board, batch_id, subject, chapter, topic,
           material_type, file_url, file_data_url, mime_type, file_size_label, pages_label,
-          preview_text, teacher_uid, teacher_name, publish_status, publish_at, archived, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`
+          preview_text, teacher_uid, teacher_name, publish_status, access_mode, publish_at, archived, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`
       )
       .run(
         materialId,
@@ -5912,6 +6712,7 @@ export class EriServerStore {
         String(input.batchId || 'all').trim().slice(0, 64),
         input.subject.trim().slice(0, 60) || 'Biology',
         String(input.chapter || '').trim().slice(0, 120),
+        String(input.topic || '').trim().slice(0, 120),
         input.materialType || 'PDF Notes',
         String(input.fileUrl || '').trim().slice(0, 500),
         safeDataUrl,
@@ -5922,6 +6723,7 @@ export class EriServerStore {
         teacherUid,
         teacherName.slice(0, 100),
         input.publishStatus === 'draft' ? 'draft' : 'published',
+        this.normalizeLmsAccessMode(input.accessMode),
         now,
         now,
         now
@@ -5937,9 +6739,12 @@ export class EriServerStore {
       classLevel: string;
       subject: string;
       chapter: string;
+      topic: string;
       materialType: 'PDF Notes' | 'JPG Diagram' | 'Worksheet';
+      fileUrl: string;
       previewText: string;
       publishStatus: 'published' | 'draft';
+      accessMode: 'free' | 'enrolled' | 'paid';
     }>
   ) {
     const row = this.db.prepare('SELECT * FROM study_materials_v2 WHERE material_id = ?').get(materialId) as
@@ -5951,8 +6756,8 @@ export class EriServerStore {
     this.db
       .prepare(
         `UPDATE study_materials_v2
-         SET title = ?, class_level = ?, subject = ?, chapter = ?, material_type = ?,
-             preview_text = ?, publish_status = ?, updated_at = ?
+         SET title = ?, class_level = ?, subject = ?, chapter = ?, topic = ?, material_type = ?,
+             file_url = ?, preview_text = ?, publish_status = ?, access_mode = ?, updated_at = ?
          WHERE material_id = ?`
       )
       .run(
@@ -5960,9 +6765,12 @@ export class EriServerStore {
         patch.classLevel ?? existing.classLevel,
         patch.subject ?? existing.subject,
         patch.chapter ?? existing.chapter,
+        patch.topic ?? existing.topic,
         patch.materialType ?? existing.materialType,
+        patch.fileUrl ?? existing.fileUrl,
         patch.previewText ?? existing.previewText,
         patch.publishStatus ?? existing.publishStatus,
+        patch.accessMode ? this.normalizeLmsAccessMode(patch.accessMode) : existing.accessMode,
         now,
         materialId
       );
@@ -6000,6 +6808,7 @@ export class EriServerStore {
       objectives,
       notesSummary: String(r.notes_summary || ''),
       publishStatus: (String(r.publish_status || 'published') as 'published' | 'draft'),
+      accessMode: this.normalizeLmsAccessMode(r.access_mode),
       archived: Number(r.archived ?? 0) === 1,
       createdAt: String(r.created_at || ''),
       updatedAt: String(r.updated_at || ''),
@@ -6011,7 +6820,7 @@ export class EriServerStore {
 
   listVideoLectures(
     userCtx: { uid: string; role: ServerRole; branchId: ServerBranchId; branchScope: ServerBranchScope },
-    filters?: { classLevel?: string; subject?: string; board?: string; search?: string }
+    filters?: { classLevel?: string; subject?: string; chapter?: string; topic?: string; board?: string; search?: string }
   ) {
     const isStaff = userCtx.role === 'admin' || userCtx.role === 'branch_manager' || userCtx.role === 'teacher';
     const conds = ['COALESCE(archived, 0) = 0'];
@@ -6032,14 +6841,22 @@ export class EriServerStore {
       conds.push('LOWER(subject) LIKE ?');
       args.push(`%${filters.subject.trim().toLowerCase()}%`);
     }
+    if (filters?.chapter && !filters.chapter.toLowerCase().startsWith('all')) {
+      conds.push('LOWER(chapter) LIKE ?');
+      args.push(`%${filters.chapter.trim().toLowerCase()}%`);
+    }
+    if (filters?.topic && !filters.topic.toLowerCase().startsWith('all')) {
+      conds.push('LOWER(topic) LIKE ?');
+      args.push(`%${filters.topic.trim().toLowerCase()}%`);
+    }
     if (filters?.board && !filters.board.toLowerCase().startsWith('all')) {
       conds.push('LOWER(board) LIKE ?');
       args.push(`%${filters.board.trim().toLowerCase()}%`);
     }
     if (filters?.search?.trim()) {
       const q = `%${filters.search.trim().toLowerCase()}%`;
-      conds.push('(LOWER(title) LIKE ? OR LOWER(chapter) LIKE ? OR LOWER(teacher_name) LIKE ?)');
-      args.push(q, q, q);
+      conds.push('(LOWER(title) LIKE ? OR LOWER(chapter) LIKE ? OR LOWER(topic) LIKE ? OR LOWER(teacher_name) LIKE ?)');
+      args.push(q, q, q, q);
     }
     const rows = this.db
       .prepare(`SELECT * FROM video_lectures_v2 WHERE ${conds.join(' AND ')} ORDER BY created_at DESC LIMIT 200`)
@@ -6048,7 +6865,18 @@ export class EriServerStore {
       .prepare('SELECT video_id, progress_pct, bookmarked, notes FROM video_progress_v2 WHERE user_uid = ?')
       .all(userCtx.uid) as Array<{ video_id: string; progress_pct: number; bookmarked: number; notes: string }>;
     const progMap = new Map(progRows.map((p) => [p.video_id, p]));
-    return rows.map((r) => this.mapVideoLectureRow(r, progMap.get(String(r.video_id))));
+    const items = rows.map((r) => this.mapVideoLectureRow(r, progMap.get(String(r.video_id))));
+    if (isStaff) return items;
+
+    const ent = this.getStudentLmsEntitlement(userCtx.uid);
+    return items.filter((item) => {
+      if (item.batchId !== 'all' && item.batchId && ent.batchId && item.batchId !== ent.batchId) {
+        return false;
+      }
+      if (item.accessMode === 'free') return true;
+      if (item.accessMode === 'paid') return ent.hasPaidAccess;
+      return ent.isAdmitted;
+    });
   }
 
   createVideoLecture(
@@ -6068,6 +6896,7 @@ export class EriServerStore {
       objectives?: string[];
       notesSummary?: string;
       publishStatus?: 'published' | 'draft';
+      accessMode?: 'free' | 'enrolled' | 'paid';
     },
     teacherUid: string,
     defaultTeacherName: string
@@ -6079,8 +6908,8 @@ export class EriServerStore {
         `INSERT INTO video_lectures_v2 (
           video_id, title, branch_id, class_level, board, batch_id, subject, chapter, topic,
           teacher_name, teacher_uid, duration, video_url, thumbnail_url, objectives_json, notes_summary,
-          publish_status, archived, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`
+          publish_status, access_mode, archived, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`
       )
       .run(
         videoId,
@@ -6100,11 +6929,62 @@ export class EriServerStore {
         JSON.stringify(Array.isArray(input.objectives) ? input.objectives.map(String).slice(0, 10) : []),
         String(input.notesSummary || '').trim().slice(0, 1500),
         input.publishStatus === 'draft' ? 'draft' : 'published',
+        this.normalizeLmsAccessMode(input.accessMode),
         now,
         now
       );
     const row = this.db.prepare('SELECT * FROM video_lectures_v2 WHERE video_id = ?').get(videoId) as Record<string, unknown>;
     return this.mapVideoLectureRow(row);
+  }
+
+  updateVideoLecture(
+    videoId: string,
+    patch: Partial<{
+      title: string;
+      classLevel: string;
+      board: string;
+      subject: string;
+      chapter: string;
+      topic: string;
+      duration: string;
+      videoUrl: string;
+      thumbnailUrl: string;
+      notesSummary: string;
+      publishStatus: 'published' | 'draft';
+      accessMode: 'free' | 'enrolled' | 'paid';
+    }>
+  ) {
+    const row = this.db.prepare('SELECT * FROM video_lectures_v2 WHERE video_id = ?').get(videoId) as
+      | Record<string, unknown>
+      | undefined;
+    if (!row) return null;
+    const existing = this.mapVideoLectureRow(row);
+    const now = this.nowIso();
+    this.db
+      .prepare(
+        `UPDATE video_lectures_v2
+         SET title = ?, class_level = ?, board = ?, subject = ?, chapter = ?, topic = ?, duration = ?,
+             video_url = ?, thumbnail_url = ?, notes_summary = ?, publish_status = ?, access_mode = ?, updated_at = ?
+         WHERE video_id = ?`
+      )
+      .run(
+        patch.title ?? existing.title,
+        patch.classLevel ?? existing.classLevel,
+        patch.board ?? existing.board,
+        patch.subject ?? existing.subject,
+        patch.chapter ?? existing.chapter,
+        patch.topic ?? existing.topic,
+        patch.duration ?? existing.duration,
+        patch.videoUrl ?? existing.videoUrl,
+        patch.thumbnailUrl ?? existing.thumbnailUrl,
+        patch.notesSummary ?? existing.notesSummary,
+        patch.publishStatus ?? existing.publishStatus,
+        patch.accessMode ? this.normalizeLmsAccessMode(patch.accessMode) : existing.accessMode,
+        now,
+        videoId
+      );
+    const updated = this.db.prepare('SELECT * FROM video_lectures_v2 WHERE video_id = ?').get(videoId) as Record<string, unknown>;
+    return this.mapVideoLectureRow(updated);
   }
 
   deleteVideoLecture(videoId: string): boolean {

@@ -53,6 +53,7 @@ import {
   savePricingPlanToFirestore,
   saveQuestionToBank,
   saveSimulationToFirestore,
+  saveStudentToFirestore,
   saveStudentVideoProgressToFirestore,
   saveStudyMaterialToFirestore,
   seedInstituteDatabase,
@@ -383,6 +384,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             phoneVerified: Boolean(row.phone_verified),
             emailVerified: Boolean(row.email_verified),
             guardian: String(row.guardian_name || 'Parent / Guardian'),
+            motherName: row.mother_name ? String(row.mother_name) : undefined,
+            dob: row.dob ? String(row.dob) : undefined,
+            gender: row.gender ? String(row.gender) : undefined,
+            address: row.address ? String(row.address) : undefined,
+            admissionDate: row.admission_date ? String(row.admission_date) : undefined,
+            assignedTeacherUid: row.assigned_teacher_uid ? String(row.assigned_teacher_uid) : null,
             phone: String(row.phone_e164 || ''),
             attendance: '100%',
             feeStatus,
@@ -901,6 +908,40 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const createStudent: typeof createAdminStudentApi = async (payload) => {
     const res = await createAdminStudentApi(payload);
+    if (firebaseUser && currentUser) {
+      const branchLabel: StudentRecord['branch'] =
+        payload.branchId === 'allalpatti'
+          ? 'Allalpatti Branch'
+          : payload.branchId === 'online-global'
+          ? 'Global Online'
+          : 'Sobhan Branch';
+      const netAmount = Math.max(0, Number(payload.feeAmount || 0) - Number(payload.discountAmount || 0));
+      const paidAmount = Math.max(0, Number(payload.paidAmount || 0));
+      const dueAmount = Math.max(0, netAmount - paidAmount);
+      void saveStudentToFirestore(
+        {
+          id: res.studentId,
+          uid: res.uid,
+          admissionNumber: res.admissionNumber || undefined,
+          rollNo: res.studentId,
+          name: payload.fullName,
+          classLevel: payload.classId,
+          batch: payload.batchId,
+          branch: branchLabel,
+          branchId: payload.branchId,
+          curriculum: payload.board?.toUpperCase().includes('IGCSE') ? 'igcse' : 'cbse',
+          enrollmentStatus: 'enrolled',
+          guardian: payload.guardianName || 'Parent / Guardian',
+          phone: payload.phoneNumber,
+          attendance: '100%',
+          feeStatus: dueAmount <= 0 && netAmount > 0 ? 'Paid' : paidAmount > 0 ? 'Partial' : 'Unpaid',
+          feeAmount: netAmount,
+          feePaid: paidAmount,
+          feeDue: dueAmount,
+        },
+        currentUser.uid
+      );
+    }
     await refreshAdminInbox();
     return res;
   };

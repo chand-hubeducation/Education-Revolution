@@ -12,7 +12,9 @@ import {
   deleteAdminStudentApi,
   deleteBatchApi,
   dispatchWhatsAppMessage,
+  fetchAdminTeachers,
   rejectAdminAdmission,
+  transferStudentBranchApi,
   updateAdminEnquiryApi,
   updateAdminStudent,
   updateBatchApi,
@@ -24,7 +26,10 @@ import {
   BranchId,
   EnquiryCrmStatus,
   EnquiryRecordItem,
+  StudentRecord,
+  TeacherAccountSummary,
 } from '../types';
+import { downloadCsvFile } from '../utils/csvExport';
 
 type ManagementTab = 'directory' | 'enquiries' | 'admissions' | 'batches' | 'audit';
 
@@ -72,11 +77,20 @@ export const StudentManagement: React.FC = () => {
   const [selectedId, setSelectedId] = useState('');
   const [waBusy, setWaBusy] = useState(false);
 
+  const [teachersList, setTeachersList] = useState<TeacherAccountSummary[]>([]);
+  const [printStudent, setPrintStudent] = useState<StudentRecord | null>(null);
+
   // Add student modal & one-time credential reveal
   const [showAddModal, setShowAddModal] = useState(false);
   const [addBusy, setAddBusy] = useState(false);
   const [newName, setNewName] = useState('');
   const [newGuardian, setNewGuardian] = useState('');
+  const [newMotherName, setNewMotherName] = useState('');
+  const [newDob, setNewDob] = useState('');
+  const [newGender, setNewGender] = useState('');
+  const [newAddress, setNewAddress] = useState('');
+  const [newAdmissionDate, setNewAdmissionDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [newAssignedTeacherUid, setNewAssignedTeacherUid] = useState('');
   const [newAdmissionNumber, setNewAdmissionNumber] = useState('');
   const [newPhone, setNewPhone] = useState('');
   const [newEmail, setNewEmail] = useState('');
@@ -111,6 +125,12 @@ export const StudentManagement: React.FC = () => {
   const [editSession, setEditSession] = useState('2026-27');
   const [editBoard, setEditBoard] = useState('CBSE');
   const [editGuardian, setEditGuardian] = useState('');
+  const [editMotherName, setEditMotherName] = useState('');
+  const [editDob, setEditDob] = useState('');
+  const [editGender, setEditGender] = useState('');
+  const [editAddress, setEditAddress] = useState('');
+  const [editAdmissionDate, setEditAdmissionDate] = useState('');
+  const [editAssignedTeacherUid, setEditAssignedTeacherUid] = useState('');
   const [editDistrict, setEditDistrict] = useState('');
   const [editStateName, setEditStateName] = useState('');
   const [editAdmissionStatus, setEditAdmissionStatus] = useState<AdmissionStatus>('Admitted');
@@ -122,11 +142,19 @@ export const StudentManagement: React.FC = () => {
   );
   const [deleteStudentBusy, setDeleteStudentBusy] = useState(false);
 
+  // Super-Admin branch transfer modal
+  const [transferModalOpen, setTransferModalOpen] = useState(false);
+  const [transferBranchId, setTransferBranchId] = useState<BranchId>('sobhan');
+  const [transferBatchId, setTransferBatchId] = useState('');
+  const [transferClassId, setTransferClassId] = useState('');
+  const [transferReason, setTransferReason] = useState('');
+  const [transferBusy, setTransferBusy] = useState(false);
+
   // Enquiry CRM state
   const [crmFilter, setCrmFilter] = useState<'All' | EnquiryCrmStatus>('All');
   const [crmSearch, setCrmSearch] = useState('');
   const [crmDrafts, setCrmDrafts] = useState<
-    Record<string, { status: string; followUpDate: string; followUpNotes: string }>
+    Record<string, { status: string; followUpDate: string; followUpNotes: string; assignedToUid: string }>
   >({});
   const [crmBusyId, setCrmBusyId] = useState<string | null>(null);
   const [convertEnquiryTarget, setConvertEnquiryTarget] = useState<EnquiryRecordItem | null>(null);
@@ -189,6 +217,14 @@ export const StudentManagement: React.FC = () => {
   const selectedStudent = students.find((s) => s.id === selectedId) || filteredStudents[0] || students[0];
 
   useEffect(() => {
+    void fetchAdminTeachers()
+      .then((res) => setTeachersList(res.teachers || []))
+      .catch(() => {
+        // ignore if unavailable
+      });
+  }, [currentUser?.uid]);
+
+  useEffect(() => {
     if (!selectedStudent) return;
     setSelectedId(selectedStudent.id);
     setEditBranch(
@@ -204,6 +240,12 @@ export const StudentManagement: React.FC = () => {
     setEditSession(selectedStudent.academicSession || '2026-27');
     setEditBoard(selectedStudent.board || 'CBSE');
     setEditGuardian(selectedStudent.guardian || '');
+    setEditMotherName(selectedStudent.motherName || '');
+    setEditDob(selectedStudent.dob || '');
+    setEditGender(selectedStudent.gender || '');
+    setEditAddress(selectedStudent.address || '');
+    setEditAdmissionDate(selectedStudent.admissionDate || '');
+    setEditAssignedTeacherUid(selectedStudent.assignedTeacherUid || '');
     setEditDistrict(selectedStudent.district || '');
     setEditStateName(selectedStudent.state || '');
     setEditAdmissionStatus(selectedStudent.admissionStatus || 'Admitted');
@@ -234,6 +276,12 @@ export const StudentManagement: React.FC = () => {
       const res = await createStudent({
         fullName: newName.trim(),
         guardianName: newGuardian.trim() || 'Parent / Guardian',
+        motherName: newMotherName.trim() || undefined,
+        dob: newDob.trim() || undefined,
+        gender: newGender.trim() || undefined,
+        address: newAddress.trim() || undefined,
+        admissionDate: newAdmissionDate.trim() || undefined,
+        assignedTeacherUid: newAssignedTeacherUid || null,
         admissionNumber: newAdmissionNumber.trim() || undefined,
         phoneNumber: newPhone.trim(),
         email: newEmail.trim(),
@@ -264,6 +312,11 @@ export const StudentManagement: React.FC = () => {
       });
       setNewName('');
       setNewGuardian('');
+      setNewMotherName('');
+      setNewDob('');
+      setNewGender('');
+      setNewAddress('');
+      setNewAssignedTeacherUid('');
       setNewAdmissionNumber('');
       setNewPhone('');
       setNewEmail('');
@@ -299,6 +352,12 @@ export const StudentManagement: React.FC = () => {
         academicSession: editSession,
         board: editBoard,
         guardianName: editGuardian.trim() || undefined,
+        motherName: editMotherName.trim() || undefined,
+        dob: editDob.trim() || undefined,
+        gender: editGender.trim() || undefined,
+        address: editAddress.trim() || undefined,
+        admissionDate: editAdmissionDate.trim() || undefined,
+        assignedTeacherUid: editAssignedTeacherUid || null,
         district: editDistrict.trim() || undefined,
         state: editStateName.trim() || undefined,
         admissionStatus: targetAdmissionStatus,
@@ -354,6 +413,7 @@ export const StudentManagement: React.FC = () => {
       status: enq.admissionStatus || 'New',
       followUpDate: enq.followUpDate || '',
       followUpNotes: enq.followUpNotes || '',
+      assignedToUid: enq.assignedToUid || '',
     };
 
   const handleSaveCrmEnquiry = async (enq: EnquiryRecordItem) => {
@@ -364,6 +424,7 @@ export const StudentManagement: React.FC = () => {
         admissionStatus: draft.status,
         followUpDate: draft.followUpDate || null,
         followUpNotes: draft.followUpNotes || null,
+        assignedToUid: draft.assignedToUid || null,
       });
       await refreshAdminInbox({ includeArchivedStudents: includeArchived, includeArchivedBatches: includeArchived });
       showToast(`Saved CRM follow-up for ${enq.studentName}.`);
@@ -372,6 +433,97 @@ export const StudentManagement: React.FC = () => {
     } finally {
       setCrmBusyId(null);
     }
+  };
+
+  const handleExportStudentsCsv = () => {
+    downloadCsvFile(
+      `eri-students-${new Date().toISOString().slice(0, 10)}.csv`,
+      [
+        { key: 'studentId', label: 'Student ID' },
+        { key: 'admissionNo', label: 'Admission No' },
+        { key: 'name', label: 'Full Name' },
+        { key: 'classLevel', label: 'Class' },
+        { key: 'batch', label: 'Batch' },
+        { key: 'branch', label: 'Branch' },
+        { key: 'board', label: 'Board' },
+        { key: 'guardian', label: 'Guardian' },
+        { key: 'motherName', label: 'Mother Name' },
+        { key: 'dob', label: 'DOB' },
+        { key: 'gender', label: 'Gender' },
+        { key: 'phone', label: 'Phone' },
+        { key: 'email', label: 'Email' },
+        { key: 'address', label: 'Address' },
+        { key: 'admissionDate', label: 'Admission Date' },
+        { key: 'admissionStatus', label: 'Admission Status' },
+        { key: 'feeAmount', label: 'Fee Amount' },
+        { key: 'feePaid', label: 'Fee Paid' },
+        { key: 'feeDue', label: 'Fee Due' },
+        { key: 'feeStatus', label: 'Fee Status' },
+      ],
+      filteredStudents.map((s) => ({
+        studentId: s.id,
+        admissionNo: s.admissionNumber || '',
+        name: s.name,
+        classLevel: s.classLevel,
+        batch: s.batch,
+        branch: s.branch,
+        board: s.board || s.curriculum || '',
+        guardian: s.guardian,
+        motherName: s.motherName || '',
+        dob: s.dob || '',
+        gender: s.gender || '',
+        phone: s.phone,
+        email: s.email || '',
+        address: s.address || [s.district, s.state, s.city, s.country].filter(Boolean).join(', '),
+        admissionDate: s.admissionDate || '',
+        admissionStatus: s.admissionStatus || 'Admitted',
+        feeAmount: s.feeAmount,
+        feePaid: s.feePaid,
+        feeDue: s.feeDue,
+        feeStatus: s.feeStatus,
+      }))
+    );
+    showToast(`Exported ${filteredStudents.length} student record(s) to CSV.`);
+  };
+
+  const handleExportEnquiriesCsv = () => {
+    downloadCsvFile(
+      `eri-enquiries-${new Date().toISOString().slice(0, 10)}.csv`,
+      [
+        { key: 'enquiryId', label: 'Enquiry ID' },
+        { key: 'studentName', label: 'Student Name' },
+        { key: 'guardianName', label: 'Guardian' },
+        { key: 'phone', label: 'Phone' },
+        { key: 'email', label: 'Email' },
+        { key: 'program', label: 'Program' },
+        { key: 'board', label: 'Board' },
+        { key: 'branchName', label: 'Branch' },
+        { key: 'studyMode', label: 'Mode' },
+        { key: 'admissionStatus', label: 'Status' },
+        { key: 'followUpDate', label: 'Follow-up Date' },
+        { key: 'assignedCounsellor', label: 'Assigned Counsellor' },
+        { key: 'notes', label: 'Notes' },
+        { key: 'createdAt', label: 'Created At' },
+      ],
+      filteredEnquiries.map((enq) => ({
+        enquiryId: enq.enquiryId,
+        studentName: enq.studentName,
+        guardianName: enq.guardianName || '',
+        phone: enq.phone,
+        email: enq.email || '',
+        program: enq.program,
+        board: enq.board || '',
+        branchName: enq.branchName,
+        studyMode: enq.studyMode,
+        admissionStatus: enq.admissionStatus,
+        followUpDate: enq.followUpDate || '',
+        assignedCounsellor:
+          teachersList.find((t) => t.uid === enq.assignedToUid)?.displayName || enq.assignedToUid || '',
+        notes: enq.followUpNotes || '',
+        createdAt: enq.createdAt,
+      }))
+    );
+    showToast(`Exported ${filteredEnquiries.length} enquiry record(s) to CSV.`);
   };
 
   const handleConfirmConvertEnquiry = async () => {
@@ -634,6 +786,14 @@ export const StudentManagement: React.FC = () => {
                 </option>
               ))}
             </select>
+            <button
+              type="button"
+              onClick={handleExportStudentsCsv}
+              className="min-h-[44px] px-3.5 rounded-lg border border-light-outline-variant bg-light-surface text-xs font-semibold text-light-primary hover:bg-light-surface-container inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <span className="material-symbols-outlined text-base">download</span>
+              <span>Export CSV</span>
+            </button>
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
@@ -773,6 +933,32 @@ export const StudentManagement: React.FC = () => {
                     <span className="text-light-on-surface-variant">Parent / Guardian</span>
                     <span className="font-semibold text-light-primary">{selectedStudent.guardian}</span>
                   </div>
+                  {selectedStudent.motherName && (
+                    <div className="flex justify-between gap-2">
+                      <span className="text-light-on-surface-variant">Mother&apos;s Name</span>
+                      <span className="font-semibold text-light-primary">{selectedStudent.motherName}</span>
+                    </div>
+                  )}
+                  {(selectedStudent.dob || selectedStudent.gender) && (
+                    <div className="flex justify-between gap-2">
+                      <span className="text-light-on-surface-variant">DOB / Gender</span>
+                      <span className="font-semibold text-light-primary">
+                        {[selectedStudent.dob, selectedStudent.gender].filter(Boolean).join(' • ')}
+                      </span>
+                    </div>
+                  )}
+                  {selectedStudent.admissionDate && (
+                    <div className="flex justify-between gap-2">
+                      <span className="text-light-on-surface-variant">Admission Date</span>
+                      <span className="font-mono text-light-primary">{selectedStudent.admissionDate}</span>
+                    </div>
+                  )}
+                  {selectedStudent.address && (
+                    <div className="flex justify-between gap-2">
+                      <span className="text-light-on-surface-variant shrink-0">Address</span>
+                      <span className="text-right text-light-primary">{selectedStudent.address}</span>
+                    </div>
+                  )}
                   <div className="flex justify-between gap-2">
                     <span className="text-light-on-surface-variant">Contact</span>
                     <span className="font-mono text-light-primary">{selectedStudent.phone || selectedStudent.email}</span>
@@ -877,12 +1063,79 @@ export const StudentManagement: React.FC = () => {
                       />
                     </div>
                   </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="block font-semibold mb-1">Father / Guardian Name</label>
+                      <input
+                        type="text"
+                        value={editGuardian}
+                        onChange={(e) => setEditGuardian(e.target.value)}
+                        className="w-full min-h-[38px] px-2.5 rounded-lg border border-light-outline-variant bg-light-surface"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold mb-1">Mother&apos;s Name</label>
+                      <input
+                        type="text"
+                        value={editMotherName}
+                        onChange={(e) => setEditMotherName(e.target.value)}
+                        className="w-full min-h-[38px] px-2.5 rounded-lg border border-light-outline-variant bg-light-surface"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold mb-1">Date of Birth</label>
+                      <input
+                        type="date"
+                        value={editDob}
+                        onChange={(e) => setEditDob(e.target.value)}
+                        className="w-full min-h-[38px] px-2 rounded-lg border border-light-outline-variant bg-light-surface"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold mb-1">Gender</label>
+                      <select
+                        value={editGender}
+                        onChange={(e) => setEditGender(e.target.value)}
+                        className="w-full min-h-[38px] px-2 rounded-lg border border-light-outline-variant bg-light-surface"
+                      >
+                        <option value="">Select</option>
+                        <option value="Male">Male</option>
+                        <option value="Female">Female</option>
+                        <option value="Other">Other</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block font-semibold mb-1">Admission Date</label>
+                      <input
+                        type="date"
+                        value={editAdmissionDate}
+                        onChange={(e) => setEditAdmissionDate(e.target.value)}
+                        className="w-full min-h-[38px] px-2 rounded-lg border border-light-outline-variant bg-light-surface"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold mb-1">Assigned Faculty</label>
+                      <select
+                        value={editAssignedTeacherUid}
+                        onChange={(e) => setEditAssignedTeacherUid(e.target.value)}
+                        className="w-full min-h-[38px] px-2 rounded-lg border border-light-outline-variant bg-light-surface"
+                      >
+                        <option value="">Unassigned</option>
+                        {teachersList.map((t) => (
+                          <option key={t.uid} value={t.uid}>
+                            {t.displayName} ({t.subject || t.branchId})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
                   <div>
-                    <label className="block font-semibold mb-1">Guardian Name</label>
+                    <label className="block font-semibold mb-1">Residential Address</label>
                     <input
                       type="text"
-                      value={editGuardian}
-                      onChange={(e) => setEditGuardian(e.target.value)}
+                      value={editAddress}
+                      onChange={(e) => setEditAddress(e.target.value)}
+                      placeholder="Street, Locality, City, PIN"
                       className="w-full min-h-[38px] px-2.5 rounded-lg border border-light-outline-variant bg-light-surface"
                     />
                   </div>
@@ -908,6 +1161,22 @@ export const StudentManagement: React.FC = () => {
                       {selectedStudent.accountStatus === 'suspended' ? 'Reactivate' : 'Deactivate'}
                     </button>
                   </div>
+                  {isSuperAdmin && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTransferBranchId(editBranch);
+                        setTransferBatchId(selectedStudent.batch || '');
+                        setTransferClassId(selectedStudent.classLevel || '');
+                        setTransferReason('');
+                        setTransferModalOpen(true);
+                      }}
+                      className="w-full min-h-[38px] rounded-lg border border-light-secondary/60 text-light-secondary font-label font-semibold hover:bg-light-primary-container/25 inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <span className="material-symbols-outlined text-base">swap_horiz</span>
+                      <span>Transfer Branch (Super Admin)</span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() =>
@@ -924,6 +1193,14 @@ export const StudentManagement: React.FC = () => {
                 </div>
 
                 <div className="pt-2 flex flex-col gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setPrintStudent(selectedStudent)}
+                    className="w-full min-h-[40px] rounded-lg border border-light-primary/40 text-light-primary font-label text-xs font-semibold hover:bg-light-primary-container/25 inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <span className="material-symbols-outlined text-base">print</span>
+                    <span>Print Admission Form</span>
+                  </button>
                   <button
                     type="button"
                     onClick={() => navigate('admin-fees')}
@@ -971,13 +1248,23 @@ export const StudentManagement: React.FC = () => {
                 Track follow-up dates, counselling notes, duplicate leads, and convert enquiries into enrolled students.
               </p>
             </div>
-            <input
-              type="text"
-              value={crmSearch}
-              onChange={(e) => setCrmSearch(e.target.value)}
-              placeholder="Search name, phone, program..."
-              className="min-h-[40px] px-3 rounded-lg border border-light-outline-variant bg-light-surface text-xs min-w-52"
-            />
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                type="text"
+                value={crmSearch}
+                onChange={(e) => setCrmSearch(e.target.value)}
+                placeholder="Search name, phone, program..."
+                className="min-h-[40px] px-3 rounded-lg border border-light-outline-variant bg-light-surface text-xs min-w-52"
+              />
+              <button
+                type="button"
+                onClick={handleExportEnquiriesCsv}
+                className="min-h-[40px] px-3 rounded-lg border border-light-outline-variant bg-light-surface text-xs font-semibold text-light-primary hover:bg-light-surface-container inline-flex items-center gap-1 cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-base">download</span>
+                <span>Export CSV</span>
+              </button>
+            </div>
           </div>
 
           <div className="flex flex-wrap gap-1.5">
@@ -1133,6 +1420,24 @@ export const StudentManagement: React.FC = () => {
                         aria-label="Follow-up Date"
                         className="md:col-span-2 min-h-[38px] px-2.5 rounded-lg border border-light-outline-variant bg-white"
                       />
+                      <select
+                        value={draft.assignedToUid}
+                        onChange={(e) =>
+                          setCrmDrafts((prev) => ({
+                            ...prev,
+                            [enq.enquiryId]: { ...draft, assignedToUid: e.target.value },
+                          }))
+                        }
+                        aria-label="Assigned Counsellor"
+                        className="md:col-span-2 min-h-[38px] px-2 rounded-lg border border-light-outline-variant bg-white"
+                      >
+                        <option value="">Unassigned Counsellor</option>
+                        {teachersList.map((t) => (
+                          <option key={t.uid} value={t.uid}>
+                            {t.displayName}
+                          </option>
+                        ))}
+                      </select>
                       <input
                         type="text"
                         value={draft.followUpNotes}
@@ -1143,7 +1448,7 @@ export const StudentManagement: React.FC = () => {
                           }))
                         }
                         placeholder="Follow-up notes (counselling feedback, callback time...)"
-                        className="md:col-span-5 min-h-[38px] px-3 rounded-lg border border-light-outline-variant bg-white"
+                        className="md:col-span-3 min-h-[38px] px-3 rounded-lg border border-light-outline-variant bg-white"
                       />
                       <button
                         type="button"
@@ -1448,12 +1753,53 @@ export const StudentManagement: React.FC = () => {
                   />
                 </div>
                 <div>
-                  <label className="block font-semibold mb-1">Parent / Guardian Name</label>
+                  <label className="block font-semibold mb-1">Father / Guardian Name</label>
                   <input
                     type="text"
                     value={newGuardian}
                     onChange={(e) => setNewGuardian(e.target.value)}
-                    placeholder="Parent name"
+                    placeholder="Father / Guardian name"
+                    className="w-full min-h-[40px] px-3 rounded-lg border border-light-outline-variant"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold mb-1">Mother&apos;s Name</label>
+                  <input
+                    type="text"
+                    value={newMotherName}
+                    onChange={(e) => setNewMotherName(e.target.value)}
+                    placeholder="Mother name"
+                    className="w-full min-h-[40px] px-3 rounded-lg border border-light-outline-variant"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold mb-1">Date of Birth</label>
+                  <input
+                    type="date"
+                    value={newDob}
+                    onChange={(e) => setNewDob(e.target.value)}
+                    className="w-full min-h-[40px] px-3 rounded-lg border border-light-outline-variant"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold mb-1">Gender</label>
+                  <select
+                    value={newGender}
+                    onChange={(e) => setNewGender(e.target.value)}
+                    className="w-full min-h-[40px] px-2.5 rounded-lg border border-light-outline-variant"
+                  >
+                    <option value="">Select</option>
+                    <option value="Male">Male</option>
+                    <option value="Female">Female</option>
+                    <option value="Other">Other</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-semibold mb-1">Admission Date</label>
+                  <input
+                    type="date"
+                    value={newAdmissionDate}
+                    onChange={(e) => setNewAdmissionDate(e.target.value)}
                     className="w-full min-h-[40px] px-3 rounded-lg border border-light-outline-variant"
                   />
                 </div>
@@ -1479,14 +1825,39 @@ export const StudentManagement: React.FC = () => {
                     className="w-full min-h-[40px] px-3 rounded-lg border border-light-outline-variant"
                   />
                 </div>
-                <div className="sm:col-span-2">
-                  <label className="block font-semibold mb-1">Admission Number (Optional — Auto-generated if blank)</label>
+                <div>
+                  <label className="block font-semibold mb-1">Assigned Faculty Mentor</label>
+                  <select
+                    value={newAssignedTeacherUid}
+                    onChange={(e) => setNewAssignedTeacherUid(e.target.value)}
+                    className="w-full min-h-[40px] px-2.5 rounded-lg border border-light-outline-variant"
+                  >
+                    <option value="">Branch Faculty (Auto)</option>
+                    {teachersList.map((t) => (
+                      <option key={t.uid} value={t.uid}>
+                        {t.displayName} ({t.subject || t.branchId})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-semibold mb-1">Admission Number (Auto if blank)</label>
                   <input
                     type="text"
                     value={newAdmissionNumber}
                     onChange={(e) => setNewAdmissionNumber(e.target.value)}
-                    placeholder="e.g., ERI-ADM-2026-0142 (leave blank to auto-assign)"
+                    placeholder="ERI-ADM-2026-0142"
                     className="w-full min-h-[40px] px-3 rounded-lg border border-light-outline-variant font-mono"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="block font-semibold mb-1">Full Residential Address</label>
+                  <input
+                    type="text"
+                    value={newAddress}
+                    onChange={(e) => setNewAddress(e.target.value)}
+                    placeholder="House No, Street, Locality, PIN Code"
+                    className="w-full min-h-[40px] px-3 rounded-lg border border-light-outline-variant"
                   />
                 </div>
                 <div>
@@ -2100,6 +2471,239 @@ export const StudentManagement: React.FC = () => {
                 </button>
               )}
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* 9. Branded Printable Admission Form Modal */}
+      {printStudent && (
+        <div className="fixed inset-0 z-50 bg-black/65 flex items-center justify-center p-4 overflow-y-auto print:static print:bg-white print:p-0">
+          <div className="w-full max-w-2xl rounded-2xl bg-white text-slate-900 p-6 sm:p-8 space-y-5 shadow-2xl print:shadow-none print:rounded-none">
+            <div className="flex items-start justify-between gap-4 border-b-2 border-light-primary pb-4">
+              <div className="flex items-center gap-3">
+                <img src={IMAGES.logo} alt="ERI Logo" className="w-12 h-12 rounded-xl object-contain border border-slate-200 p-1" />
+                <div>
+                  <h3 className="font-display text-lg font-bold text-light-primary">
+                    EDUCATION REVOLUTION INSTITUTE
+                  </h3>
+                  <p className="text-[11px] font-semibold text-slate-600">
+                    Shape Your Future Today • Official Student Admission Form
+                  </p>
+                </div>
+              </div>
+              <div className="text-right font-mono text-[11px]">
+                <p className="font-bold text-light-primary">{printStudent.admissionNumber || printStudent.rollNo}</p>
+                <p className="text-slate-500">Student ID: {printStudent.id}</p>
+                <p className="text-slate-500">Session: {printStudent.academicSession || '2026-27'}</p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-x-6 gap-y-2.5 text-xs">
+              <div>
+                <span className="text-slate-500 block text-[10px] uppercase">Student Full Name</span>
+                <span className="font-bold text-slate-900">{printStudent.name}</span>
+              </div>
+              <div>
+                <span className="text-slate-500 block text-[10px] uppercase">Campus Branch</span>
+                <span className="font-semibold text-slate-900">{printStudent.branch}</span>
+              </div>
+              <div>
+                <span className="text-slate-500 block text-[10px] uppercase">Father / Guardian Name</span>
+                <span className="font-semibold text-slate-900">{printStudent.guardian}</span>
+              </div>
+              <div>
+                <span className="text-slate-500 block text-[10px] uppercase">Mother&apos;s Name</span>
+                <span className="font-semibold text-slate-900">{printStudent.motherName || '—'}</span>
+              </div>
+              <div>
+                <span className="text-slate-500 block text-[10px] uppercase">Date of Birth / Gender</span>
+                <span className="font-semibold text-slate-900">
+                  {[printStudent.dob || '—', printStudent.gender || '—'].join(' / ')}
+                </span>
+              </div>
+              <div>
+                <span className="text-slate-500 block text-[10px] uppercase">Admission Date</span>
+                <span className="font-mono font-semibold text-slate-900">{printStudent.admissionDate || '—'}</span>
+              </div>
+              <div>
+                <span className="text-slate-500 block text-[10px] uppercase">Class / Batch / Board</span>
+                <span className="font-semibold text-slate-900">
+                  {printStudent.classLevel} • {printStudent.batch} • {printStudent.board || 'CBSE'}
+                </span>
+              </div>
+              <div>
+                <span className="text-slate-500 block text-[10px] uppercase">Registered Mobile &amp; Email</span>
+                <span className="font-mono text-slate-900">
+                  {printStudent.phone} {printStudent.email ? `• ${printStudent.email}` : ''}
+                </span>
+              </div>
+              <div className="col-span-2">
+                <span className="text-slate-500 block text-[10px] uppercase">Address</span>
+                <span className="text-slate-900">
+                  {printStudent.address ||
+                    [printStudent.district, printStudent.state, printStudent.city, printStudent.country]
+                      .filter(Boolean)
+                      .join(', ') ||
+                    '—'}
+                </span>
+              </div>
+              {printStudent.subjects && printStudent.subjects.length > 0 && (
+                <div className="col-span-2">
+                  <span className="text-slate-500 block text-[10px] uppercase">Enrolled Subjects</span>
+                  <span className="font-semibold text-slate-900">{printStudent.subjects.join(', ')}</span>
+                </div>
+              )}
+            </div>
+
+            <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 grid grid-cols-3 gap-3 text-xs">
+              <div>
+                <span className="text-[10px] text-slate-500 uppercase block">Total Fee</span>
+                <span className="font-mono font-bold">₹{printStudent.feeAmount.toLocaleString('en-IN')}</span>
+              </div>
+              <div>
+                <span className="text-[10px] text-slate-500 uppercase block">Paid</span>
+                <span className="font-mono font-bold text-emerald-700">₹{printStudent.feePaid.toLocaleString('en-IN')}</span>
+              </div>
+              <div>
+                <span className="text-[10px] text-slate-500 uppercase block">Balance Due</span>
+                <span className="font-mono font-bold text-amber-700">₹{printStudent.feeDue.toLocaleString('en-IN')}</span>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-8 pt-6 text-[11px] text-slate-600">
+              <div className="border-t border-slate-400 pt-1.5 text-center">Parent / Student Signature</div>
+              <div className="border-t border-slate-400 pt-1.5 text-center">Authorized Institute Signatory</div>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2 print:hidden">
+              <button
+                type="button"
+                onClick={() => setPrintStudent(null)}
+                className="px-4 min-h-[38px] rounded-lg border border-slate-300 text-xs font-semibold cursor-pointer"
+              >
+                Close
+              </button>
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="px-4 min-h-[38px] rounded-lg bg-light-primary text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-base">print</span>
+                <span>Print Admission Form</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 10. Super-Admin Student Branch Transfer Modal */}
+      {transferModalOpen && selectedStudent && isSuperAdmin && (
+        <div className="fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-4">
+          <div className="w-full max-w-md rounded-2xl bg-light-surface-container-lowest p-5 space-y-4 shadow-2xl">
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="font-display text-lg text-light-primary">Transfer Student Branch</h3>
+                <p className="text-[11px] text-light-on-surface-variant">
+                  Move {selectedStudent.name} ({selectedStudent.rollNo}) while preserving full attendance and fee history.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setTransferModalOpen(false)}
+                className="p-1 text-light-outline hover:text-light-primary cursor-pointer"
+              >
+                <span className="material-symbols-outlined">close</span>
+              </button>
+            </div>
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                setTransferBusy(true);
+                try {
+                  const res = await transferStudentBranchApi(selectedStudent.id, {
+                    targetBranchId: transferBranchId,
+                    targetBatchId: transferBatchId.trim() || undefined,
+                    targetClassId: transferClassId.trim() || undefined,
+                    reason: transferReason.trim() || undefined,
+                  });
+                  setEditBranch(res.toBranchId);
+                  setEditBatch(res.batchId);
+                  setEditClass(res.classId);
+                  await refreshAdminInbox({
+                    includeArchivedStudents: includeArchived,
+                    includeArchivedBatches: includeArchived,
+                  });
+                  setTransferModalOpen(false);
+                  showToast(`Transferred ${selectedStudent.name} to ${res.toBranchId}. Historical records preserved.`);
+                } catch (err) {
+                  showToast(err instanceof Error ? err.message : 'Unable to transfer student.');
+                } finally {
+                  setTransferBusy(false);
+                }
+              }}
+              className="space-y-3 text-xs"
+            >
+              <div>
+                <label className="block font-semibold mb-1">Target Campus Branch</label>
+                <select
+                  value={transferBranchId}
+                  onChange={(e) => setTransferBranchId(e.target.value as BranchId)}
+                  className="w-full h-9 px-2.5 rounded-lg border border-light-outline-variant bg-light-surface"
+                >
+                  <option value="sobhan">Sobhan Branch (HQ)</option>
+                  <option value="allalpatti">Allalpatti Branch</option>
+                  <option value="online-global">Online Global Wing</option>
+                </select>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block font-semibold mb-1">Target Class (optional)</label>
+                  <input
+                    type="text"
+                    value={transferClassId}
+                    onChange={(e) => setTransferClassId(e.target.value)}
+                    placeholder={selectedStudent.classLevel}
+                    className="w-full h-9 px-2.5 rounded-lg border border-light-outline-variant bg-light-surface"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold mb-1">Target Batch (optional)</label>
+                  <input
+                    type="text"
+                    value={transferBatchId}
+                    onChange={(e) => setTransferBatchId(e.target.value)}
+                    placeholder={selectedStudent.batch}
+                    className="w-full h-9 px-2.5 rounded-lg border border-light-outline-variant bg-light-surface"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block font-semibold mb-1">Transfer Reason (Audit Log)</label>
+                <input
+                  type="text"
+                  value={transferReason}
+                  onChange={(e) => setTransferReason(e.target.value)}
+                  placeholder="e.g., Family relocation to Allalpatti"
+                  className="w-full h-9 px-2.5 rounded-lg border border-light-outline-variant bg-light-surface"
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setTransferModalOpen(false)}
+                  className="px-4 h-9 rounded-lg border border-light-outline-variant font-semibold cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={transferBusy}
+                  className="px-4 h-9 rounded-lg bg-light-primary text-light-on-primary font-semibold disabled:opacity-60 cursor-pointer"
+                >
+                  {transferBusy ? 'Transferring...' : 'Confirm Branch Transfer'}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

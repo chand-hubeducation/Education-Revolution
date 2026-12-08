@@ -8,7 +8,7 @@ import {
   getConfiguredSessionSecret,
   getDefaultPermissionsForRole,
   hashOtpCode,
-  hashPasswordArgon2id,
+  hashPasswordPbkdf2,
   isEmailNotificationConfigured,
   isEmailOtpConfigured,
   maskEmailAddress,
@@ -46,6 +46,8 @@ import {
   ServerBranchScope,
   ServerRole,
 } from '../_lib/types';
+import { validateTimetableTimes } from '../../shared/timetableUtils';
+import { resolveAnalyticsDateWindow } from '../../shared/analyticsUtils';
 
 interface AuthenticatedContext {
   uid: string;
@@ -189,7 +191,7 @@ function toSafeBranch(raw: string | undefined): ServerBranchId {
 function isSafePublicUrlOrAssetPath(raw: string): boolean {
   const val = raw.trim();
   if (!val) return true;
-  if (val.startsWith('/assets/') || val.startsWith('/uploads/')) {
+  if (val.startsWith('/assets/') || val.startsWith('/uploads/') || val.startsWith('/api/media/')) {
     return !val.includes('..');
   }
   if (/^data:image\/(?:png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/i.test(val)) {
@@ -203,6 +205,85 @@ function isSafePublicUrlOrAssetPath(raw: string): boolean {
   }
 }
 
+const CF_ALLOWED_MEDIA_SPECS: Record<string, { ext: string; folder: 'videos' | 'materials' | 'thumbnails'; maxBytes: number }> = {
+  'video/mp4': { ext: 'mp4', folder: 'videos', maxBytes: 500 * 1024 * 1024 },
+  'video/webm': { ext: 'webm', folder: 'videos', maxBytes: 500 * 1024 * 1024 },
+  'video/quicktime': { ext: 'mov', folder: 'videos', maxBytes: 500 * 1024 * 1024 },
+  'image/jpeg': { ext: 'jpg', folder: 'thumbnails', maxBytes: 5 * 1024 * 1024 },
+  'image/jpg': { ext: 'jpg', folder: 'thumbnails', maxBytes: 5 * 1024 * 1024 },
+  'image/png': { ext: 'png', folder: 'thumbnails', maxBytes: 5 * 1024 * 1024 },
+  'image/webp': { ext: 'webp', folder: 'thumbnails', maxBytes: 5 * 1024 * 1024 },
+  'application/pdf': { ext: 'pdf', folder: 'materials', maxBytes: 25 * 1024 * 1024 },
+};
+
+const CF_MEDIA_EXT_TO_MIME: Record<string, string> = {
+  mp4: 'video/mp4',
+  webm: 'video/webm',
+  mov: 'video/quicktime',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  png: 'image/png',
+  webp: 'image/webp',
+  pdf: 'application/pdf',
+};
+
+function resolveCfMediaSpec(rawMime: string, rawFileName: string, requestedFolder?: string) {
+  const cleanMime = rawMime.split(';')[0].trim().toLowerCase();
+  const cleanName = String(rawFileName || '').trim();
+  const nameExt = cleanName.includes('.') ? cleanName.split('.').pop()!.toLowerCase().replace(/[^a-z0-9]/g, '') : '';
+  if (nameExt && ['svg', 'html', 'htm', 'js', 'mjs', 'cjs', 'exe', 'sh', 'php'].includes(nameExt)) {
+    return null;
+  }
+  const spec = CF_ALLOWED_MEDIA_SPECS[cleanMime];
+  if (!spec) return null;
+  if (nameExt) {
+    const extMime = CF_MEDIA_EXT_TO_MIME[nameExt];
+    if (!extMime) return null;
+    if (extMime.split('/')[0] !== cleanMime.split('/')[0]) return null;
+  }
+  const folder: 'videos' | 'materials' | 'thumbnails' =
+    requestedFolder === 'videos' || requestedFolder === 'materials' || requestedFolder === 'thumbnails'
+      ? requestedFolder
+      : spec.folder;
+  return { mime: cleanMime === 'image/jpg' ? 'image/jpeg' : cleanMime, ext: spec.ext, folder, maxBytes: spec.maxBytes };
+}
+
+function parseCfHttpByteRange(
+  rangeHeader: string | null | undefined,
+  totalSize?: number
+): { kind: 'none' } | { kind: 'invalid' } | { kind: 'range'; start?: number; end?: number; suffix?: number } {
+  if (!rangeHeader) return { kind: 'none' };
+  const raw = rangeHeader.trim();
+  if (!raw.startsWith('bytes=') || raw.includes(',')) return { kind: 'invalid' };
+  const spec = raw.slice('bytes='.length).trim();
+  const dashIdx = spec.indexOf('-');
+  if (dashIdx === -1) return { kind: 'invalid' };
+  const startPart = spec.slice(0, dashIdx).trim();
+  const endPart = spec.slice(dashIdx + 1).trim();
+  if (!startPart && !endPart) return { kind: 'invalid' };
+  if (totalSize !== undefined && totalSize <= 0) return { kind: 'invalid' };
+
+  if (!startPart) {
+    const suffixLen = Number(endPart);
+    if (!Number.isInteger(suffixLen) || suffixLen <= 0) return { kind: 'invalid' };
+    if (totalSize !== undefined) {
+      const start = Math.max(0, totalSize - suffixLen);
+      return { kind: 'range', start, end: totalSize - 1 };
+    }
+    return { kind: 'range', suffix: suffixLen };
+  }
+  const start = Number(startPart);
+  const end = endPart ? Number(endPart) : undefined;
+  if (!Number.isInteger(start) || start < 0 || (end !== undefined && (!Number.isInteger(end) || start > end))) {
+    return { kind: 'invalid' };
+  }
+  if (totalSize !== undefined) {
+    if (start >= totalSize) return { kind: 'invalid' };
+    return { kind: 'range', start, end: Math.min(end ?? totalSize - 1, totalSize - 1) };
+  }
+  return { kind: 'range', start, end };
+}
+
 function sanitizeValidatedImageDataUrl(dataUrl: string): string {
   const match = dataUrl.match(/^data:(image\/(?:png|jpeg|jpg|webp));base64,([A-Za-z0-9+/=]+)$/);
   if (!match) {
@@ -214,11 +295,22 @@ function sanitizeValidatedImageDataUrl(dataUrl: string): string {
   return dataUrl;
 }
 
+function parseStringJsonArray(raw: string | null | undefined, max = 30): string[] {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.map((x) => String(x).trim()).filter(Boolean).slice(0, max) : [];
+  } catch {
+    return [];
+  }
+}
+
 function sanitizeAccount(acc: AuthAccountRow) {
+  const activationStatus = acc.activation_status || (acc.password_hash ? 'active' : 'pending_activation');
   return {
     uid: acc.uid,
     studentId: acc.student_id,
-    admissionNumber: acc.admission_number || acc.student_id || null,
+    admissionNumber: acc.admission_number || acc.student_id || '',
     displayName: acc.full_name,
     email: acc.email || '',
     phoneNumber: acc.phone_e164 || '',
@@ -234,14 +326,25 @@ function sanitizeAccount(acc: AuthAccountRow) {
     academicSession: acc.academic_session || '2026-27',
     learningMode: acc.learning_mode || '',
     guardianName: acc.guardian_name || '',
+    motherName: acc.mother_name || '',
+    dob: acc.dob || '',
+    gender: acc.gender || '',
+    address: acc.address || '',
+    admissionDate: acc.admission_date || '',
+    assignedTeacherUid: acc.assigned_teacher_uid || null,
+    qualification: acc.qualification || '',
+    joiningDate: acc.joining_date || '',
+    assignedClasses: parseStringJsonArray(acc.assigned_classes_json),
+    assignedBatches: parseStringJsonArray(acc.assigned_batches_json),
     country: acc.country || 'India',
     registrationMethod: acc.registration_method || '',
     phoneVerified: Boolean(acc.phone_verified),
     emailVerified: Boolean(acc.email_verified),
     admissionStatus: acc.admission_status,
     accountStatus: acc.account_status,
-    activationStatus: acc.activation_status || 'active',
+    activationStatus,
     activatedAt: acc.activated_at || null,
+    mustChangePassword: Boolean(acc.must_change_password),
     enrollmentStatus:
       acc.admission_status === 'Admitted'
         ? 'enrolled'
@@ -249,6 +352,15 @@ function sanitizeAccount(acc: AuthAccountRow) {
         ? 'suspended'
         : 'pending_review',
     timezone: acc.branch_id === 'online-global' ? 'GST' : 'IST',
+  };
+}
+
+function sanitizeStaffAccountForAdmin(acc: AuthAccountRow) {
+  return {
+    ...sanitizeAccount(acc),
+    salary: typeof acc.salary === 'number' ? acc.salary : null,
+    hasPasswordSet: Boolean(acc.password_hash),
+    passwordUpdatedAt: acc.password_updated_at || null,
   };
 }
 
@@ -686,6 +798,114 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
         initialized,
         countryCode: '+91',
         maskedMobile: maskPhoneNumber(PRIMARY_ADMIN_E164),
+        maskedAdminEmail: maskEmailAddress(BOOTSTRAP_ADMIN_EMAIL),
+        requiresVerification: true,
+        methods: {
+          emailOtp: isEmailOtpConfigured(env),
+          bootstrapKey: Boolean(env.ADMIN_BOOTSTRAP_KEY?.trim()),
+          googleBootstrap: true,
+        },
+      });
+    }
+
+    if (method === 'POST' && path === '/api/auth/admin/setup/request-otp') {
+      const limited = await rateLimitOrRespond(req, env, 'admin_setup_otp', 5, 15 * 60 * 1000);
+      if (limited) return limited;
+      const dbStore = await requireDb();
+      const { phoneNumber, countryCode = '+91' } = await readJsonBody<{
+        phoneNumber?: string;
+        countryCode?: string;
+      }>(req);
+
+      const normalized = normalizePhoneNumber(countryCode, String(phoneNumber || ''));
+      if (normalized.e164 !== PRIMARY_ADMIN_E164) {
+        return jsonResponse(
+          { error: 'Initial setup verification is restricted to the authorized Super Admin number.' },
+          403
+        );
+      }
+      if (await dbStore.hasInitializedAdmin(PRIMARY_ADMIN_E164)) {
+        return jsonResponse(
+          { error: 'Super Admin account is already initialized. Please sign in.' },
+          409
+        );
+      }
+      if (!isEmailOtpConfigured(env)) {
+        return jsonResponse(
+          {
+            error:
+              'Email OTP service (Resend) is not configured on the server. Use Continue with Google (educationrevolution90@gmail.com) or ADMIN_BOOTSTRAP_KEY.',
+          },
+          503
+        );
+      }
+
+      const cooldown = await dbStore.getLatestOtpCooldownRemaining(PRIMARY_ADMIN_E164, 'admin_setup');
+      if (cooldown > 0) {
+        return jsonResponse(
+          {
+            error: `Please wait ${cooldown} seconds before requesting another setup OTP.`,
+            retryAfterSec: cooldown,
+          },
+          429,
+          { 'Retry-After': String(cooldown) }
+        );
+      }
+
+      const challengeId = dbStore.generateId('otp_adm');
+      const otpCode = randomOtpCode();
+      const codeHash = await hashOtpCode(env, challengeId, otpCode);
+      const nowMs = Date.now();
+      const ipHash = (await sha256Hex(getClientIp(req))).slice(0, 24);
+
+      await dbStore.invalidateAndInsertEmailOtp({
+        challenge_id: challengeId,
+        phone_e164: PRIMARY_ADMIN_E164,
+        target_uid: 'admin_super_7319785754',
+        email: BOOTSTRAP_ADMIN_EMAIL,
+        ip_hash: ipHash,
+        purpose: 'admin_setup',
+        code_hash: codeHash,
+        provider: 'resend',
+        attempts: 0,
+        max_attempts: 5,
+        verified: 0,
+        verification_token: null,
+        used: 0,
+        resend_available_at: nowMs + 60 * 1000,
+        expires_at: nowMs + 5 * 60 * 1000,
+        created_at: nowMs,
+      });
+
+      const delivery = await sendOtpEmail(env, {
+        toEmail: BOOTSTRAP_ADMIN_EMAIL,
+        recipientName: 'ERI Super Administrator',
+        otpCode,
+        purpose: 'activation',
+        roleLabel: 'Super Admin Setup',
+      });
+      if (delivery.status !== 'sent') {
+        return jsonResponse(
+          { error: delivery.error || 'Unable to send Super Admin setup OTP email via Resend.' },
+          502
+        );
+      }
+
+      await dbStore.writeAuditLog({
+        actorUid: 'admin_super_7319785754',
+        actorRole: 'admin',
+        action: 'SUPER_ADMIN_SETUP_OTP_SENT',
+        targetPath: 'admins/admin_super_7319785754',
+        branchId: 'all',
+        details: `Sent Super Admin bootstrap OTP to ${maskEmailAddress(BOOTSTRAP_ADMIN_EMAIL)}.`,
+      });
+
+      return jsonResponse({
+        sent: true,
+        challengeId,
+        maskedEmail: maskEmailAddress(BOOTSTRAP_ADMIN_EMAIL),
+        expiresInSeconds: 300,
+        cooldownSeconds: 60,
       });
     }
 
@@ -701,12 +921,20 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
         fullName = 'ERI Super Administrator',
         password,
         confirmPassword,
+        challengeId,
+        otpCode,
+        bootstrapKey,
+        firebaseIdToken,
       } = await readJsonBody<{
         phoneNumber?: string;
         countryCode?: string;
         fullName?: string;
         password?: string;
         confirmPassword?: string;
+        challengeId?: string;
+        otpCode?: string;
+        bootstrapKey?: string;
+        firebaseIdToken?: string;
       }>(req);
 
       const normalized = normalizePhoneNumber(countryCode, String(phoneNumber || ''));
@@ -725,6 +953,56 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
           409
         );
       }
+
+      let bootstrapMethod = '';
+      const configuredKey = env.ADMIN_BOOTSTRAP_KEY?.trim() || '';
+      if (bootstrapKey?.trim() && configuredKey) {
+        if (timingSafeEqualStr(bootstrapKey.trim(), configuredKey)) {
+          bootstrapMethod = 'bootstrap_key';
+        }
+      } else if (firebaseIdToken?.trim()) {
+        try {
+          const projectId = env.FIREBASE_PROJECT_ID?.trim() || DEFAULT_FIREBASE_PROJECT_ID;
+          const decoded = await verifyFirebaseIdToken(firebaseIdToken.trim(), projectId);
+          if (decoded.email_verified && decoded.email?.toLowerCase() === BOOTSTRAP_ADMIN_EMAIL) {
+            bootstrapMethod = 'google_bootstrap';
+          }
+        } catch {
+          return jsonResponse({ error: 'Invalid or expired Google bootstrap token.' }, 403);
+        }
+      } else if (challengeId?.trim() && otpCode?.trim()) {
+        if (!/^\d{6}$/.test(otpCode.trim())) {
+          return jsonResponse({ error: 'Enter a valid 6-digit verification code.' }, 400);
+        }
+        const setupToken = generateResetToken();
+        const ver = await dbStore.verifyEmailOtpChallenge({
+          challengeId: challengeId.trim(),
+          phoneE164: PRIMARY_ADMIN_E164,
+          allowedPurposes: ['admin_setup'],
+          verifyOtpFn: (id, storedHash) => verifyOtpHash(env, id, otpCode.trim(), storedHash),
+          verificationToken: setupToken,
+        });
+        if (!ver.ok) {
+          return jsonResponse({ error: ver.error }, ver.status);
+        }
+        const consumed = await dbStore.consumeVerificationToken(setupToken, PRIMARY_ADMIN_E164, 'admin_setup');
+        if (!consumed) {
+          return jsonResponse({ error: 'Verification OTP could not be consumed. Request a new code.' }, 400);
+        }
+        bootstrapMethod = 'email_otp';
+      }
+
+      if (!bootstrapMethod) {
+        return jsonResponse(
+          {
+            error:
+              'Super Admin setup requires server verification: verify the 6-digit OTP sent to educationrevolution90@gmail.com, provide a verified Google bootstrap session, or enter the configured ADMIN_BOOTSTRAP_KEY.',
+            code: 'ADMIN_BOOTSTRAP_VERIFICATION_REQUIRED',
+          },
+          403
+        );
+      }
+
       if (!password || password !== confirmPassword) {
         return jsonResponse({ error: 'Password and Confirm Password must match.' }, 400);
       }
@@ -733,22 +1011,45 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
         return jsonResponse({ error: strength.message }, 400);
       }
 
-      const hash = await hashPasswordArgon2id(password);
+      const hash = await hashPasswordPbkdf2(password);
       const now = dbStore.nowIso();
       const uid = 'admin_super_7319785754';
       const cleanName = String(fullName || 'ERI Super Administrator').trim().slice(0, 120);
 
-      await dbStore.db
+      const insertRes = await dbStore.db
         .prepare(
           `INSERT INTO auth_accounts (
             uid, student_id, full_name, phone_e164, country_code, email, password_hash,
             role, permissions_json, branch_id, branch_scope, curriculum, registration_method,
             phone_verified, email_verified, admission_status, account_status, activation_status, activated_at,
             token_version, password_updated_at, created_at, updated_at
-          ) VALUES (?, NULL, ?, ?, '+91', ?, ?, 'admin', '["*"]', 'sobhan', 'all', 'cbse', 'admin_bootstrap', 1, 1, 'Admitted', 'active', 'active', ?, 1, ?, ?, ?)`
+          )
+          SELECT ?, NULL, ?, ?, '+91', ?, ?, 'admin', '["*"]', 'sobhan', 'all', 'cbse', ?, 1, 1, 'Admitted', 'active', 'active', ?, 1, ?, ?, ?
+          WHERE NOT EXISTS (
+            SELECT 1 FROM auth_accounts WHERE role = 'admin' AND phone_e164 = ?
+          )`
         )
-        .bind(uid, cleanName, PRIMARY_ADMIN_E164, BOOTSTRAP_ADMIN_EMAIL, hash, now, now, now, now)
+        .bind(
+          uid,
+          cleanName,
+          PRIMARY_ADMIN_E164,
+          BOOTSTRAP_ADMIN_EMAIL,
+          hash,
+          `admin_bootstrap_${bootstrapMethod}`,
+          now,
+          now,
+          now,
+          now,
+          PRIMARY_ADMIN_E164
+        )
         .run();
+
+      if (!insertRes.meta?.changes) {
+        return jsonResponse(
+          { error: 'Super Admin account is already initialized. Please sign in.' },
+          409
+        );
+      }
 
       await dbStore.writeAuditLog({
         actorUid: uid,
@@ -756,7 +1057,7 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
         action: 'SUPER_ADMIN_INITIAL_SETUP',
         targetPath: `admins/${uid}`,
         branchId: 'all',
-        details: 'Primary Super Admin (+91 ******5754) created initial Argon2id credentials.',
+        details: `Primary Super Admin (+91 ******5754) created PBKDF2-SHA256 credentials via ${bootstrapMethod}.`,
       });
 
       const token = await signSessionToken(env, {
@@ -871,7 +1172,7 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
 
       await dbStore.clearFailedLogins(account.uid);
       if (needsPasswordRehash(account.password_hash)) {
-        const upgraded = await hashPasswordArgon2id(password);
+        const upgraded = await hashPasswordPbkdf2(password);
         await dbStore.upgradePasswordHash(account.uid, upgraded);
       }
 
@@ -984,7 +1285,7 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
 
       await dbStore.clearFailedLogins(account.uid);
       if (needsPasswordRehash(account.password_hash)) {
-        const upgraded = await hashPasswordArgon2id(password);
+        const upgraded = await hashPasswordPbkdf2(password);
         await dbStore.upgradePasswordHash(account.uid, upgraded);
       }
 
@@ -1118,7 +1419,7 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
 
       await dbStore.clearFailedLogins(account.uid);
       if (needsPasswordRehash(account.password_hash)) {
-        const upgraded = await hashPasswordArgon2id(password);
+        const upgraded = await hashPasswordPbkdf2(password);
         await dbStore.upgradePasswordHash(account.uid, upgraded);
       }
 
@@ -1239,7 +1540,7 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
 
       await dbStore.clearFailedLogins(account.uid);
       if (needsPasswordRehash(account.password_hash)) {
-        const upgraded = await hashPasswordArgon2id(password);
+        const upgraded = await hashPasswordPbkdf2(password);
         await dbStore.upgradePasswordHash(account.uid, upgraded);
       }
 
@@ -1483,7 +1784,7 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
         return jsonResponse({ error: 'This account is not eligible for first-time activation.' }, 403);
       }
 
-      const hash = await hashPasswordArgon2id(password);
+      const hash = await hashPasswordPbkdf2(password);
       const now = dbStore.nowIso();
       const nextVersion = account.token_version + 1;
 
@@ -1531,7 +1832,7 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
         action: 'ACCOUNT_ACTIVATED',
         targetPath: `users/${account.uid}`,
         branchId: account.branch_id,
-        details: 'First-time account activation completed via Resend Email OTP; Argon2id password set by user.',
+        details: 'First-time account activation completed via Resend Email OTP; PBKDF2-SHA256 password set by user.',
       });
 
       const freshAccount = (await dbStore.getAccountByUid(account.uid))!;
@@ -1794,7 +2095,7 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
         return jsonResponse({ error: 'This account is not eligible for password recovery.' }, 403);
       }
 
-      const newHash = await hashPasswordArgon2id(newPassword);
+      const newHash = await hashPasswordPbkdf2(newPassword);
       const now = dbStore.nowIso();
 
       await dbStore.db
@@ -1894,7 +2195,7 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
         return jsonResponse({ error: 'Current password is incorrect.' }, 401);
       }
 
-      const newHash = await hashPasswordArgon2id(newPassword);
+      const newHash = await hashPasswordPbkdf2(newPassword);
       const now = dbStore.nowIso();
       const nextVersion = account.token_version + 1;
       await dbStore.db
@@ -2082,7 +2383,7 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
         return jsonResponse({ error: 'This account is not eligible for token-based password reset.' }, 403);
       }
 
-      const newHash = await hashPasswordArgon2id(newPassword);
+      const newHash = await hashPasswordPbkdf2(newPassword);
       const now = dbStore.nowIso();
 
       await dbStore.db.batch([
@@ -2215,7 +2516,7 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
         uid = dbStore.generateId('intl_m');
       }
 
-      const hash = await hashPasswordArgon2id(password);
+      const hash = await hashPasswordPbkdf2(password);
       const studentId = await dbStore.generateStudentId();
       const applicationId = dbStore.generateId('app');
       const now = dbStore.nowIso();
@@ -2442,7 +2743,7 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
 
       await dbStore.clearFailedLogins(account.uid);
       if (needsPasswordRehash(account.password_hash)) {
-        const upgraded = await hashPasswordArgon2id(password);
+        const upgraded = await hashPasswordPbkdf2(password);
         await dbStore.upgradePasswordHash(account.uid, upgraded);
       }
 
@@ -3393,6 +3694,14 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
 
       const fullName = String(body.fullName || '').trim();
       const guardianName = String(body.guardianName || 'Parent / Guardian').trim().slice(0, 120);
+      const motherName = body.motherName ? String(body.motherName).trim().slice(0, 120) : null;
+      const dob = body.dob ? String(body.dob).trim().slice(0, 32) : null;
+      const gender = body.gender ? String(body.gender).trim().slice(0, 24) : null;
+      const address = body.address ? String(body.address).trim().slice(0, 240) : null;
+      const admissionDate = body.admissionDate
+        ? String(body.admissionDate).trim().slice(0, 32)
+        : dbStore.nowIso().slice(0, 10);
+      const assignedTeacherUid = body.assignedTeacherUid ? String(body.assignedTeacherUid).trim().slice(0, 80) : null;
       const emailRaw = body.email ? String(body.email).trim().toLowerCase() : '';
       const phoneRaw = body.phoneNumber ? String(body.phoneNumber).trim() : '';
       const countryCode = String(body.countryCode || '+91');
@@ -3487,6 +3796,8 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
       const applicationId = dbStore.generateId('app');
       const now = dbStore.nowIso();
       const subjectDisplay = subjects.length ? subjects.join(', ').slice(0, 120) : board;
+      const ledgerId = dbStore.generateId('fee');
+      const receiptNo = clampedPaid > 0 ? `#ERI-${new Date().getFullYear()}-${randomHex(3).toUpperCase()}` : null;
 
       const stmts = [
         dbStore.db
@@ -3494,10 +3805,11 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
             `INSERT INTO auth_accounts (
               uid, student_id, admission_number, full_name, phone_e164, country_code, email, password_hash,
               role, permissions_json, branch_id, branch_scope, curriculum, class_id, subject, batch_id,
-              academic_session, learning_mode, guardian_name, country, registration_method,
+              academic_session, learning_mode, guardian_name, mother_name, dob, gender, address, admission_date, assigned_teacher_uid,
+              country, registration_method,
               phone_verified, email_verified, admission_status, account_status, activation_status, activated_at,
               token_version, must_change_password, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, 'student', ?, ?, 'none', ?, ?, ?, ?, ?, ?, ?, ?, 'admin_preregistered', 1, 0, 'Admitted', 'active', 'pending_activation', NULL, 1, 0, ?, ?)`
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, 'student', ?, ?, 'none', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'admin_preregistered', 1, 0, 'Admitted', 'active', 'pending_activation', NULL, 1, 0, ?, ?)`
           )
           .bind(
             uid,
@@ -3516,6 +3828,12 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
             academicSession,
             branchId === 'online-global' ? 'Online / International' : 'Offline Classroom',
             guardianName,
+            motherName,
+            dob,
+            gender,
+            address,
+            admissionDate,
+            assignedTeacherUid,
             country,
             now,
             now
@@ -3524,11 +3842,12 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
           .prepare(
             `INSERT INTO students (
               student_id, admission_number, uid, roll_no, full_name, phone_e164, country_code, email, guardian_name,
+              mother_name, dob, gender, address, admission_date, assigned_teacher_uid,
               class_id, subject, board, district, state, city, country, subjects_json,
               fee_plan_id, discount_amount, discount_reason, branch_id, batch_id, academic_session, curriculum,
               registration_method, phone_verified, email_verified, admission_status, account_status, activation_status, activated_at,
               fee_status, fee_amount, fee_paid, fee_due, archived, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'admin_preregistered', 1, 0, 'Admitted', 'active', 'pending_activation', NULL, ?, ?, ?, ?, 0, ?, ?)`
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'admin_preregistered', 1, 0, 'Admitted', 'active', 'pending_activation', NULL, ?, ?, ?, ?, 0, ?, ?)`
           )
           .bind(
             studentId,
@@ -3540,6 +3859,12 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
             normalizedPhone.countryCode,
             emailRaw,
             guardianName,
+            motherName,
+            dob,
+            gender,
+            address,
+            admissionDate,
+            assignedTeacherUid,
             classId,
             subjectDisplay,
             board,
@@ -3566,10 +3891,11 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
           .prepare(
             `INSERT INTO admission_applications (
               application_id, student_id, uid, full_name, phone_e164, country_code, email, guardian_name,
+              mother_name, dob, gender, address, admission_date, assigned_teacher_uid,
               class_id, subject, board, district, state, city, country, subjects_json,
               branch_id, batch_id, academic_session, learning_mode, registration_method,
               phone_verified, email_verified, admission_status, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'admin_preregistered', 1, 0, 'Admitted', ?, ?)`
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'admin_preregistered', 1, 0, 'Admitted', ?, ?)`
           )
           .bind(
             applicationId,
@@ -3580,6 +3906,12 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
             normalizedPhone.countryCode,
             emailRaw,
             guardianName,
+            motherName,
+            dob,
+            gender,
+            address,
+            admissionDate,
+            assignedTeacherUid,
             classId,
             subjectDisplay,
             board,
@@ -3597,16 +3929,14 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
           ),
       ];
       if (resolvedFeeAmount > 0 || clampedPaid > 0) {
-        const ledgerId = dbStore.generateId('fee');
-        const receiptNo = clampedPaid > 0 ? `#ERI-${new Date().getFullYear()}-${randomHex(2).toUpperCase()}` : null;
         stmts.push(
           dbStore.db
             .prepare(
               `INSERT INTO fee_ledger (
                 ledger_id, student_id, student_uid, branch_id, plan_id, billing_label,
-                base_amount, discount_amount, net_amount, paid_amount, due_amount, status,
+                base_amount, discount_amount, net_amount, paid_amount, due_amount, due_date, status,
                 payment_method, receipt_no, verified_by_uid, paid_at, notes, created_at, updated_at
-              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
             )
             .bind(
               ledgerId,
@@ -3620,6 +3950,7 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
               netFee,
               clampedPaid,
               dueFee,
+              null,
               feeStatus,
               clampedPaid > 0 ? 'Cash / Counter' : null,
               receiptNo,
@@ -3632,6 +3963,23 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
         );
       }
       await dbStore.db.batch(stmts);
+      if ((resolvedFeeAmount > 0 || clampedPaid > 0) && clampedPaid > 0) {
+        await dbStore.recordFeeTransactionAndReceipt({
+          ledgerId,
+          studentId,
+          studentUid: uid,
+          branchId,
+          amount: clampedPaid,
+          paymentMethod: 'Cash / Counter',
+          preferredReceiptNo: receiptNo,
+          recordedByUid: auth.ctx.uid,
+          notes: discountReason || 'Initial admission fee collection',
+          paidAt: now,
+          billingLabel: `Admission Tuition (${academicSession})`,
+          totalNet: netFee,
+          balanceAfter: dueFee,
+        });
+      }
       await dbStore.writeAuditLog({
         actorUid: auth.ctx.uid,
         actorRole: auth.ctx.role,
@@ -3681,6 +4029,12 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
         admissionStatus,
         accountStatus,
         guardianName,
+        motherName,
+        dob,
+        gender,
+        address,
+        admissionDate,
+        assignedTeacherUid,
         district,
         state,
         city,
@@ -3696,6 +4050,12 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
         admissionStatus?: AdmissionStatusValue;
         accountStatus?: 'active' | 'suspended';
         guardianName?: string;
+        motherName?: string;
+        dob?: string;
+        gender?: string;
+        address?: string;
+        admissionDate?: string;
+        assignedTeacherUid?: string | null;
         district?: string;
         state?: string;
         city?: string;
@@ -3747,6 +4107,12 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
                  batch_id = COALESCE(?, batch_id),
                  academic_session = COALESCE(?, academic_session),
                  guardian_name = COALESCE(?, guardian_name),
+                 mother_name = COALESCE(?, mother_name),
+                 dob = COALESCE(?, dob),
+                 gender = COALESCE(?, gender),
+                 address = COALESCE(?, address),
+                 admission_date = COALESCE(?, admission_date),
+                 assigned_teacher_uid = CASE WHEN ? THEN ? ELSE assigned_teacher_uid END,
                  district = COALESCE(?, district),
                  state = COALESCE(?, state),
                  city = COALESCE(?, city),
@@ -3765,6 +4131,13 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
             batchId ? batchId.slice(0, 64) : null,
             academicSession ? academicSession.slice(0, 32) : null,
             guardianName ? guardianName.slice(0, 120) : null,
+            motherName ? motherName.slice(0, 120) : null,
+            dob ? dob.slice(0, 32) : null,
+            gender ? gender.slice(0, 24) : null,
+            address ? address.slice(0, 240) : null,
+            admissionDate ? admissionDate.slice(0, 32) : null,
+            assignedTeacherUid !== undefined ? 1 : 0,
+            assignedTeacherUid ? assignedTeacherUid.slice(0, 80) : null,
             district ? district.slice(0, 80) : null,
             state ? state.slice(0, 80) : null,
             city ? city.slice(0, 80) : null,
@@ -3788,6 +4161,13 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
                    class_id = COALESCE(?, class_id),
                    batch_id = COALESCE(?, batch_id),
                    academic_session = COALESCE(?, academic_session),
+                   guardian_name = COALESCE(?, guardian_name),
+                   mother_name = COALESCE(?, mother_name),
+                   dob = COALESCE(?, dob),
+                   gender = COALESCE(?, gender),
+                   address = COALESCE(?, address),
+                   admission_date = COALESCE(?, admission_date),
+                   assigned_teacher_uid = CASE WHEN ? THEN ? ELSE assigned_teacher_uid END,
                    admission_status = ?,
                    account_status = ?,
                    token_version = token_version + ?,
@@ -3799,6 +4179,14 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
               classId ? classId.slice(0, 40) : null,
               batchId ? batchId.slice(0, 64) : null,
               academicSession ? academicSession.slice(0, 32) : null,
+              guardianName ? guardianName.slice(0, 120) : null,
+              motherName ? motherName.slice(0, 120) : null,
+              dob ? dob.slice(0, 32) : null,
+              gender ? gender.slice(0, 24) : null,
+              address ? address.slice(0, 240) : null,
+              admissionDate ? admissionDate.slice(0, 32) : null,
+              assignedTeacherUid !== undefined ? 1 : 0,
+              assignedTeacherUid ? assignedTeacherUid.slice(0, 80) : null,
               nextAdmissionStatus,
               nextAccountStatus,
               bump,
@@ -3830,6 +4218,82 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
         accountStatus: nextAccountStatus,
         archived: Boolean(nextArchived),
         batchCapacityWarning,
+      });
+    }
+
+    const stuTransferMatch = path.match(/^\/api\/admin\/students\/([^/]+)\/transfer$/);
+    if (method === 'POST' && stuTransferMatch) {
+      const auth = await requireAdmin();
+      if (auth instanceof Response) return auth;
+      const dbStore = await requireDb();
+      const id = decodeURIComponent(stuTransferMatch[1]);
+      const { targetBranchId, targetBatchId, targetClassId, reason } = await readJsonBody<{
+        targetBranchId?: string;
+        targetBatchId?: string;
+        targetClassId?: string;
+        reason?: string;
+      }>(req);
+      const validBranches: ServerBranchId[] = ['sobhan', 'allalpatti', 'online-global'];
+      const cleanTargetBranch = String(targetBranchId || '').trim() as ServerBranchId;
+      if (!validBranches.includes(cleanTargetBranch)) {
+        return jsonResponse({ error: 'Valid targetBranchId (sobhan, allalpatti, online-global) is required.' }, 400);
+      }
+      const stu = await dbStore.db
+        .prepare('SELECT student_id, uid, branch_id, batch_id, class_id, full_name FROM students WHERE student_id = ?')
+        .bind(id)
+        .first<{
+          student_id: string;
+          uid: string | null;
+          branch_id: ServerBranchId;
+          batch_id: string;
+          class_id: string;
+          full_name: string;
+        }>();
+      if (!stu) {
+        return jsonResponse({ error: 'Student record not found.' }, 404);
+      }
+      const nextBatch = targetBatchId?.trim() ? targetBatchId.trim().slice(0, 80) : stu.batch_id;
+      const nextClass = targetClassId?.trim() ? targetClassId.trim().slice(0, 40) : stu.class_id;
+      if (stu.branch_id === cleanTargetBranch && nextBatch === stu.batch_id && nextClass === stu.class_id) {
+        return jsonResponse({ error: 'Student is already assigned to that branch and batch.' }, 400);
+      }
+      const now = dbStore.nowIso();
+      const stmts = [
+        dbStore.db
+          .prepare('UPDATE students SET branch_id = ?, batch_id = ?, class_id = ?, updated_at = ? WHERE student_id = ?')
+          .bind(cleanTargetBranch, nextBatch, nextClass, now, id),
+      ];
+      if (stu.uid) {
+        stmts.push(
+          dbStore.db
+            .prepare(
+              'UPDATE auth_accounts SET branch_id = ?, batch_id = ?, token_version = token_version + 1, updated_at = ? WHERE uid = ?'
+            )
+            .bind(cleanTargetBranch, nextBatch, now, stu.uid)
+        );
+      }
+      await dbStore.db.batch(stmts);
+      await dbStore.writeAuditLog({
+        actorUid: auth.ctx.uid,
+        actorRole: auth.ctx.role,
+        action: 'STUDENT_BRANCH_TRANSFER',
+        targetPath: `students/${id}`,
+        branchId: cleanTargetBranch,
+        details: JSON.stringify({
+          fromBranchId: stu.branch_id,
+          toBranchId: cleanTargetBranch,
+          batchId: nextBatch,
+          classId: nextClass,
+          reason: reason ? String(reason).slice(0, 240) : 'Super-Admin branch transfer',
+        }),
+      });
+      return jsonResponse({
+        transferred: true,
+        studentId: id,
+        fromBranchId: stu.branch_id,
+        toBranchId: cleanTargetBranch,
+        batchId: nextBatch,
+        classId: nextClass,
       });
     }
 
@@ -4256,15 +4720,19 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
         return jsonResponse({ error: 'Faculty accounts are not permitted to access financial ledgers.' }, 403);
       }
       const dbStore = await requireDb();
-      if (auth.ctx.role === 'student') {
+      if (auth.ctx.role === 'student' || auth.ctx.role === 'international_student') {
         const stu = await dbStore.db
           .prepare('SELECT student_id FROM students WHERE uid = ? OR student_id = ? LIMIT 1')
           .bind(auth.ctx.uid, auth.ctx.uid)
           .first<{ student_id: string }>();
+        const requestedStu = (url.searchParams.get('studentId') || '').trim();
+        if (requestedStu && (!stu || requestedStu !== stu.student_id)) {
+          return jsonResponse({ error: 'Students may only access their own financial ledger.' }, 403);
+        }
         if (!stu) {
           return jsonResponse({
             entries: [],
-            summary: { totalBase: 0, totalDiscount: 0, totalNet: 0, totalCollected: 0, totalDue: 0 },
+            summary: { totalBase: 0, totalDiscount: 0, totalNet: 0, totalCollected: 0, totalDue: 0, overdueCount: 0, overdueAmount: 0 },
           });
         }
         return jsonResponse(await dbStore.listFeeLedger('all', stu.student_id));
@@ -4293,8 +4761,11 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
         baseAmount,
         discountAmount = 0,
         paidAmount = 0,
+        dueDate = null,
         paymentMethod,
         receiptNo,
+        referenceNo,
+        idempotencyKey,
         notes,
       } = await readJsonBody<{
         studentId?: string;
@@ -4303,14 +4774,39 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
         baseAmount?: number;
         discountAmount?: number;
         paidAmount?: number;
+        dueDate?: string | null;
         paymentMethod?: string;
         receiptNo?: string;
+        referenceNo?: string;
+        idempotencyKey?: string;
         notes?: string;
       }>(req);
 
       if (!studentId?.trim()) {
         return jsonResponse({ error: 'studentId is required.' }, 400);
       }
+      const cleanDueDate = dueDate && /^\d{4}-\d{2}-\d{2}$/.test(String(dueDate).trim()) ? String(dueDate).trim() : null;
+      if (dueDate && !cleanDueDate) {
+        return jsonResponse({ error: 'dueDate must be formatted as YYYY-MM-DD.' }, 400);
+      }
+
+      if (idempotencyKey?.trim()) {
+        const existingIdem = await dbStore.hasFeeTransactionIdempotencyKey(idempotencyKey.trim());
+        if (existingIdem) {
+          const entry = (await dbStore.listFeeLedger('all', existingIdem.transaction.studentId)).entries.find(
+            (e) => e.ledgerId === existingIdem.transaction.ledgerId
+          );
+          return jsonResponse({
+            created: false,
+            deduplicated: true,
+            entry,
+            transaction: existingIdem.transaction,
+            receipt: existingIdem.receipt,
+            studentFees: await dbStore.recalculateStudentFees(existingIdem.transaction.studentId),
+          });
+        }
+      }
+
       const stu = await dbStore.db
         .prepare('SELECT student_id, uid, branch_id, full_name FROM students WHERE student_id = ?')
         .bind(studentId.trim())
@@ -4343,7 +4839,7 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
       const status: 'Paid' | 'Partial' | 'Unpaid' = dueAmount === 0 ? 'Paid' : safePaid > 0 ? 'Partial' : 'Unpaid';
       const finalReceipt =
         safePaid > 0
-          ? receiptNo?.trim() || `#ERI-${new Date().getFullYear()}-${randomHex(2).toUpperCase()}`
+          ? receiptNo?.trim() || `#ERI-${new Date().getFullYear()}-${randomHex(3).toUpperCase()}`
           : null;
       const now = dbStore.nowIso();
       const ledgerId = dbStore.generateId('fee');
@@ -4352,9 +4848,9 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
         .prepare(
           `INSERT INTO fee_ledger (
             ledger_id, student_id, student_uid, branch_id, plan_id, billing_label,
-            base_amount, discount_amount, net_amount, paid_amount, due_amount, status,
+            base_amount, discount_amount, net_amount, paid_amount, due_amount, due_date, status,
             payment_method, receipt_no, verified_by_uid, paid_at, notes, created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
         )
         .bind(
           ledgerId,
@@ -4368,6 +4864,7 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
           netAmount,
           safePaid,
           dueAmount,
+          cleanDueDate,
           status,
           safePaid > 0 ? String(paymentMethod || 'Cash / Counter').slice(0, 60) : null,
           finalReceipt,
@@ -4378,6 +4875,28 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
           now
         )
         .run();
+
+      const txResult =
+        safePaid > 0
+          ? await dbStore.recordFeeTransactionAndReceipt({
+              ledgerId,
+              studentId: stu.student_id,
+              studentUid: stu.uid,
+              branchId: stu.branch_id,
+              amount: safePaid,
+              paymentMethod: String(paymentMethod || 'Cash / Counter').slice(0, 60),
+              referenceNo: referenceNo || null,
+              idempotencyKey: idempotencyKey || null,
+              preferredReceiptNo: finalReceipt,
+              recordedByUid: auth.ctx.uid,
+              notes: notes || null,
+              paidAt: now,
+              billingLabel: resolvedLabel,
+              totalNet: netAmount,
+              balanceAfter: dueAmount,
+            })
+          : null;
+
       const studentFees = await dbStore.recalculateStudentFees(stu.student_id);
       await dbStore.writeAuditLog({
         actorUid: auth.ctx.uid,
@@ -4388,7 +4907,16 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
         details: `${stu.student_id}: net=${netAmount}, paid=${safePaid}, due=${dueAmount} (${status})`,
       });
       const entry = (await dbStore.listFeeLedger(stu.branch_id, stu.student_id)).entries.find((e) => e.ledgerId === ledgerId);
-      return jsonResponse({ created: true, entry, studentFees }, 201);
+      return jsonResponse(
+        {
+          created: true,
+          entry,
+          studentFees,
+          transaction: txResult?.transaction || null,
+          receipt: txResult?.receipt || null,
+        },
+        201
+      );
     }
 
     const feeLedgerMatch = path.match(/^\/api\/fees\/ledger\/([^/]+)$/);
@@ -4403,10 +4931,12 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
         .first<{
           ledger_id: string;
           student_id: string;
+          student_uid: string | null;
           branch_id: ServerBranchId;
           base_amount: number;
           discount_amount: number;
           paid_amount: number;
+          due_date: string | null;
           billing_label: string;
           payment_method: string | null;
           receipt_no: string | null;
@@ -4417,16 +4947,56 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
         return jsonResponse({ error: 'Cross-branch fee modification denied.' }, 403);
       }
 
-      const { addPaymentAmount, paidAmount, discountAmount, paymentMethod, receiptNo, notes, billingLabel } =
-        await readJsonBody<{
-          addPaymentAmount?: number;
-          paidAmount?: number;
-          discountAmount?: number;
-          paymentMethod?: string;
-          receiptNo?: string;
-          notes?: string;
-          billingLabel?: string;
-        }>(req);
+      const {
+        addPaymentAmount,
+        paidAmount,
+        discountAmount,
+        dueDate,
+        paymentMethod,
+        receiptNo,
+        referenceNo,
+        idempotencyKey,
+        notes,
+        billingLabel,
+      } = await readJsonBody<{
+        addPaymentAmount?: number;
+        paidAmount?: number;
+        discountAmount?: number;
+        dueDate?: string | null;
+        paymentMethod?: string;
+        receiptNo?: string;
+        referenceNo?: string;
+        idempotencyKey?: string;
+        notes?: string;
+        billingLabel?: string;
+      }>(req);
+
+      if (idempotencyKey?.trim()) {
+        const existingIdem = await dbStore.hasFeeTransactionIdempotencyKey(idempotencyKey.trim());
+        if (existingIdem) {
+          const entry = (await dbStore.listFeeLedger(existing.branch_id, existing.student_id)).entries.find(
+            (e) => e.ledgerId === id
+          );
+          return jsonResponse({
+            updated: false,
+            deduplicated: true,
+            entry,
+            studentFees: await dbStore.recalculateStudentFees(existing.student_id),
+            transaction: existingIdem.transaction,
+            receipt: existingIdem.receipt,
+          });
+        }
+      }
+
+      const nextDueDate =
+        dueDate === undefined
+          ? existing.due_date || null
+          : dueDate && /^\d{4}-\d{2}-\d{2}$/.test(String(dueDate).trim())
+          ? String(dueDate).trim()
+          : null;
+      if (dueDate !== undefined && dueDate !== null && dueDate !== '' && !nextDueDate) {
+        return jsonResponse({ error: 'dueDate must be formatted as YYYY-MM-DD.' }, 400);
+      }
 
       const nextDiscount =
         discountAmount !== undefined
@@ -4440,13 +5010,42 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
           ? Math.max(0, Math.round(Number(paidAmount)))
           : existing.paid_amount;
       const safePaid = Math.min(netAmount, rawPaid);
+      const deltaPaid = Math.max(0, safePaid - existing.paid_amount);
       const dueAmount = Math.max(0, netAmount - safePaid);
       const status: 'Paid' | 'Partial' | 'Unpaid' = dueAmount === 0 ? 'Paid' : safePaid > 0 ? 'Partial' : 'Unpaid';
       const nextReceipt =
-        safePaid > 0
-          ? receiptNo?.trim() || existing.receipt_no || `#ERI-${new Date().getFullYear()}-${randomHex(2).toUpperCase()}`
+        deltaPaid > 0
+          ? receiptNo?.trim() || `#ERI-${new Date().getFullYear()}-${randomHex(3).toUpperCase()}`
+          : safePaid > 0
+          ? receiptNo?.trim() || existing.receipt_no || `#ERI-${new Date().getFullYear()}-${randomHex(3).toUpperCase()}`
           : null;
+      const resolvedMethod = paymentMethod
+        ? paymentMethod.slice(0, 60)
+        : existing.payment_method || (safePaid > 0 ? 'Cash / Counter' : null);
+      const resolvedLabel = billingLabel ? billingLabel.trim().slice(0, 120) : existing.billing_label;
       const now = dbStore.nowIso();
+
+      const txResult =
+        deltaPaid > 0
+          ? await dbStore.recordFeeTransactionAndReceipt({
+              ledgerId: id,
+              studentId: existing.student_id,
+              studentUid: existing.student_uid,
+              branchId: existing.branch_id,
+              amount: deltaPaid,
+              paymentMethod: resolvedMethod || 'Cash / Counter',
+              referenceNo: referenceNo || null,
+              idempotencyKey: idempotencyKey || null,
+              preferredReceiptNo: nextReceipt,
+              recordedByUid: auth.ctx.uid,
+              notes: notes !== undefined ? (notes ? String(notes).slice(0, 400) : null) : existing.notes,
+              paidAt: now,
+              billingLabel: resolvedLabel,
+              totalNet: netAmount,
+              balanceAfter: dueAmount,
+            })
+          : null;
+      const ledgerReceipt = txResult?.receipt?.receiptNo || nextReceipt;
 
       await dbStore.db
         .prepare(
@@ -4456,6 +5055,7 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
                net_amount = ?,
                paid_amount = ?,
                due_amount = ?,
+               due_date = ?,
                status = ?,
                payment_method = ?,
                receipt_no = ?,
@@ -4466,14 +5066,15 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
            WHERE ledger_id = ?`
         )
         .bind(
-          billingLabel ? billingLabel.trim().slice(0, 120) : existing.billing_label,
+          resolvedLabel,
           nextDiscount,
           netAmount,
           safePaid,
           dueAmount,
+          nextDueDate,
           status,
-          paymentMethod ? paymentMethod.slice(0, 60) : existing.payment_method || (safePaid > 0 ? 'Cash / Counter' : null),
-          nextReceipt,
+          resolvedMethod,
+          ledgerReceipt,
           auth.ctx.uid,
           safePaid > 0 ? now : null,
           notes !== undefined ? (notes ? String(notes).slice(0, 400) : null) : existing.notes,
@@ -4491,7 +5092,13 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
         details: `${existing.student_id}: paid=${safePaid}/${netAmount}, due=${dueAmount} (${status})`,
       });
       const entry = (await dbStore.listFeeLedger(existing.branch_id, existing.student_id)).entries.find((e) => e.ledgerId === id);
-      return jsonResponse({ updated: true, entry, studentFees });
+      return jsonResponse({
+        updated: true,
+        entry,
+        studentFees,
+        transaction: txResult?.transaction || null,
+        receipt: txResult?.receipt || null,
+      });
     }
 
     if (method === 'DELETE' && feeLedgerMatch) {
@@ -4525,6 +5132,111 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
         ledgerId: id,
         studentFees: studentFees || { feeAmount: 0, feePaid: 0, feeDue: 0, feeStatus: 'Unpaid' },
       });
+    }
+
+    if (method === 'GET' && path === '/api/fees/transactions') {
+      const auth = await requireAuth();
+      if (auth instanceof Response) return auth;
+      if (auth.ctx.role === 'teacher') {
+        return jsonResponse({ error: 'Faculty accounts are not permitted to access financial transactions.' }, 403);
+      }
+      const dbStore = await requireDb();
+      const from = (url.searchParams.get('from') || '').trim() || undefined;
+      const to = (url.searchParams.get('to') || '').trim() || undefined;
+      if (auth.ctx.role === 'student' || auth.ctx.role === 'international_student') {
+        const stu = await dbStore.db
+          .prepare('SELECT student_id FROM students WHERE uid = ? OR student_id = ? LIMIT 1')
+          .bind(auth.ctx.uid, auth.ctx.uid)
+          .first<{ student_id: string }>();
+        const requestedStu = (url.searchParams.get('studentId') || '').trim();
+        if (requestedStu && (!stu || requestedStu !== stu.student_id)) {
+          return jsonResponse({ error: 'Students may only access their own fee transactions.' }, 403);
+        }
+        if (!stu) {
+          return jsonResponse({ transactions: [], totalAmount: 0 });
+        }
+        return jsonResponse(await dbStore.listFeeTransactions({ branchScope: 'all', studentId: stu.student_id, from, to }));
+      }
+      const requestedBranch = (url.searchParams.get('branchId') || '').trim();
+      if (
+        auth.ctx.role === 'branch_manager' &&
+        requestedBranch &&
+        requestedBranch !== 'all' &&
+        requestedBranch !== auth.ctx.branchId
+      ) {
+        return jsonResponse({ error: 'Branch Manager financial access is restricted to your assigned branch.' }, 403);
+      }
+      const scope: ServerBranchScope =
+        auth.ctx.role === 'branch_manager'
+          ? auth.ctx.branchId
+          : requestedBranch && requestedBranch !== 'all'
+          ? toSafeBranch(requestedBranch)
+          : 'all';
+      const studentId = (url.searchParams.get('studentId') || '').trim() || undefined;
+      return jsonResponse(await dbStore.listFeeTransactions({ branchScope: scope, studentId, from, to }));
+    }
+
+    const feeReceiptMatch = path.match(/^\/api\/fees\/receipts\/([^/]+)$/);
+    if (method === 'GET' && feeReceiptMatch) {
+      const auth = await requireAuth();
+      if (auth instanceof Response) return auth;
+      if (auth.ctx.role === 'teacher') {
+        return jsonResponse({ error: 'Faculty accounts are not permitted to access fee receipts.' }, 403);
+      }
+      const dbStore = await requireDb();
+      const receiptNo = decodeURIComponent(feeReceiptMatch[1] || '').trim();
+      const receipt = await dbStore.getFeeReceipt(receiptNo);
+      if (!receipt) {
+        return jsonResponse({ error: 'Receipt not found.' }, 404);
+      }
+      if (auth.ctx.role === 'student' || auth.ctx.role === 'international_student') {
+        const stu = await dbStore.db
+          .prepare('SELECT student_id FROM students WHERE uid = ? OR student_id = ? LIMIT 1')
+          .bind(auth.ctx.uid, auth.ctx.uid)
+          .first<{ student_id: string }>();
+        const isOwner = Boolean(
+          (stu && receipt.studentId === stu.student_id) ||
+            (receipt.studentUid && receipt.studentUid === auth.ctx.uid)
+        );
+        if (!isOwner) {
+          return jsonResponse({ error: 'Students may only view their own fee receipts.' }, 403);
+        }
+      } else if (auth.ctx.role === 'branch_manager' && receipt.branchId !== auth.ctx.branchId) {
+        return jsonResponse({ error: 'Receipt belongs to another branch.' }, 403);
+      }
+      return jsonResponse({
+        receipt,
+        institute: {
+          name: 'Education Revolution Institute',
+          tagline: 'Shape Your Future Today',
+          email: 'educationrevolution90@gmail.com',
+          phone: '+91 7319785754',
+        },
+      });
+    }
+
+    if (method === 'GET' && path === '/api/fees/report') {
+      const auth = await requireAdminOrManager();
+      if (auth instanceof Response) return auth;
+      const dbStore = await requireDb();
+      const requestedBranch = (url.searchParams.get('branchId') || '').trim();
+      if (
+        auth.ctx.role === 'branch_manager' &&
+        requestedBranch &&
+        requestedBranch !== 'all' &&
+        requestedBranch !== auth.ctx.branchId
+      ) {
+        return jsonResponse({ error: 'Branch Manager financial reports are restricted to your assigned branch.' }, 403);
+      }
+      const scope: ServerBranchScope =
+        auth.ctx.role === 'branch_manager'
+          ? auth.ctx.branchId
+          : requestedBranch && requestedBranch !== 'all'
+          ? toSafeBranch(requestedBranch)
+          : 'all';
+      const from = (url.searchParams.get('from') || '').trim() || undefined;
+      const to = (url.searchParams.get('to') || '').trim() || undefined;
+      return jsonResponse(await dbStore.getFeeReport({ branchScope: scope, from, to }));
     }
 
     if (method === 'GET' && path === '/api/admin/audit-logs') {
@@ -4635,11 +5347,7 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
           : auth.ctx.branchScope;
       const rows = await dbStore.listTeachers(scope);
       return jsonResponse({
-        teachers: rows.map((row) => ({
-          ...sanitizeAccount(row),
-          hasPasswordSet: Boolean(row.password_hash),
-          passwordUpdatedAt: row.password_updated_at || null,
-        })),
+        teachers: rows.map((row) => sanitizeStaffAccountForAdmin(row)),
       });
     }
 
@@ -4668,6 +5376,18 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
       const phoneRaw = body.phoneNumber ? String(body.phoneNumber).trim() : '';
       const countryCode = String(body.countryCode || '+91');
       const subject = String(body.subject || 'Biology / Science').trim().slice(0, 100);
+      const qualification = body.qualification ? String(body.qualification).trim().slice(0, 120) : null;
+      const joiningDate = body.joiningDate ? String(body.joiningDate).trim().slice(0, 32) : null;
+      const salary =
+        body.salary !== undefined && body.salary !== null && String(body.salary).trim() !== ''
+          ? Math.max(0, Math.round(Number(body.salary) || 0))
+          : null;
+      const assignedClasses = Array.isArray(body.assignedClasses)
+        ? body.assignedClasses.map((x) => String(x).trim()).filter(Boolean).slice(0, 20)
+        : [];
+      const assignedBatches = Array.isArray(body.assignedBatches)
+        ? body.assignedBatches.map((x) => String(x).trim()).filter(Boolean).slice(0, 20)
+        : [];
       const requestedBranch = toSafeBranch(body.branchId ? String(body.branchId) : auth.ctx.branchId);
       const branchId = auth.ctx.role === 'branch_manager' ? auth.ctx.branchId : requestedBranch;
       const branchScopeRaw = body.branchScope ? String(body.branchScope) : branchId;
@@ -4714,9 +5434,10 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
           `INSERT INTO auth_accounts (
             uid, student_id, full_name, phone_e164, country_code, email, password_hash,
             role, permissions_json, branch_id, branch_scope, curriculum, subject,
+            qualification, joining_date, salary, assigned_classes_json, assigned_batches_json,
             registration_method, phone_verified, email_verified, admission_status, account_status,
             activation_status, activated_at, token_version, must_change_password, created_at, updated_at
-          ) VALUES (?, NULL, ?, ?, ?, ?, NULL, 'teacher', ?, ?, ?, 'cbse', ?, 'admin_preregistered_teacher', 1, 0, 'Admitted', 'active', 'pending_activation', NULL, 1, 0, ?, ?)`
+          ) VALUES (?, NULL, ?, ?, ?, ?, NULL, 'teacher', ?, ?, ?, 'cbse', ?, ?, ?, ?, ?, ?, 'admin_preregistered_teacher', 1, 0, 'Admitted', 'active', 'pending_activation', NULL, 1, 0, ?, ?)`
         )
         .bind(
           uid,
@@ -4728,6 +5449,11 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
           branchId,
           requestedScope,
           subject,
+          qualification,
+          joiningDate,
+          salary,
+          JSON.stringify(assignedClasses),
+          JSON.stringify(assignedBatches),
           now,
           now
         )
@@ -4746,11 +5472,7 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
       return jsonResponse(
         {
           created: true,
-          teacher: {
-            ...sanitizeAccount(createdAcc),
-            hasPasswordSet: false,
-            passwordUpdatedAt: null,
-          },
+          teacher: sanitizeStaffAccountForAdmin(createdAcc),
           activationStatus: 'pending_activation',
         },
         201
@@ -4772,10 +5494,28 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
         return jsonResponse({ error: 'Cross-branch teacher modification denied.' }, 403);
       }
 
-      const { branchId, branchScope, subject, permissions, accountStatus } = await readJsonBody<{
+      const {
+        fullName,
+        branchId,
+        branchScope,
+        subject,
+        qualification,
+        joiningDate,
+        salary,
+        assignedClasses,
+        assignedBatches,
+        permissions,
+        accountStatus,
+      } = await readJsonBody<{
+        fullName?: string;
         branchId?: string;
         branchScope?: ServerBranchScope;
         subject?: string;
+        qualification?: string;
+        joiningDate?: string;
+        salary?: number | null;
+        assignedClasses?: string[];
+        assignedBatches?: string[];
         permissions?: string[];
         accountStatus?: 'active' | 'suspended';
       }>(req);
@@ -4792,22 +5532,54 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
           : branchScope
           ? toSafeBranch(branchScope)
           : existing.branch_scope;
-      const nextStatus = accountStatus === 'suspended' ? 'suspended' : 'active';
+      const nextStatus = accountStatus === 'suspended' ? 'suspended' : accountStatus === 'active' ? 'active' : existing.account_status;
       const allowedPerms = new Set(getDefaultPermissionsForRole('teacher'));
       const nextPermsJson = Array.isArray(permissions)
         ? JSON.stringify(permissions.map((p) => String(p).trim()).filter((p) => allowedPerms.has(p)))
         : existing.permissions_json || JSON.stringify(getDefaultPermissionsForRole('teacher'));
+      const nextClassesJson = Array.isArray(assignedClasses)
+        ? JSON.stringify(assignedClasses.map((x) => String(x).trim()).filter(Boolean).slice(0, 20))
+        : null;
+      const nextBatchesJson = Array.isArray(assignedBatches)
+        ? JSON.stringify(assignedBatches.map((x) => String(x).trim()).filter(Boolean).slice(0, 20))
+        : null;
+      const hasSalaryUpdate = salary !== undefined;
+      const nextSalary =
+        salary === null ? null : typeof salary === 'number' || typeof salary === 'string' ? Math.max(0, Math.round(Number(salary) || 0)) : null;
       const bump = nextStatus === 'suspended' ? 1 : 0;
       const now = dbStore.nowIso();
 
       await dbStore.db
         .prepare(
           `UPDATE auth_accounts
-           SET branch_id = ?, branch_scope = ?, subject = COALESCE(?, subject), permissions_json = ?,
+           SET full_name = COALESCE(?, full_name),
+               branch_id = ?, branch_scope = ?, subject = COALESCE(?, subject),
+               qualification = COALESCE(?, qualification),
+               joining_date = COALESCE(?, joining_date),
+               salary = CASE WHEN ? THEN ? ELSE salary END,
+               assigned_classes_json = COALESCE(?, assigned_classes_json),
+               assigned_batches_json = COALESCE(?, assigned_batches_json),
+               permissions_json = ?,
                account_status = ?, token_version = token_version + ?, updated_at = ?
            WHERE uid = ?`
         )
-        .bind(nextBranch, nextScope, subject ? subject.slice(0, 100) : null, nextPermsJson, nextStatus, bump, now, uid)
+        .bind(
+          fullName ? fullName.trim().slice(0, 120) : null,
+          nextBranch,
+          nextScope,
+          subject ? subject.slice(0, 100) : null,
+          qualification ? qualification.slice(0, 120) : null,
+          joiningDate ? joiningDate.slice(0, 32) : null,
+          hasSalaryUpdate ? 1 : 0,
+          nextSalary,
+          nextClassesJson,
+          nextBatchesJson,
+          nextPermsJson,
+          nextStatus,
+          bump,
+          now,
+          uid
+        )
         .run();
 
       await dbStore.writeAuditLog({
@@ -4816,17 +5588,13 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
         action: nextStatus === 'suspended' ? 'TEACHER_SUSPENDED' : 'TEACHER_UPDATED',
         targetPath: `teachers/${uid}`,
         branchId: nextBranch,
-        details: `Updated teacher permissions/status (${nextStatus}).`,
+        details: `Updated teacher profile/assignments/permissions (${nextStatus}).`,
       });
 
       const updated = (await dbStore.getAccountByUid(uid))!;
       return jsonResponse({
         updated: true,
-        teacher: {
-          ...sanitizeAccount(updated),
-          hasPasswordSet: Boolean(updated.password_hash),
-          passwordUpdatedAt: updated.password_updated_at || null,
-        },
+        teacher: sanitizeStaffAccountForAdmin(updated),
       });
     }
 
@@ -4837,12 +5605,16 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
         return jsonResponse({ error: 'Your account lacks view_assigned_students permission.' }, 403);
       }
       const dbStore = await requireDb();
-      const scope: ServerBranchScope =
-        auth.ctx.role === 'admin' || auth.ctx.branchScope === 'all' ? 'all' : auth.ctx.branchId;
-      const rows = (await dbStore.listStudents(scope)) as Array<Record<string, unknown>>;
+      const { students: rows, batches: scopedBatches } = await dbStore.listTeacherScopedStudents(
+        auth.ctx.uid,
+        auth.ctx.branchId,
+        auth.ctx.role,
+        auth.ctx.branchScope
+      );
       return jsonResponse({
         students: rows.map((r) => ({
           studentId: r.student_id,
+          uid: r.uid || null,
           fullName: r.full_name,
           classId: r.class_id,
           subject: r.subject,
@@ -4852,8 +5624,8 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
           curriculum: r.curriculum,
           admissionStatus: r.admission_status,
           accountStatus: r.account_status,
-          feeStatus: r.fee_status,
         })),
+        assignedBatches: scopedBatches,
       });
     }
 
@@ -4930,11 +5702,7 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
       const scope = auth.ctx.branchScope === 'none' ? 'all' : auth.ctx.branchScope;
       const rows = await dbStore.listStaff(scope);
       return jsonResponse({
-        staff: rows.map((row) => ({
-          ...sanitizeAccount(row),
-          hasPasswordSet: Boolean(row.password_hash),
-          passwordUpdatedAt: row.password_updated_at || null,
-        })),
+        staff: rows.map((row) => sanitizeStaffAccountForAdmin(row)),
       });
     }
 
@@ -4964,6 +5732,18 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
       const phoneRaw = body.phoneNumber ? String(body.phoneNumber).trim() : '';
       const countryCode = String(body.countryCode || '+91');
       const subject = String(body.subject || (targetRole === 'branch_manager' ? 'Branch Administration' : 'Science')).slice(0, 100);
+      const qualification = body.qualification ? String(body.qualification).trim().slice(0, 120) : null;
+      const joiningDate = body.joiningDate ? String(body.joiningDate).trim().slice(0, 32) : null;
+      const salary =
+        body.salary !== undefined && body.salary !== null && String(body.salary).trim() !== ''
+          ? Math.max(0, Math.round(Number(body.salary) || 0))
+          : null;
+      const assignedClasses = Array.isArray(body.assignedClasses)
+        ? body.assignedClasses.map((x) => String(x).trim()).filter(Boolean).slice(0, 20)
+        : [];
+      const assignedBatches = Array.isArray(body.assignedBatches)
+        ? body.assignedBatches.map((x) => String(x).trim()).filter(Boolean).slice(0, 20)
+        : [];
       const branchId = toSafeBranch(body.branchId ? String(body.branchId) : 'sobhan');
 
       if (!fullName) {
@@ -5007,9 +5787,10 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
           `INSERT INTO auth_accounts (
             uid, student_id, full_name, phone_e164, country_code, email, password_hash,
             role, permissions_json, branch_id, branch_scope, curriculum, subject,
+            qualification, joining_date, salary, assigned_classes_json, assigned_batches_json,
             registration_method, phone_verified, email_verified, admission_status, account_status,
             activation_status, activated_at, token_version, must_change_password, created_at, updated_at
-          ) VALUES (?, NULL, ?, ?, ?, ?, NULL, ?, ?, ?, ?, 'cbse', ?, 'admin_preregistered_staff', 1, 0, 'Admitted', 'active', 'pending_activation', NULL, 1, 0, ?, ?)`
+          ) VALUES (?, NULL, ?, ?, ?, ?, NULL, ?, ?, ?, ?, 'cbse', ?, ?, ?, ?, ?, ?, 'admin_preregistered_staff', 1, 0, 'Admitted', 'active', 'pending_activation', NULL, 1, 0, ?, ?)`
         )
         .bind(
           uid,
@@ -5022,6 +5803,11 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
           branchId,
           branchId,
           subject,
+          qualification,
+          joiningDate,
+          salary,
+          JSON.stringify(assignedClasses),
+          JSON.stringify(assignedBatches),
           now,
           now
         )
@@ -5039,11 +5825,7 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
       return jsonResponse(
         {
           created: true,
-          staff: {
-            ...sanitizeAccount(createdAcc),
-            hasPasswordSet: false,
-            passwordUpdatedAt: null,
-          },
+          staff: sanitizeStaffAccountForAdmin(createdAcc),
           activationStatus: 'pending_activation',
         },
         201
@@ -5060,11 +5842,26 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
       if (!existing || (existing.role !== 'branch_manager' && existing.role !== 'teacher')) {
         return jsonResponse({ error: 'Staff account not found.' }, 404);
       }
-      const { branchId, permissions, accountStatus, subject } = await readJsonBody<{
+      const {
+        branchId,
+        permissions,
+        accountStatus,
+        subject,
+        qualification,
+        joiningDate,
+        salary,
+        assignedClasses,
+        assignedBatches,
+      } = await readJsonBody<{
         branchId?: string;
         permissions?: string[];
         accountStatus?: 'active' | 'suspended';
         subject?: string;
+        qualification?: string;
+        joiningDate?: string;
+        salary?: number | null;
+        assignedClasses?: string[];
+        assignedBatches?: string[];
       }>(req);
       const nextBranch = branchId ? toSafeBranch(branchId) : existing.branch_id;
       const nextStatus =
@@ -5073,17 +5870,47 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
       const nextPermsJson = Array.isArray(permissions)
         ? JSON.stringify(permissions.map((p) => String(p).trim()).filter((p) => allowedSet.has(p)))
         : existing.permissions_json || JSON.stringify(getDefaultPermissionsForRole(existing.role));
+      const nextClassesJson = Array.isArray(assignedClasses)
+        ? JSON.stringify(assignedClasses.map((x) => String(x).trim()).filter(Boolean).slice(0, 20))
+        : null;
+      const nextBatchesJson = Array.isArray(assignedBatches)
+        ? JSON.stringify(assignedBatches.map((x) => String(x).trim()).filter(Boolean).slice(0, 20))
+        : null;
+      const hasSalaryUpdate = salary !== undefined;
+      const nextSalary =
+        salary === null ? null : typeof salary === 'number' || typeof salary === 'string' ? Math.max(0, Math.round(Number(salary) || 0)) : null;
       const bump = nextStatus === 'suspended' ? 1 : 0;
       const now = dbStore.nowIso();
 
       await dbStore.db
         .prepare(
           `UPDATE auth_accounts
-           SET branch_id = ?, branch_scope = ?, subject = COALESCE(?, subject), permissions_json = ?,
+           SET branch_id = ?, branch_scope = ?, subject = COALESCE(?, subject),
+               qualification = COALESCE(?, qualification),
+               joining_date = COALESCE(?, joining_date),
+               salary = CASE WHEN ? THEN ? ELSE salary END,
+               assigned_classes_json = COALESCE(?, assigned_classes_json),
+               assigned_batches_json = COALESCE(?, assigned_batches_json),
+               permissions_json = ?,
                account_status = ?, token_version = token_version + ?, updated_at = ?
            WHERE uid = ?`
         )
-        .bind(nextBranch, nextBranch, subject ? subject.slice(0, 100) : null, nextPermsJson, nextStatus, bump, now, uid)
+        .bind(
+          nextBranch,
+          nextBranch,
+          subject ? subject.slice(0, 100) : null,
+          qualification ? qualification.slice(0, 120) : null,
+          joiningDate ? joiningDate.slice(0, 32) : null,
+          hasSalaryUpdate ? 1 : 0,
+          nextSalary,
+          nextClassesJson,
+          nextBatchesJson,
+          nextPermsJson,
+          nextStatus,
+          bump,
+          now,
+          uid
+        )
         .run();
       await dbStore.writeAuditLog({
         actorUid: auth.ctx.uid,
@@ -5096,11 +5923,7 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
       const updated = (await dbStore.getAccountByUid(uid))!;
       return jsonResponse({
         updated: true,
-        staff: {
-          ...sanitizeAccount(updated),
-          hasPasswordSet: Boolean(updated.password_hash),
-          passwordUpdatedAt: updated.password_updated_at || null,
-        },
+        staff: sanitizeStaffAccountForAdmin(updated),
       });
     }
 
@@ -5141,7 +5964,15 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
       if (branchScope !== 'all' && filterBranch !== 'all' && filterBranch !== branchScope) {
         return jsonResponse({ error: 'Branch Manager analytics access is restricted to your assigned branch.' }, 403);
       }
-      return jsonResponse(await dbStore.getAdminAnalytics(branchScope, filterBranch));
+      const dateCheck = resolveAnalyticsDateWindow({
+        range: url.searchParams.get('range'),
+        from: url.searchParams.get('from'),
+        to: url.searchParams.get('to'),
+      });
+      if (dateCheck.ok === false) {
+        return jsonResponse({ error: dateCheck.error }, 400);
+      }
+      return jsonResponse(await dbStore.getAdminAnalytics(branchScope, filterBranch, dateCheck.window));
     }
 
     if (method === 'GET' && path === '/api/teacher/dashboard') {
@@ -5230,6 +6061,56 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
           ratePct: total > 0 ? Math.round(((present + late) / total) * 1000) / 10 : null,
         },
       });
+    }
+
+    if (method === 'GET' && path === '/api/attendance/report') {
+      const auth = await requireStaffOrAdmin();
+      if (auth instanceof Response) return auth;
+      const dbStore = await requireDb();
+      const branchScope: ServerBranchScope =
+        auth.ctx.role === 'admin' || auth.ctx.branchScope === 'all' ? 'all' : auth.ctx.branchId;
+      const requestedBranch = (url.searchParams.get('branchId') || '').trim();
+      if (
+        branchScope !== 'all' &&
+        requestedBranch &&
+        requestedBranch !== 'all' &&
+        requestedBranch !== branchScope
+      ) {
+        return jsonResponse({ error: 'Attendance report access is restricted to your assigned branch.' }, 403);
+      }
+      const effectiveScope: ServerBranchScope =
+        branchScope === 'all' &&
+        (requestedBranch === 'sobhan' || requestedBranch === 'allalpatti' || requestedBranch === 'online-global')
+          ? (requestedBranch as ServerBranchId)
+          : branchScope;
+      const batchId = (url.searchParams.get('batchId') || '').trim() || undefined;
+      const from = (url.searchParams.get('from') || '').trim() || undefined;
+      const to = (url.searchParams.get('to') || '').trim() || undefined;
+      const month = (url.searchParams.get('month') || '').trim() || undefined;
+
+      let allowedStudentIds: Set<string> | null = null;
+      if (auth.ctx.role === 'teacher') {
+        const scoped = await dbStore.listTeacherScopedStudents(
+          auth.ctx.uid,
+          auth.ctx.branchId,
+          auth.ctx.role,
+          auth.ctx.branchScope
+        );
+        if (scoped.hasExplicitScope) {
+          allowedStudentIds = new Set(scoped.students.map((s) => String(s.student_id)));
+        }
+      }
+
+      return jsonResponse(
+        await dbStore.getAttendanceReport({
+          branchScope: effectiveScope,
+          batchId,
+          from,
+          to,
+          month,
+          allowedStudentIds,
+        })
+      );
     }
 
     if (method === 'POST' && path === '/api/attendance') {
@@ -5321,7 +6202,21 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
         branchId: targetBranch,
         details: `Marked ${normalizedRecords.length} student attendance records (${saved.summary.present} P, ${saved.summary.absent} A, ${saved.summary.late} L).`,
       });
-      return jsonResponse({ saved: true, ...saved });
+      if (saved.edits.length > 0) {
+        await dbStore.writeAuditLog({
+          actorUid: auth.ctx.uid,
+          actorRole: auth.ctx.role,
+          action: 'ATTENDANCE_RECORD_EDITED',
+          targetPath: `attendance/${dateKey}/${batchId}`,
+          branchId: targetBranch,
+          details: JSON.stringify({
+            dateKey,
+            batchId,
+            edited: saved.edits.slice(0, 30),
+          }),
+        });
+      }
+      return jsonResponse({ saved: true, ...saved, editedCount: saved.edits.length });
     }
 
     // =========================================================================
@@ -7015,6 +7910,10 @@ Provide 3 concrete, explainable study recommendations linking weak topics to rev
           400
         );
       }
+      const timeCheck = validateTimetableTimes(startTimeIst, endTimeIst);
+      if (timeCheck.ok === false) {
+        return jsonResponse({ error: timeCheck.error }, 400);
+      }
       const requestedBranch = body.branchId ? String(body.branchId) : auth.ctx.branchId;
       if (
         auth.ctx.role === 'branch_manager' &&
@@ -7023,17 +7922,42 @@ Provide 3 concrete, explainable study recommendations linking weak topics to rev
       ) {
         return jsonResponse({ error: 'Cross-branch timetable creation denied.' }, 403);
       }
-      const slot = await dbStore.createTimetableSlot({
-        branchId: requestedBranch === 'all' ? 'all' : toSafeBranch(requestedBranch),
+      const targetBranch = requestedBranch === 'all' ? 'all' : toSafeBranch(requestedBranch);
+      const teacherUid = body.teacherUid ? String(body.teacherUid) : auth.ctx.uid;
+      const teacherName = String(body.teacherName || auth.ctx.displayName);
+      const roomOrLink = String(body.roomOrLink || '').trim();
+      const conflict = await dbStore.checkTimetableSlotConflict({
+        branchId: targetBranch,
         batchId,
-        classLevel: String(body.classLevel || 'Class 12'),
-        subject,
-        teacherUid: body.teacherUid ? String(body.teacherUid) : auth.ctx.uid,
-        teacherName: String(body.teacherName || auth.ctx.displayName),
+        teacherUid,
+        teacherName,
         dayOfWeek,
         startTimeIst,
         endTimeIst,
-        roomOrLink: String(body.roomOrLink || ''),
+        roomOrLink,
+      });
+      if (conflict) {
+        return jsonResponse(
+          {
+            error: conflict.message,
+            code: 'TIMETABLE_CONFLICT',
+            conflictType: conflict.conflictType,
+            conflictingSlot: conflict.conflictingSlot,
+          },
+          409
+        );
+      }
+      const slot = await dbStore.createTimetableSlot({
+        branchId: targetBranch,
+        batchId,
+        classLevel: String(body.classLevel || 'Class 12'),
+        subject,
+        teacherUid,
+        teacherName,
+        dayOfWeek,
+        startTimeIst,
+        endTimeIst,
+        roomOrLink,
       });
       await dbStore.writeAuditLog({
         actorUid: auth.ctx.uid,
@@ -7051,11 +7975,51 @@ Provide 3 concrete, explainable study recommendations linking weak topics to rev
       const auth = await requireStaffOrAdmin();
       if (auth instanceof Response) return auth;
       const dbStore = await requireDb();
+      const slotId = decodeURIComponent(timetableItemMatch[1]);
+      const existing = await dbStore.getTimetableSlot(slotId);
+      if (!existing) return jsonResponse({ error: 'Timetable slot not found.' }, 404);
+      if (
+        auth.ctx.role === 'branch_manager' &&
+        auth.ctx.branchScope !== 'all' &&
+        existing.branchId !== 'all' &&
+        existing.branchId !== auth.ctx.branchId
+      ) {
+        return jsonResponse({ error: 'Cross-branch timetable modification denied.' }, 403);
+      }
       const body = await readJsonBody<Record<string, unknown>>(req);
-      const slot = await dbStore.updateTimetableSlot(
-        decodeURIComponent(timetableItemMatch[1]),
-        body as Parameters<EriD1Store['updateTimetableSlot']>[1]
-      );
+      const patch = body as Parameters<EriD1Store['updateTimetableSlot']>[1];
+      const nextActive = patch.active !== undefined ? Boolean(patch.active) : existing.active;
+      const nextStart = patch.startTimeIst ?? existing.startTimeIst;
+      const nextEnd = patch.endTimeIst ?? existing.endTimeIst;
+      if (nextActive) {
+        const timeCheck = validateTimetableTimes(nextStart, nextEnd);
+        if (timeCheck.ok === false) {
+          return jsonResponse({ error: timeCheck.error }, 400);
+        }
+        const conflict = await dbStore.checkTimetableSlotConflict({
+          branchId: existing.branchId,
+          batchId: patch.batchId ?? existing.batchId,
+          teacherUid: existing.teacherUid,
+          teacherName: patch.teacherName ?? existing.teacherName,
+          dayOfWeek: patch.dayOfWeek ?? existing.dayOfWeek,
+          startTimeIst: nextStart,
+          endTimeIst: nextEnd,
+          roomOrLink: patch.roomOrLink ?? existing.roomOrLink,
+          excludeSlotId: existing.slotId,
+        });
+        if (conflict) {
+          return jsonResponse(
+            {
+              error: conflict.message,
+              code: 'TIMETABLE_CONFLICT',
+              conflictType: conflict.conflictType,
+              conflictingSlot: conflict.conflictingSlot,
+            },
+            409
+          );
+        }
+      }
+      const slot = await dbStore.updateTimetableSlot(slotId, patch);
       if (!slot) return jsonResponse({ error: 'Timetable slot not found.' }, 404);
       return jsonResponse({ updated: true, slot });
     }
@@ -7069,15 +8033,211 @@ Provide 3 concrete, explainable study recommendations linking weak topics to rev
       return jsonResponse({ deleted: true });
     }
 
+    if (method === 'POST' && path === '/api/media/upload') {
+      const auth = await requireStaffOrAdmin();
+      if (auth instanceof Response) return auth;
+      if (!env.MEDIA_BUCKET) {
+        return jsonResponse(
+          { error: 'Cloudflare R2 MEDIA_BUCKET binding is not configured on this deployment.', code: 'R2_NOT_BOUND' },
+          503
+        );
+      }
+      const dbStore = await requireDb();
+      const ct = String(req.headers.get('content-type') || '').trim();
+      const isMultipart = ct.toLowerCase().includes('multipart/form-data');
+
+      if (isMultipart) {
+        const lenHeader = Number(req.headers.get('content-length') || 0);
+        if (lenHeader > 35 * 1024 * 1024) {
+          return jsonResponse({ error: 'Multipart upload exceeds 35 MB limit. Stream raw binary for larger video files.' }, 413);
+        }
+        const form = await req.formData();
+        const fileEntry = form.get('file');
+        const folderField = typeof form.get('folder') === 'string' ? String(form.get('folder')) : '';
+        if (!fileEntry || typeof fileEntry === 'string') {
+          return jsonResponse({ error: 'Missing non-empty media file in multipart upload.' }, 400);
+        }
+        const f = fileEntry as File;
+        if (f.size <= 0) {
+          return jsonResponse({ error: 'Empty media file cannot be uploaded.' }, 400);
+        }
+        const spec = resolveCfMediaSpec(
+          f.type || 'application/octet-stream',
+          f.name,
+          folderField || req.headers.get('x-media-folder') || undefined
+        );
+        if (!spec) {
+          return jsonResponse(
+            { error: 'Unsupported or unsafe media type. Allowed: MP4/WEBM/MOV (<=500MB), JPG/PNG/WEBP (<=5MB), PDF (<=25MB).' },
+            400
+          );
+        }
+        if (f.size > spec.maxBytes) {
+          return jsonResponse({ error: `File exceeds maximum allowed size (${Math.round(spec.maxBytes / (1024 * 1024))} MB).` }, 413);
+        }
+        const filename = `${Date.now()}_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}.${spec.ext}`;
+        const key = `${spec.folder}/${filename}`;
+        const buf = await f.arrayBuffer();
+        await env.MEDIA_BUCKET.put(key, buf, { httpMetadata: { contentType: spec.mime } });
+        await dbStore.writeAuditLog({
+          actorUid: auth.ctx.uid,
+          actorRole: auth.ctx.role,
+          action: 'MEDIA_UPLOADED',
+          targetPath: `media/${key}`,
+          branchId: auth.ctx.branchId,
+          details: `${spec.mime} (${buf.byteLength} bytes)`,
+        });
+        return jsonResponse(
+          {
+            uploaded: true,
+            key,
+            url: `/api/media/${key}`,
+            contentType: spec.mime,
+            size: buf.byteLength,
+          },
+          201
+        );
+      }
+
+      const rawNameHeader = req.headers.get('x-file-name');
+      let rawFileName = '';
+      try {
+        rawFileName = rawNameHeader ? decodeURIComponent(rawNameHeader) : '';
+      } catch {
+        rawFileName = rawNameHeader || '';
+      }
+      const requestedFolder = req.headers.get('x-media-folder')?.trim() || undefined;
+      const spec = resolveCfMediaSpec(ct, rawFileName, requestedFolder);
+      if (!spec) {
+        return jsonResponse(
+          { error: 'Unsupported or unsafe media type. Allowed: MP4/WEBM/MOV (<=500MB), JPG/PNG/WEBP (<=5MB), PDF (<=25MB).' },
+          400
+        );
+      }
+      const contentLen = Number(req.headers.get('content-length') || 0);
+      if (contentLen > spec.maxBytes) {
+        return jsonResponse({ error: `File exceeds maximum allowed size (${Math.round(spec.maxBytes / (1024 * 1024))} MB).` }, 413);
+      }
+      const buf = await req.arrayBuffer();
+      if (buf.byteLength === 0) {
+        return jsonResponse({ error: 'Empty media file cannot be uploaded.' }, 400);
+      }
+      if (buf.byteLength > spec.maxBytes) {
+        return jsonResponse({ error: `File exceeds maximum allowed size (${Math.round(spec.maxBytes / (1024 * 1024))} MB).` }, 413);
+      }
+      const filename = `${Date.now()}_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}.${spec.ext}`;
+      const key = `${spec.folder}/${filename}`;
+      await env.MEDIA_BUCKET.put(key, buf, { httpMetadata: { contentType: spec.mime } });
+      await dbStore.writeAuditLog({
+        actorUid: auth.ctx.uid,
+        actorRole: auth.ctx.role,
+        action: 'MEDIA_UPLOADED',
+        targetPath: `media/${key}`,
+        branchId: auth.ctx.branchId,
+        details: `${spec.mime} (${buf.byteLength} bytes)`,
+      });
+      return jsonResponse(
+        {
+          uploaded: true,
+          key,
+          url: `/api/media/${key}`,
+          contentType: spec.mime,
+          size: buf.byteLength,
+        },
+        201
+      );
+    }
+
+    const mediaServeMatch = path.match(/^\/api\/media\/(videos|materials|thumbnails)\/([a-zA-Z0-9._-]+)$/);
+    if (method === 'GET' && mediaServeMatch) {
+      const auth = await requireAuth();
+      if (auth instanceof Response) return auth;
+      if (!env.MEDIA_BUCKET) {
+        return jsonResponse(
+          { error: 'Cloudflare R2 MEDIA_BUCKET binding is not configured on this deployment.', code: 'R2_NOT_BOUND' },
+          503
+        );
+      }
+      const folder = mediaServeMatch[1];
+      const filename = mediaServeMatch[2];
+      if (filename.includes('..')) {
+        return jsonResponse({ error: 'Invalid media key.' }, 400);
+      }
+      const key = `${folder}/${filename}`;
+      const rangeHeader = req.headers.get('range');
+      const preRange = parseCfHttpByteRange(rangeHeader);
+      if (preRange.kind === 'invalid') {
+        const headProbe = await env.MEDIA_BUCKET.get(key);
+        if (!headProbe) return jsonResponse({ error: 'Media asset not found.' }, 404);
+        await headProbe.body?.cancel?.();
+        return new Response(JSON.stringify({ error: 'Requested range not satisfiable.' }), {
+          status: 416,
+          headers: {
+            'Content-Type': 'application/json; charset=utf-8',
+            'Accept-Ranges': 'bytes',
+            'Content-Range': `bytes */${headProbe.size}`,
+          },
+        });
+      }
+
+      const r2Range =
+        preRange.kind === 'range'
+          ? preRange.suffix !== undefined
+            ? { suffix: preRange.suffix }
+            : {
+                offset: preRange.start ?? 0,
+                length: preRange.end !== undefined ? preRange.end - (preRange.start ?? 0) + 1 : undefined,
+              }
+          : undefined;
+      const obj = await env.MEDIA_BUCKET.get(key, r2Range ? { range: r2Range } : undefined);
+      if (!obj || !obj.body) {
+        return jsonResponse({ error: 'Media asset not found.' }, 404);
+      }
+
+      const finalRange = parseCfHttpByteRange(rangeHeader, obj.size);
+      if (finalRange.kind === 'invalid') {
+        await obj.body.cancel?.();
+        return new Response(JSON.stringify({ error: 'Requested range not satisfiable.' }), {
+          status: 416,
+          headers: {
+            'Content-Type': 'application/json; charset=utf-8',
+            'Accept-Ranges': 'bytes',
+            'Content-Range': `bytes */${obj.size}`,
+          },
+        });
+      }
+
+      const ext = filename.includes('.') ? filename.split('.').pop()!.toLowerCase() : '';
+      const headers = new Headers();
+      obj.writeHttpMetadata?.(headers);
+      if (!headers.get('content-type')) {
+        headers.set('Content-Type', obj.httpMetadata?.contentType || CF_MEDIA_EXT_TO_MIME[ext] || 'application/octet-stream');
+      }
+      headers.set('Accept-Ranges', 'bytes');
+      headers.set('X-Content-Type-Options', 'nosniff');
+      headers.set('Cache-Control', 'private, max-age=3600');
+
+      if (finalRange.kind === 'range' && finalRange.start !== undefined && finalRange.end !== undefined) {
+        headers.set('Content-Range', `bytes ${finalRange.start}-${finalRange.end}/${obj.size}`);
+        headers.set('Content-Length', String(finalRange.end - finalRange.start + 1));
+        return new Response(obj.body, { status: 206, headers });
+      }
+
+      headers.set('Content-Length', String(obj.size));
+      return new Response(obj.body, { status: 200, headers });
+    }
+
     if (method === 'GET' && path === '/api/materials') {
       const auth = await requireAuth();
       if (auth instanceof Response) return auth;
       const dbStore = await requireDb();
       const materials = await dbStore.listStudyMaterials(
-        { role: auth.ctx.role, branchId: auth.ctx.branchId, branchScope: auth.ctx.branchScope },
+        { uid: auth.ctx.uid, role: auth.ctx.role, branchId: auth.ctx.branchId, branchScope: auth.ctx.branchScope },
         {
           classLevel: url.searchParams.get('classLevel') || undefined,
           subject: url.searchParams.get('subject') || undefined,
+          chapter: url.searchParams.get('chapter') || undefined,
+          topic: url.searchParams.get('topic') || undefined,
           materialType: url.searchParams.get('materialType') || undefined,
           search: url.searchParams.get('search') || undefined,
         }
@@ -7106,6 +8266,7 @@ Provide 3 concrete, explainable study recommendations linking weak topics to rev
           batchId: String(body.batchId || 'all'),
           subject: String(body.subject || 'Biology'),
           chapter: String(body.chapter || ''),
+          topic: String(body.topic || ''),
           materialType:
             body.materialType === 'JPG Diagram' || body.materialType === 'Worksheet'
               ? body.materialType
@@ -7117,6 +8278,7 @@ Provide 3 concrete, explainable study recommendations linking weak topics to rev
           pagesLabel: String(body.pagesLabel || '12 Pages'),
           previewText: String(body.previewText || ''),
           publishStatus: body.publishStatus === 'draft' ? 'draft' : 'published',
+          accessMode: body.accessMode === 'free' || body.accessMode === 'paid' ? body.accessMode : 'enrolled',
         },
         auth.ctx.uid,
         auth.ctx.displayName
@@ -7138,6 +8300,9 @@ Provide 3 concrete, explainable study recommendations linking weak topics to rev
       if (auth instanceof Response) return auth;
       const dbStore = await requireDb();
       const body = await readJsonBody<Record<string, unknown>>(req);
+      if (body.fileUrl && !isSafePublicUrlOrAssetPath(String(body.fileUrl))) {
+        return jsonResponse({ error: 'Invalid file URL.' }, 400);
+      }
       const material = await dbStore.updateStudyMaterial(
         decodeURIComponent(materialItemMatch[1]),
         body as Parameters<EriD1Store['updateStudyMaterial']>[1]
@@ -7169,6 +8334,8 @@ Provide 3 concrete, explainable study recommendations linking weak topics to rev
         {
           classLevel: url.searchParams.get('classLevel') || undefined,
           subject: url.searchParams.get('subject') || undefined,
+          chapter: url.searchParams.get('chapter') || undefined,
+          topic: url.searchParams.get('topic') || undefined,
           board: url.searchParams.get('board') || undefined,
           search: url.searchParams.get('search') || undefined,
         }
@@ -7209,6 +8376,7 @@ Provide 3 concrete, explainable study recommendations linking weak topics to rev
           objectives: Array.isArray(body.objectives) ? body.objectives.map(String) : [],
           notesSummary: String(body.notesSummary || ''),
           publishStatus: body.publishStatus === 'draft' ? 'draft' : 'published',
+          accessMode: body.accessMode === 'free' || body.accessMode === 'paid' ? body.accessMode : 'enrolled',
         },
         auth.ctx.uid,
         auth.ctx.displayName
@@ -7245,6 +8413,25 @@ Provide 3 concrete, explainable study recommendations linking weak topics to rev
     }
 
     const videoDelMatch2 = path.match(/^\/api\/videos\/([^/]+)$/);
+    if (method === 'PATCH' && videoDelMatch2) {
+      const auth = await requireStaffOrAdmin();
+      if (auth instanceof Response) return auth;
+      const dbStore = await requireDb();
+      const body = await readJsonBody<Record<string, unknown>>(req);
+      if (body.videoUrl && !isSafePublicUrlOrAssetPath(String(body.videoUrl))) {
+        return jsonResponse({ error: 'Invalid video URL.' }, 400);
+      }
+      if (body.thumbnailUrl && !isSafePublicUrlOrAssetPath(String(body.thumbnailUrl))) {
+        return jsonResponse({ error: 'Invalid thumbnail URL.' }, 400);
+      }
+      const video = await dbStore.updateVideoLecture(
+        decodeURIComponent(videoDelMatch2[1]),
+        body as Parameters<EriD1Store['updateVideoLecture']>[1]
+      );
+      if (!video) return jsonResponse({ error: 'Video lecture not found.' }, 404);
+      return jsonResponse({ updated: true, video });
+    }
+
     if (method === 'DELETE' && videoDelMatch2) {
       const auth = await requireStaffOrAdmin();
       if (auth instanceof Response) return auth;

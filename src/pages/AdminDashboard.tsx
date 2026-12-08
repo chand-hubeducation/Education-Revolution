@@ -62,6 +62,7 @@ export const AdminDashboard: React.FC = () => {
   );
   const [analytics, setAnalytics] = useState<AdminAnalyticsPayload | null>(null);
   const [analyticsLoading, setAnalyticsLoading] = useState(false);
+  const [analyticsPreset, setAnalyticsPreset] = useState<'all' | 'today' | 'week' | 'month' | 'custom'>('all');
   const [rangeFrom, setRangeFrom] = useState(() => new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10));
   const [rangeTo, setRangeTo] = useState(() => new Date().toISOString().slice(0, 10));
   const [overview, setOverview] = useState<AnalyticsOverviewPayload | null>(null);
@@ -101,7 +102,12 @@ export const AdminDashboard: React.FC = () => {
     if (!currentUser || (currentUser.role !== 'admin' && currentUser.role !== 'branch_manager')) return;
     let active = true;
     setAnalyticsLoading(true);
-    fetchAdminAnalyticsApi(isSuperAdmin ? branchFilter : currentUser.branchId)
+    fetchAdminAnalyticsApi({
+      branchId: isSuperAdmin ? branchFilter : currentUser.branchId,
+      range: analyticsPreset,
+      from: analyticsPreset === 'custom' ? rangeFrom : undefined,
+      to: analyticsPreset === 'custom' ? rangeTo : undefined,
+    })
       .then((res) => {
         if (active) setAnalytics(res);
       })
@@ -112,7 +118,19 @@ export const AdminDashboard: React.FC = () => {
     return () => {
       active = false;
     };
-  }, [currentUser?.uid, currentUser?.role, currentUser?.branchId, isSuperAdmin, branchFilter, students.length, enquiries.length, batches.length]);
+  }, [
+    currentUser?.uid,
+    currentUser?.role,
+    currentUser?.branchId,
+    isSuperAdmin,
+    branchFilter,
+    analyticsPreset,
+    rangeFrom,
+    rangeTo,
+    students.length,
+    enquiries.length,
+    batches.length,
+  ]);
 
   const openRulesEditor = (flag: FeatureFlagItem) => {
     setRuleModalFlag(flag);
@@ -281,7 +299,7 @@ export const AdminDashboard: React.FC = () => {
             Firestore Live Sync
           </span>
           <span className="px-2.5 py-1 rounded-full bg-success-container text-on-success-container">
-            Auth Security: Argon2id • Zero OTP
+            Auth Security: PBKDF2-SHA256 • Zero OTP
           </span>
           <span
             className={`px-2.5 py-1 rounded-full ${
@@ -422,16 +440,55 @@ export const AdminDashboard: React.FC = () => {
               Date-Filtered Operations &amp; CSV Reports
             </h2>
             <p className="text-[11px] text-light-on-surface-variant">
-              Filter attendance, CBT scores, and verified fee collections across {rangeFrom} to {rangeTo}.
+              Filter attendance, CBT scores, and verified fee collections across{' '}
+              {analyticsPreset === 'all' ? `All Time (overview ${rangeFrom} to ${rangeTo})` : `${rangeFrom} to ${rangeTo}`}.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 text-xs">
+            {(
+              [
+                { id: 'all', label: 'All Time' },
+                { id: 'today', label: 'Today' },
+                { id: 'week', label: 'This Week' },
+                { id: 'month', label: 'This Month' },
+                { id: 'custom', label: 'Custom' },
+              ] as const
+            ).map((preset) => (
+              <button
+                key={preset.id}
+                type="button"
+                onClick={() => {
+                  const todayStr = new Date().toISOString().slice(0, 10);
+                  setAnalyticsPreset(preset.id);
+                  if (preset.id === 'today') {
+                    setRangeFrom(todayStr);
+                    setRangeTo(todayStr);
+                  } else if (preset.id === 'week') {
+                    setRangeFrom(new Date(Date.now() - 6 * 86400000).toISOString().slice(0, 10));
+                    setRangeTo(todayStr);
+                  } else if (preset.id === 'month') {
+                    setRangeFrom(`${todayStr.slice(0, 7)}-01`);
+                    setRangeTo(todayStr);
+                  }
+                }}
+                className={`h-9 px-2.5 rounded-lg border font-label text-[11px] font-semibold cursor-pointer ${
+                  analyticsPreset === preset.id
+                    ? 'bg-light-primary text-light-on-primary border-light-primary'
+                    : 'border-light-outline-variant bg-light-surface hover:bg-light-surface-container text-light-primary'
+                }`}
+              >
+                {preset.label}
+              </button>
+            ))}
             <input
               type="date"
               aria-label="Analytics start date"
               value={rangeFrom}
               max={rangeTo}
-              onChange={(e) => setRangeFrom(e.target.value)}
+              onChange={(e) => {
+                setAnalyticsPreset('custom');
+                setRangeFrom(e.target.value);
+              }}
               className="h-9 px-2.5 rounded-lg border border-light-outline-variant bg-light-surface font-mono"
             />
             <span className="text-light-on-surface-variant">to</span>
@@ -440,22 +497,12 @@ export const AdminDashboard: React.FC = () => {
               aria-label="Analytics end date"
               value={rangeTo}
               min={rangeFrom}
-              onChange={(e) => setRangeTo(e.target.value)}
+              onChange={(e) => {
+                setAnalyticsPreset('custom');
+                setRangeTo(e.target.value);
+              }}
               className="h-9 px-2.5 rounded-lg border border-light-outline-variant bg-light-surface font-mono"
             />
-            {[7, 30, 90].map((d) => (
-              <button
-                key={d}
-                type="button"
-                onClick={() => {
-                  setRangeFrom(new Date(Date.now() - d * 86400000).toISOString().slice(0, 10));
-                  setRangeTo(new Date().toISOString().slice(0, 10));
-                }}
-                className="h-9 px-2.5 rounded-lg border border-light-outline-variant bg-light-surface hover:bg-light-surface-container font-mono text-[11px] font-semibold cursor-pointer"
-              >
-                {d}D
-              </button>
-            ))}
           </div>
         </div>
 

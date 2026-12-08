@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { AdminLayout } from '../components/AdminLayout';
 import { useApp } from '../context/AppContext';
 import { IMAGES } from '../data/instituteCatalog';
@@ -10,12 +10,15 @@ import {
   deleteFeeLedgerEntryApi,
   deleteFeePlanApi,
   dispatchWhatsAppMessage,
+  fetchFeeReceiptApi,
+  fetchFeeReportApi,
   updateFeeLedgerEntryApi,
   updateFeePlanApi,
 } from '../services/apiService';
-import { BranchId, FeeLedgerEntry, FeePlanRecord } from '../types';
+import { BranchId, FeeLedgerEntry, FeePlanRecord, FeeReceiptRecord, FeeReportPayload } from '../types';
+import { downloadCsvFile } from '../utils/csvExport';
 
-type FeeTab = 'ledger' | 'plans';
+type FeeTab = 'ledger' | 'reports' | 'plans';
 
 export const FeeManagement: React.FC = () => {
   const {
@@ -33,11 +36,19 @@ export const FeeManagement: React.FC = () => {
   const razorpayEnabled = Boolean(integrationStatus?.razorpayConfigured);
 
   const [activeTab, setActiveTab] = useState<FeeTab>('ledger');
-  const [statusFilter, setStatusFilter] = useState<'All' | 'Paid' | 'Partial' | 'Unpaid'>('All');
+  const [statusFilter, setStatusFilter] = useState<'All' | 'Paid' | 'Partial' | 'Unpaid' | 'Overdue'>('All');
   const [search, setSearch] = useState('');
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [activeReceiptLedgerId, setActiveReceiptLedgerId] = useState<string>('');
   const [busyAction, setBusyAction] = useState(false);
+
+  // Transactions & Financial Reports state
+  const [reportBranch, setReportBranch] = useState<BranchId | 'all'>('all');
+  const [reportFrom, setReportFrom] = useState('');
+  const [reportTo, setReportTo] = useState('');
+  const [feeReport, setFeeReport] = useState<FeeReportPayload | null>(null);
+  const [loadingReport, setLoadingReport] = useState(false);
+  const [printReceiptData, setPrintReceiptData] = useState<FeeReceiptRecord | null>(null);
 
   // WhatsApp composer
   const [reminderRecipient, setReminderRecipient] = useState('Parent / Guardian');
@@ -52,7 +63,9 @@ export const FeeManagement: React.FC = () => {
   const [invBaseAmount, setInvBaseAmount] = useState('2500');
   const [invDiscount, setInvDiscount] = useState('0');
   const [invPaid, setInvPaid] = useState('0');
+  const [invDueDate, setInvDueDate] = useState('');
   const [invMethod, setInvMethod] = useState('Cash / Counter');
+  const [invReferenceNo, setInvReferenceNo] = useState('');
   const [invNotes, setInvNotes] = useState('');
 
   // Record Payment Modal (partial or full)
@@ -60,6 +73,7 @@ export const FeeManagement: React.FC = () => {
   const [payAddAmount, setPayAddAmount] = useState('');
   const [payDiscount, setPayDiscount] = useState('0');
   const [payMethod, setPayMethod] = useState('Cash / Counter');
+  const [payReferenceNo, setPayReferenceNo] = useState('');
   const [payNotes, setPayNotes] = useState('');
 
   // Delete Ledger Confirmation Modal
@@ -120,6 +134,41 @@ export const FeeManagement: React.FC = () => {
     showToast(`Loaded WhatsApp fee reminder for ${entry.studentName || entry.studentId}.`);
   };
 
+  const loadFeeReport = useCallback(async () => {
+    setLoadingReport(true);
+    try {
+      const rep = await fetchFeeReportApi({
+        branchId: isSuperAdmin ? reportBranch : undefined,
+        from: reportFrom || undefined,
+        to: reportTo || undefined,
+      });
+      setFeeReport(rep);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Unable to load financial report.');
+    } finally {
+      setLoadingReport(false);
+    }
+  }, [isSuperAdmin, reportBranch, reportFrom, reportTo, showToast]);
+
+  useEffect(() => {
+    if (activeTab === 'reports') {
+      void loadFeeReport();
+    }
+  }, [activeTab, loadFeeReport]);
+
+  const handleOpenPrintableReceipt = async (receiptNoOrLedgerId: string) => {
+    if (!receiptNoOrLedgerId) return;
+    setBusyAction(true);
+    try {
+      const res = await fetchFeeReceiptApi(receiptNoOrLedgerId);
+      setPrintReceiptData(res.receipt);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Unable to load receipt.');
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
   const handleOpenCreateInvoice = () => {
     const firstStu = students[0];
     setInvStudentId(firstStu?.id || '');
@@ -128,7 +177,9 @@ export const FeeManagement: React.FC = () => {
     setInvBaseAmount(firstStu?.branchId === 'online-global' ? '6500' : '2500');
     setInvDiscount('0');
     setInvPaid('0');
+    setInvDueDate('');
     setInvMethod('Cash / Counter');
+    setInvReferenceNo('');
     setInvNotes('');
     setShowCreateInvoice(true);
   };
@@ -157,11 +208,14 @@ export const FeeManagement: React.FC = () => {
         baseAmount: Number(invBaseAmount || 0),
         discountAmount: Number(invDiscount || 0),
         paidAmount: Number(invPaid || 0),
+        dueDate: invDueDate || null,
         paymentMethod: Number(invPaid || 0) > 0 ? invMethod : undefined,
+        referenceNo: invReferenceNo.trim() || undefined,
         notes: invNotes.trim() || undefined,
       });
       setShowCreateInvoice(false);
       setActiveReceiptLedgerId(res.entry.ledgerId);
+      if (res.receipt) setPrintReceiptData(res.receipt);
       await refreshAdminInbox();
       showToast(`Created fee entry ${res.entry.ledgerId} (Status: ${res.entry.status}).`);
     } catch (err) {
@@ -176,6 +230,7 @@ export const FeeManagement: React.FC = () => {
     setPayAddAmount(String(entry.dueAmount));
     setPayDiscount(String(entry.discountAmount || 0));
     setPayMethod(entry.paymentMethod || 'Cash / Counter');
+    setPayReferenceNo('');
     setPayNotes(entry.notes || '');
   };
 
@@ -188,10 +243,12 @@ export const FeeManagement: React.FC = () => {
         addPaymentAmount: Math.max(0, Number(payAddAmount || 0)),
         discountAmount: Math.max(0, Number(payDiscount || 0)),
         paymentMethod: payMethod,
+        referenceNo: payReferenceNo.trim() || undefined,
         notes: payNotes.trim() || undefined,
       });
       setPayTarget(null);
       setActiveReceiptLedgerId(res.entry.ledgerId);
+      if (res.receipt) setPrintReceiptData(res.receipt);
       await refreshAdminInbox();
       showToast(
         `Recorded payment for ${res.entry.studentName || res.entry.studentId}. Receipt: ${
@@ -367,8 +424,8 @@ export const FeeManagement: React.FC = () => {
       </section>
 
       {/* Sub-navigation tabs */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-3 print:hidden">
+        <div className="flex flex-wrap gap-2">
           <button
             type="button"
             onClick={() => setActiveTab('ledger')}
@@ -379,6 +436,17 @@ export const FeeManagement: React.FC = () => {
             }`}
           >
             Verified Fee Ledger ({feeLedger.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('reports')}
+            className={`px-4 min-h-[40px] rounded-lg font-label text-xs font-semibold cursor-pointer ${
+              activeTab === 'reports'
+                ? 'bg-light-primary text-light-on-primary'
+                : 'bg-light-surface-container-lowest border border-light-outline-variant text-light-primary'
+            }`}
+          >
+            Transactions &amp; Reports
           </button>
           <button
             type="button"
@@ -434,7 +502,7 @@ export const FeeManagement: React.FC = () => {
                 />
               </div>
               <div className="flex flex-wrap gap-1.5">
-                {(['All', 'Paid', 'Partial', 'Unpaid'] as const).map((st) => (
+                {(['All', 'Paid', 'Partial', 'Unpaid', 'Overdue'] as const).map((st) => (
                   <button
                     key={st}
                     type="button"
@@ -492,6 +560,9 @@ export const FeeManagement: React.FC = () => {
                           {entry.receiptNo && (
                             <p className="font-mono text-[10px] text-light-secondary">{entry.receiptNo}</p>
                           )}
+                          {entry.dueDate && (
+                            <p className="font-mono text-[10px] text-light-on-surface-variant">Due: {entry.dueDate}</p>
+                          )}
                         </td>
                         <td className="py-3 pr-3 font-mono tabular-nums text-[11px]">
                           ₹{entry.baseAmount.toLocaleString('en-IN')}
@@ -515,6 +586,8 @@ export const FeeManagement: React.FC = () => {
                                 ? 'bg-success-container text-on-success-container'
                                 : entry.status === 'Partial'
                                 ? 'bg-warning-container text-on-warning-container'
+                                : entry.status === 'Overdue'
+                                ? 'bg-light-error text-light-on-error'
                                 : 'bg-light-error-container text-light-on-error-container'
                             }`}
                           >
@@ -533,7 +606,10 @@ export const FeeManagement: React.FC = () => {
                           )}
                           <button
                             type="button"
-                            onClick={() => setActiveReceiptLedgerId(entry.ledgerId)}
+                            onClick={() => {
+                              setActiveReceiptLedgerId(entry.ledgerId);
+                              void handleOpenPrintableReceipt(entry.receiptNo || entry.ledgerId);
+                            }}
                             className="text-light-secondary font-semibold hover:underline cursor-pointer"
                           >
                             Receipt
@@ -652,25 +728,27 @@ export const FeeManagement: React.FC = () => {
                     </>
                   )}
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div className="grid grid-cols-1 gap-2">
+                  {razorpayEnabled && (
+                    <button
+                      type="button"
+                      disabled={busyAction}
+                      onClick={() => void handleRazorpayAction()}
+                      className="min-h-[44px] rounded-lg font-label text-xs font-semibold border bg-light-primary text-light-on-primary border-light-primary hover:bg-light-secondary cursor-pointer"
+                    >
+                      Create Razorpay Payment Order
+                    </button>
+                  )}
                   <button
                     type="button"
-                    disabled={!razorpayEnabled || busyAction}
-                    onClick={() => void handleRazorpayAction()}
-                    className={`min-h-[44px] rounded-lg font-label text-xs font-semibold border ${
-                      razorpayEnabled
-                        ? 'bg-light-primary text-light-on-primary border-light-primary hover:bg-light-secondary cursor-pointer'
-                        : 'bg-light-surface-container text-light-outline border-light-outline-variant/60 cursor-not-allowed'
-                    }`}
-                  >
-                    {razorpayEnabled ? 'Create Razorpay Payment Order' : 'Razorpay Checkout (Disabled — Optional)'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => window.print()}
+                    onClick={() =>
+                      void handleOpenPrintableReceipt(
+                        activeReceiptEntry.receiptNo || activeReceiptEntry.ledgerId
+                      )
+                    }
                     className="min-h-[44px] rounded-lg border border-light-outline-variant text-light-primary font-label text-xs font-semibold hover:bg-light-surface-container cursor-pointer"
                   >
-                    Print / Save Receipt PDF
+                    Open Branded Printable Receipt
                   </button>
                 </div>
               </section>
@@ -720,6 +798,241 @@ export const FeeManagement: React.FC = () => {
             </section>
           </div>
         </>
+      )}
+
+      {/* ================================================================
+          TAB 2: IMMUTABLE FEE TRANSACTIONS & FINANCIAL REPORTS
+          ================================================================ */}
+      {activeTab === 'reports' && (
+        <div className="space-y-6">
+          <section className="rounded-xl bg-light-surface-container-lowest border border-light-outline-variant/60 p-5 space-y-4">
+            <div className="flex flex-wrap items-end justify-between gap-3 print:hidden">
+              <div className="flex flex-wrap items-end gap-2.5 text-xs">
+                {isSuperAdmin && (
+                  <div>
+                    <label className="block text-[10px] font-semibold text-light-on-surface-variant mb-1">Branch</label>
+                    <select
+                      value={reportBranch}
+                      onChange={(e) => setReportBranch(e.target.value as BranchId | 'all')}
+                      className="h-9 px-2.5 rounded-lg border border-light-outline-variant bg-light-surface"
+                    >
+                      <option value="all">All Branches</option>
+                      <option value="sobhan">Sobhan HQ</option>
+                      <option value="allalpatti">Allalpatti Branch</option>
+                      <option value="online-global">Global Online</option>
+                    </select>
+                  </div>
+                )}
+                <div>
+                  <label className="block text-[10px] font-semibold text-light-on-surface-variant mb-1">From Date</label>
+                  <input
+                    type="date"
+                    value={reportFrom}
+                    onChange={(e) => setReportFrom(e.target.value)}
+                    className="h-9 px-2.5 rounded-lg border border-light-outline-variant bg-light-surface"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-semibold text-light-on-surface-variant mb-1">To Date</label>
+                  <input
+                    type="date"
+                    value={reportTo}
+                    onChange={(e) => setReportTo(e.target.value)}
+                    className="h-9 px-2.5 rounded-lg border border-light-outline-variant bg-light-surface"
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void loadFeeReport()}
+                  disabled={loadingReport}
+                  className="h-9 px-3.5 rounded-lg bg-light-primary text-light-on-primary font-semibold cursor-pointer"
+                >
+                  {loadingReport ? 'Loading...' : 'Apply Filters'}
+                </button>
+              </div>
+              <div className="flex flex-wrap gap-2 text-xs">
+                <button
+                  type="button"
+                  disabled={!feeReport || feeReport.transactions.length === 0}
+                  onClick={() => {
+                    if (!feeReport) return;
+                    downloadCsvFile(
+                      `eri-fee-transactions-${reportBranch}.csv`,
+                      [
+                        { key: 'txId', label: 'Transaction ID' },
+                        { key: 'receiptNo', label: 'Receipt No' },
+                        { key: 'paidAt', label: 'Paid Date' },
+                        { key: 'studentId', label: 'Student ID' },
+                        { key: 'studentName', label: 'Scholar Name' },
+                        { key: 'branchId', label: 'Branch' },
+                        { key: 'billingLabel', label: 'Billing Item' },
+                        { key: 'paymentMethod', label: 'Method' },
+                        { key: 'referenceNo', label: 'Reference No' },
+                        { key: 'amount', label: 'Amount INR' },
+                      ],
+                      feeReport.transactions.map((tx) => ({
+                        txId: tx.txId,
+                        receiptNo: tx.receiptNo,
+                        paidAt: tx.paidAt,
+                        studentId: tx.studentId,
+                        studentName: tx.studentName,
+                        branchId: tx.branchId,
+                        billingLabel: tx.billingLabel,
+                        paymentMethod: tx.paymentMethod,
+                        referenceNo: tx.referenceNo,
+                        amount: tx.amount,
+                      }))
+                    );
+                  }}
+                  className="h-9 px-3.5 rounded-lg border border-light-outline-variant font-semibold text-light-primary hover:bg-light-surface-container disabled:opacity-50 cursor-pointer"
+                >
+                  Export Transactions CSV
+                </button>
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  className="h-9 px-3.5 rounded-lg border border-light-outline-variant font-semibold text-light-primary hover:bg-light-surface-container cursor-pointer"
+                >
+                  Print Financial Report
+                </button>
+              </div>
+            </div>
+
+            {feeReport && (
+              <>
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+                  <div className="p-3.5 rounded-xl bg-light-surface-container-low">
+                    <p className="text-light-on-surface-variant">Collected (Selected Range)</p>
+                    <p className="font-display text-xl text-light-primary mt-0.5 tabular-nums">
+                      ₹{feeReport.totals.totalCollectedInRange.toLocaleString('en-IN')}
+                    </p>
+                    <p className="text-[10px] text-light-on-surface-variant mt-0.5">
+                      {feeReport.totals.transactionCount} immutable payment(s)
+                    </p>
+                  </div>
+                  <div className="p-3.5 rounded-xl bg-light-surface-container-low">
+                    <p className="text-light-on-surface-variant">Collected (All-Time)</p>
+                    <p className="font-display text-xl text-emerald-700 mt-0.5 tabular-nums">
+                      ₹{feeReport.totals.totalCollectedAllTime.toLocaleString('en-IN')}
+                    </p>
+                    <p className="text-[10px] text-light-on-surface-variant mt-0.5">
+                      Net Billed: ₹{feeReport.totals.totalNetBilled.toLocaleString('en-IN')}
+                    </p>
+                  </div>
+                  <div className="p-3.5 rounded-xl bg-light-surface-container-low">
+                    <p className="text-light-on-surface-variant">Pending Dues</p>
+                    <p className="font-display text-xl text-light-error mt-0.5 tabular-nums">
+                      ₹{feeReport.totals.totalPendingDue.toLocaleString('en-IN')}
+                    </p>
+                  </div>
+                  <div className="p-3.5 rounded-xl bg-light-error-container/50">
+                    <p className="text-light-on-error-container font-semibold">Overdue Invoices</p>
+                    <p className="font-display text-xl text-light-error mt-0.5 tabular-nums">
+                      {feeReport.totals.overdueCount} (₹{feeReport.totals.overdueAmount.toLocaleString('en-IN')})
+                    </p>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+                  <div className="rounded-xl border border-light-outline-variant/50 p-4 space-y-2">
+                    <h3 className="font-title font-bold text-light-primary">Branch Collection Summary</h3>
+                    <div className="divide-y divide-light-outline-variant/40">
+                      {feeReport.branchBreakdown.map((b) => (
+                        <div key={b.branchId} className="py-2 flex items-center justify-between">
+                          <div>
+                            <p className="font-semibold text-light-primary uppercase">{b.branchId}</p>
+                            <p className="text-[10px] text-light-on-surface-variant">
+                              {b.transactionCount} receipts • {b.overdueCount} overdue
+                            </p>
+                          </div>
+                          <div className="text-right font-mono">
+                            <p className="font-bold text-emerald-700">₹{b.collected.toLocaleString('en-IN')}</p>
+                            <p className="text-[10px] text-light-error">Due ₹{b.pendingDue.toLocaleString('en-IN')}</p>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="rounded-xl border border-light-outline-variant/50 p-4 space-y-2">
+                    <h3 className="font-title font-bold text-light-primary">Monthly Collections</h3>
+                    {feeReport.monthlyCollections.length === 0 ? (
+                      <p className="text-light-on-surface-variant">No monthly collections in range.</p>
+                    ) : (
+                      <div className="divide-y divide-light-outline-variant/40 max-h-40 overflow-y-auto">
+                        {feeReport.monthlyCollections.map((m) => (
+                          <div key={m.month} className="py-2 flex items-center justify-between font-mono">
+                            <span className="font-semibold text-light-primary">{m.month}</span>
+                            <span>
+                              {m.count} tx •{' '}
+                              <strong className="text-emerald-700">₹{m.amount.toLocaleString('en-IN')}</strong>
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </>
+            )}
+          </section>
+
+          <section className="rounded-xl bg-light-surface-container-lowest border border-light-outline-variant/60 p-5 space-y-3">
+            <h3 className="font-title text-base font-bold text-light-primary">
+              Immutable Fee Transactions Audit Ledger ({feeReport?.transactions.length || 0})
+            </h3>
+            {!feeReport || feeReport.transactions.length === 0 ? (
+              <p className="text-xs text-light-on-surface-variant py-6 text-center">
+                No payment transactions match the selected date range.
+              </p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="border-b border-light-outline-variant/60 text-light-on-surface-variant">
+                      <th className="py-2 pr-3">Date &amp; Receipt</th>
+                      <th className="py-2 pr-3">Scholar &amp; Branch</th>
+                      <th className="py-2 pr-3">Billing Item</th>
+                      <th className="py-2 pr-3">Mode / Reference</th>
+                      <th className="py-2 pr-3 text-right">Amount</th>
+                      <th className="py-2 text-right print:hidden">Receipt</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-light-outline-variant/40">
+                    {feeReport.transactions.map((tx) => (
+                      <tr key={tx.txId}>
+                        <td className="py-2.5 pr-3 font-mono">
+                          <p className="font-semibold text-light-primary">{tx.receiptNo}</p>
+                          <p className="text-[10px] text-light-on-surface-variant">{tx.paidAt.slice(0, 10)}</p>
+                        </td>
+                        <td className="py-2.5 pr-3">
+                          <p className="font-semibold text-light-primary">{tx.studentName || tx.studentId}</p>
+                          <p className="font-mono text-[10px] text-light-on-surface-variant uppercase">{tx.branchId}</p>
+                        </td>
+                        <td className="py-2.5 pr-3">{tx.billingLabel || tx.ledgerId}</td>
+                        <td className="py-2.5 pr-3">
+                          <p>{tx.paymentMethod}</p>
+                          {tx.referenceNo && <p className="font-mono text-[10px] text-light-secondary">{tx.referenceNo}</p>}
+                        </td>
+                        <td className="py-2.5 pr-3 text-right font-mono font-bold text-emerald-700">
+                          ₹{tx.amount.toLocaleString('en-IN')}
+                        </td>
+                        <td className="py-2.5 text-right print:hidden">
+                          <button
+                            type="button"
+                            onClick={() => void handleOpenPrintableReceipt(tx.receiptNo)}
+                            className="text-light-secondary font-semibold hover:underline cursor-pointer"
+                          >
+                            View / Print
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+        </div>
       )}
 
       {/* ================================================================
@@ -881,18 +1194,39 @@ export const FeeManagement: React.FC = () => {
                   />
                 </div>
               </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block font-semibold mb-1">Due Date (Optional)</label>
+                  <input
+                    type="date"
+                    value={invDueDate}
+                    onChange={(e) => setInvDueDate(e.target.value)}
+                    className="w-full min-h-[40px] px-2.5 rounded-lg border border-light-outline-variant"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold mb-1">Payment Method</label>
+                  <select
+                    value={invMethod}
+                    onChange={(e) => setInvMethod(e.target.value)}
+                    className="w-full min-h-[40px] px-2.5 rounded-lg border border-light-outline-variant"
+                  >
+                    <option value="Cash / Counter">Cash / Counter</option>
+                    <option value="UPI">UPI</option>
+                    <option value="Bank Transfer">Bank Transfer</option>
+                    <option value="Card">Card</option>
+                  </select>
+                </div>
+              </div>
               <div>
-                <label className="block font-semibold mb-1">Payment Method</label>
-                <select
-                  value={invMethod}
-                  onChange={(e) => setInvMethod(e.target.value)}
-                  className="w-full min-h-[40px] px-2.5 rounded-lg border border-light-outline-variant"
-                >
-                  <option value="Cash / Counter">Cash / Counter</option>
-                  <option value="UPI">UPI</option>
-                  <option value="Bank Transfer">Bank Transfer</option>
-                  <option value="Card">Card</option>
-                </select>
+                <label className="block font-semibold mb-1">UTR / Reference No (Optional)</label>
+                <input
+                  type="text"
+                  value={invReferenceNo}
+                  onChange={(e) => setInvReferenceNo(e.target.value)}
+                  placeholder="Optional UPI / transaction reference"
+                  className="w-full min-h-[40px] px-3 rounded-lg border border-light-outline-variant"
+                />
               </div>
               <div>
                 <label className="block font-semibold mb-1">Notes</label>
@@ -958,18 +1292,30 @@ export const FeeManagement: React.FC = () => {
                   />
                 </div>
               </div>
-              <div>
-                <label className="block font-semibold mb-1">Payment Method</label>
-                <select
-                  value={payMethod}
-                  onChange={(e) => setPayMethod(e.target.value)}
-                  className="w-full min-h-[40px] px-2.5 rounded-lg border border-light-outline-variant"
-                >
-                  <option value="Cash / Counter">Cash / Counter</option>
-                  <option value="UPI">UPI</option>
-                  <option value="Bank Transfer">Bank Transfer</option>
-                  <option value="Card">Card</option>
-                </select>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block font-semibold mb-1">Payment Method</label>
+                  <select
+                    value={payMethod}
+                    onChange={(e) => setPayMethod(e.target.value)}
+                    className="w-full min-h-[40px] px-2.5 rounded-lg border border-light-outline-variant"
+                  >
+                    <option value="Cash / Counter">Cash / Counter</option>
+                    <option value="UPI">UPI</option>
+                    <option value="Bank Transfer">Bank Transfer</option>
+                    <option value="Card">Card</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-semibold mb-1">UTR / Reference No</label>
+                  <input
+                    type="text"
+                    value={payReferenceNo}
+                    onChange={(e) => setPayReferenceNo(e.target.value)}
+                    placeholder="Optional ref no"
+                    className="w-full min-h-[40px] px-3 rounded-lg border border-light-outline-variant"
+                  />
+                </div>
               </div>
               <div>
                 <label className="block font-semibold mb-1">Receipt / Payment Note</label>
@@ -1163,6 +1509,105 @@ export const FeeManagement: React.FC = () => {
                 className="px-4 min-h-[38px] rounded-lg bg-light-error text-light-on-error font-semibold cursor-pointer"
               >
                 Delete Plan
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* Branded Printable Fee Receipt Modal */}
+      {printReceiptData && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4 overflow-y-auto print:static print:bg-white print:p-0">
+          <div className="w-full max-w-lg rounded-2xl bg-light-surface-container-lowest p-6 space-y-4 shadow-2xl border border-light-outline-variant text-xs print:shadow-none print:border-0">
+            <div className="flex items-center justify-between border-b border-light-outline-variant pb-4">
+              <div className="flex items-center gap-3">
+                <SafeImage
+                  src={IMAGES.logo}
+                  alt="Education Revolution Institute Logo"
+                  className="w-12 h-12 rounded-md object-contain bg-white p-0.5 border border-light-outline-variant/40 shrink-0"
+                  fallbackText="ERI"
+                />
+                <div>
+                  <h3 className="font-display text-base text-light-primary">EDUCATION REVOLUTION INSTITUTE</h3>
+                  <p className="text-[11px] text-light-on-surface-variant">Shape Your Future Today • Official Fee Receipt</p>
+                </div>
+              </div>
+              <span className="font-mono font-bold text-light-secondary">{printReceiptData.receiptNo}</span>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3 bg-light-surface-container-low p-3 rounded-xl">
+              <div>
+                <p className="text-[10px] text-light-on-surface-variant">Scholar Name</p>
+                <p className="font-bold text-light-primary">{printReceiptData.studentName}</p>
+              </div>
+              <div>
+                <p className="text-[10px] text-light-on-surface-variant">Admission / Roll No</p>
+                <p className="font-mono font-semibold">{printReceiptData.admissionNumber || printReceiptData.studentId}</p>
+              </div>
+              <div>
+                <p className="text-[10px] text-light-on-surface-variant">Class &amp; Batch</p>
+                <p className="font-semibold">
+                  {printReceiptData.classLevel || '—'} {printReceiptData.batchId ? `• ${printReceiptData.batchId}` : ''}
+                </p>
+              </div>
+              <div>
+                <p className="text-[10px] text-light-on-surface-variant">Branch</p>
+                <p className="font-semibold uppercase">{printReceiptData.branchId}</p>
+              </div>
+              <div>
+                <p className="text-[10px] text-light-on-surface-variant">Receipt Issued At</p>
+                <p className="font-mono">{printReceiptData.issuedAt.slice(0, 16).replace('T', ' ')}</p>
+              </div>
+              <div>
+                <p className="text-[10px] text-light-on-surface-variant">Payment Method</p>
+                <p className="font-semibold">{printReceiptData.paymentMethod}</p>
+              </div>
+            </div>
+
+            <div className="space-y-2 border-t border-b border-light-outline-variant/60 py-3">
+              <div className="flex justify-between">
+                <span className="text-light-on-surface-variant">Fee Description</span>
+                <span className="font-semibold text-light-primary">{printReceiptData.billingLabel}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-light-on-surface-variant">Total Net Fee</span>
+                <span className="font-mono">₹{printReceiptData.totalNet.toLocaleString('en-IN')}</span>
+              </div>
+              <div className="flex justify-between text-sm font-bold text-emerald-700">
+                <span>Amount Received (This Transaction)</span>
+                <span className="font-mono">₹{printReceiptData.amountPaid.toLocaleString('en-IN')}</span>
+              </div>
+              <div className="flex justify-between font-semibold text-light-error">
+                <span>Balance Remaining After Payment</span>
+                <span className="font-mono">₹{printReceiptData.balanceAfter.toLocaleString('en-IN')}</span>
+              </div>
+            </div>
+
+            <div className="flex items-end justify-between pt-2 text-[11px] text-light-on-surface-variant">
+              <div>
+                <p>educationrevolution90@gmail.com</p>
+                <p>+91 7319785754</p>
+              </div>
+              <div className="text-right">
+                <p className="font-semibold text-light-primary border-t border-light-outline-variant pt-1 px-3">
+                  Authorized Signatory
+                </p>
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2 print:hidden">
+              <button
+                type="button"
+                onClick={() => setPrintReceiptData(null)}
+                className="px-4 min-h-[38px] rounded-lg border border-light-outline-variant font-semibold cursor-pointer"
+              >
+                Close
+              </button>
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="px-4 min-h-[38px] rounded-lg bg-light-primary text-light-on-primary font-semibold cursor-pointer"
+              >
+                Print / Save PDF
               </button>
             </div>
           </div>

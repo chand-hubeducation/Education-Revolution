@@ -26,6 +26,19 @@ export interface CloudflareEnv {
   NOTIFY_FROM_EMAIL?: string;
   ADMIN_ALERT_EMAIL?: string;
 
+  // Bootstrap & Media Storage (Cloudflare Secrets & Optional R2 Bucket)
+  ADMIN_BOOTSTRAP_KEY?: string;
+  MEDIA_BUCKET?: {
+    put(key: string, value: ReadableStream | ArrayBuffer | ArrayBufferView | string, options?: { httpMetadata?: { contentType?: string } }): Promise<unknown>;
+    get(key: string, options?: { range?: { offset?: number; length?: number; suffix?: number } }): Promise<{
+      body: ReadableStream | null;
+      size: number;
+      httpMetadata?: { contentType?: string };
+      writeHttpMetadata?: (headers: Headers) => void;
+    } | null>;
+    delete(key: string): Promise<void>;
+  };
+
   // Optional Razorpay Payments (Disabled by default)
   RAZORPAY_ENABLED?: string;
   RAZORPAY_KEY_ID?: string;
@@ -82,6 +95,17 @@ export interface AuthAccountRow {
   academic_session: string | null;
   learning_mode: string | null;
   guardian_name: string | null;
+  mother_name?: string | null;
+  dob?: string | null;
+  gender?: string | null;
+  address?: string | null;
+  admission_date?: string | null;
+  assigned_teacher_uid?: string | null;
+  qualification?: string | null;
+  joining_date?: string | null;
+  salary?: number | null;
+  assigned_classes_json?: string | null;
+  assigned_batches_json?: string | null;
   country: string | null;
   registration_method: string | null;
   phone_verified: number;
@@ -123,6 +147,7 @@ export interface OtpChallengeRow {
   email?: string | null;
   ip_hash?: string | null;
   purpose:
+    | 'admin_setup'
     | 'admin_reset'
     | 'student_register'
     | 'student_reset'

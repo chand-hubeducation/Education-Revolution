@@ -6,7 +6,7 @@ import path from 'node:path';
 import { DatabaseSync, SQLInputValue } from 'node:sqlite';
 import { onRequest } from '../functions/api/[[route]]';
 import worker from '../worker';
-import { hashPasswordArgon2id, hashPasswordPbkdf2, verifySessionToken } from '../functions/_lib/security';
+import { hashPasswordPbkdf2, verifySessionToken } from '../functions/_lib/security';
 import { CloudflareEnv, D1Database, D1PreparedStatement, PagesEventContext } from '../functions/_lib/types';
 import { verifyPassword as verifyExpressPassword } from '../server/security';
 
@@ -74,11 +74,21 @@ async function callCf(
   env: CloudflareEnv,
   method: string,
   routePath: string,
-  options?: { body?: unknown; headers?: Record<string, string>; rawBody?: string }
+  options?: {
+    body?: unknown;
+    headers?: Record<string, string>;
+    rawBody?: string;
+    binaryBody?: Uint8Array | ArrayBuffer;
+    formData?: FormData;
+  }
 ): Promise<Response> {
   const headers = new Headers(options?.headers || {});
-  let body: string | undefined;
-  if (options?.rawBody !== undefined) {
+  let body: BodyInit | undefined;
+  if (options?.formData !== undefined) {
+    body = options.formData;
+  } else if (options?.binaryBody !== undefined) {
+    body = options.binaryBody as unknown as BodyInit;
+  } else if (options?.rawBody !== undefined) {
     body = options.rawBody;
     if (!headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
   } else if (options?.body !== undefined) {
@@ -92,12 +102,67 @@ async function callCf(
     body,
   });
 
+  const cleanPath = routePath.split('?')[0];
   const ctx: PagesEventContext<CloudflareEnv> = {
     request: req,
     env,
-    params: { route: routePath.replace(/^\/api\/?/, '').split('/').filter(Boolean) },
+    params: { route: cleanPath.replace(/^\/api\/?/, '').split('/').filter(Boolean) },
   };
   return onRequest(ctx);
+}
+
+function createInMemoryR2Bucket(): NonNullable<CloudflareEnv['MEDIA_BUCKET']> {
+  const objects = new Map<string, { data: Uint8Array; contentType: string }>();
+  return {
+    async put(key, value, options) {
+      let bytes: Uint8Array;
+      if (typeof value === 'string') {
+        bytes = new TextEncoder().encode(value);
+      } else if (value instanceof ArrayBuffer) {
+        bytes = new Uint8Array(value);
+      } else if (ArrayBuffer.isView(value)) {
+        bytes = new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
+      } else {
+        bytes = new Uint8Array(await new Response(value).arrayBuffer());
+      }
+      objects.set(key, {
+        data: bytes,
+        contentType: options?.httpMetadata?.contentType || 'application/octet-stream',
+      });
+      return { key };
+    },
+    async get(key, options) {
+      const entry = objects.get(key);
+      if (!entry) return null;
+      let slice = entry.data;
+      if (options?.range) {
+        if (options.range.suffix !== undefined) {
+          slice = entry.data.slice(Math.max(0, entry.data.byteLength - options.range.suffix));
+        } else {
+          const offset = options.range.offset ?? 0;
+          const length = options.range.length;
+          slice = length !== undefined ? entry.data.slice(offset, offset + length) : entry.data.slice(offset);
+        }
+      }
+      const stream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(slice);
+          controller.close();
+        },
+      });
+      return {
+        body: stream,
+        size: entry.data.byteLength,
+        httpMetadata: { contentType: entry.contentType },
+        writeHttpMetadata(headers: Headers) {
+          headers.set('Content-Type', entry.contentType);
+        },
+      };
+    },
+    async delete(key) {
+      objects.delete(key);
+    },
+  };
 }
 
 interface CapturedResendEmail {
@@ -222,7 +287,7 @@ describe('Cloudflare Pages Functions Backend Audit & Parity', () => {
     assert.equal(await verifyExpressPassword('WrongPass@2026', edgeHash), false);
   });
 
-  it('runs D1 migrations 0001-0004 and supports Argon2id, PBKDF2 upgrade, CSRF, Email OTP activation & recovery, mobile+password login, Resend, WhatsApp, LiveKit, health probe, and D1 rate limiting', async () => {
+  it('runs D1 migrations 0001-0004 and supports PBKDF2-SHA256 zero-Wasm, legacy upgrade, CSRF, Email OTP activation & recovery, mobile+password login, Resend, WhatsApp, LiveKit, health probe, and D1 rate limiting', async () => {
     const db = createInMemoryD1();
     const migrationSql = fs.readFileSync(path.resolve(process.cwd(), 'migrations/0001_eri_schema.sql'), 'utf8');
     const hardeningSql = fs.readFileSync(path.resolve(process.cwd(), 'migrations/0002_auth_hardening.sql'), 'utf8');
@@ -233,14 +298,15 @@ describe('Cloudflare Pages Functions Backend Audit & Parity', () => {
     await db.exec(masterUpgradeSql);
     await db.exec(emailOtpSql);
 
-    // Ensure Argon2id on Edge Web Worker verifies cleanly in Express Node runtime too
-    const edgeArgon = await hashPasswordArgon2id('ArgonEdgeParity@2026');
-    assert.ok(edgeArgon.startsWith('$argon2id$'));
-    assert.equal(await verifyExpressPassword('ArgonEdgeParity@2026', edgeArgon), true);
+    // Ensure PBKDF2-SHA256 on Edge WebCrypto verifies cleanly in Express Node runtime too
+    const edgePbkdf2 = await hashPasswordPbkdf2('EdgePbkdf2Parity@2026');
+    assert.ok(edgePbkdf2.startsWith('$pbkdf2-sha256$100000$'));
+    assert.equal(await verifyExpressPassword('EdgePbkdf2Parity@2026', edgePbkdf2), true);
 
     const env: CloudflareEnv = {
       DB: db,
       SESSION_SECRET: 'cloudflare_edge_test_session_secret_2026',
+      ADMIN_BOOTSTRAP_KEY: 'cf_edge_bootstrap_key_2026',
       FIREBASE_PROJECT_ID: 'industrious-dimension-50z9n',
       RESEND_API_KEY: 're_cf_secret_key',
       NOTIFY_FROM_EMAIL: 'noreply@eri.edu.in',
@@ -294,31 +360,7 @@ describe('Cloudflare Pages Functions Backend Audit & Parity', () => {
       });
       assert.equal(insecureCf.status, 403);
 
-      // 2. Super Admin setup sets HttpOnly eri_session + eri_csrf cookies and stores Argon2id hash
-      const setupRes = await callCf(env, 'POST', '/api/auth/admin/setup', {
-        body: {
-          phoneNumber: '7319785754',
-          countryCode: '+91',
-          fullName: 'Chand Sir CF',
-          password: 'AdminPass@2026',
-          confirmPassword: 'AdminPass@2026',
-        },
-      });
-      assert.equal(setupRes.status, 201);
-      const setCookie = setupRes.headers.get('set-cookie') || '';
-      assert.ok(setCookie.includes('eri_session='));
-      assert.ok(setCookie.includes('eri_csrf='));
-      assert.ok(setCookie.includes('HttpOnly'));
-      const setupJson = (await setupRes.json()) as { token: string; csrfToken: string; user: { role: string } };
-      assert.equal(setupJson.user.role, 'admin');
-
-      const adminHashRow = await db
-        .prepare('SELECT password_hash FROM auth_accounts WHERE uid = ?')
-        .bind('admin_super_7319785754')
-        .first<{ password_hash: string }>();
-      assert.ok(adminHashRow?.password_hash.startsWith('$argon2id$'));
-
-      // 3. Install mocked outbound fetch capturing Resend Email OTP payloads
+      // Install mocked outbound fetch capturing Resend Email OTP payloads before Admin setup OTP flow
       globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
         const url = String(input);
         if (url === 'https://api.resend.com/domains') {
@@ -364,6 +406,54 @@ describe('Cloudflare Pages Functions Backend Audit & Parity', () => {
         }
         return origFetch(input, init);
       }) as typeof fetch;
+
+      // 2. Super Admin setup MUST reject unverified calls (403 ADMIN_BOOTSTRAP_VERIFICATION_REQUIRED),
+      // then verify via Resend Email OTP to educationrevolution90@gmail.com -> set HttpOnly cookies & PBKDF2-SHA256 hash
+      const unverifiedSetup = await callCf(env, 'POST', '/api/auth/admin/setup', {
+        body: {
+          phoneNumber: '7319785754',
+          countryCode: '+91',
+          fullName: 'Chand Sir CF',
+          password: 'AdminPass@2026',
+          confirmPassword: 'AdminPass@2026',
+        },
+      });
+      assert.equal(unverifiedSetup.status, 403);
+      assert.equal(((await unverifiedSetup.json()) as { code: string }).code, 'ADMIN_BOOTSTRAP_VERIFICATION_REQUIRED');
+
+      const setupOtpReq = await callCf(env, 'POST', '/api/auth/admin/setup/request-otp', {
+        body: { phoneNumber: '7319785754', countryCode: '+91' },
+      });
+      assert.equal(setupOtpReq.status, 200);
+      const setupOtpReqJson = (await setupOtpReq.json()) as { sent: boolean; challengeId: string };
+      assert.equal(setupOtpReqJson.sent, true);
+      const adminSetupOtp = capturedEmails[capturedEmails.length - 1]?.otpCode;
+      assert.ok(adminSetupOtp && /^\d{6}$/.test(adminSetupOtp));
+
+      const setupRes = await callCf(env, 'POST', '/api/auth/admin/setup', {
+        body: {
+          phoneNumber: '7319785754',
+          countryCode: '+91',
+          fullName: 'Chand Sir CF',
+          password: 'AdminPass@2026',
+          confirmPassword: 'AdminPass@2026',
+          challengeId: setupOtpReqJson.challengeId,
+          otpCode: adminSetupOtp,
+        },
+      });
+      assert.equal(setupRes.status, 201);
+      const setCookie = setupRes.headers.get('set-cookie') || '';
+      assert.ok(setCookie.includes('eri_session='));
+      assert.ok(setCookie.includes('eri_csrf='));
+      assert.ok(setCookie.includes('HttpOnly'));
+      const setupJson = (await setupRes.json()) as { token: string; csrfToken: string; user: { role: string } };
+      assert.equal(setupJson.user.role, 'admin');
+
+      const adminHashRow = await db
+        .prepare('SELECT password_hash FROM auth_accounts WHERE uid = ?')
+        .bind('admin_super_7319785754')
+        .first<{ password_hash: string }>();
+      assert.ok(adminHashRow?.password_hash.startsWith('$pbkdf2-sha256$100000$'));
 
       // Public self-registration is permanently closed (403 SELF_REGISTRATION_DISABLED)
       const selfRegBlocked = await callCf(env, 'POST', '/api/auth/student/register', {
@@ -455,7 +545,7 @@ describe('Cloudflare Pages Functions Backend Audit & Parity', () => {
       assert.equal(stuLogin.status, 200);
       const stuJson = (await stuLogin.json()) as { token: string };
 
-      // Seed legacy PBKDF2 account in D1 and confirm login transparently upgrades hash to $argon2id$
+      // Seed legacy SHA256/weak-iteration account in D1 and confirm login upgrades hash to PBKDF2-SHA256
       const legacyHash = await hashPasswordPbkdf2('EdgeLegacy@2026');
       const nowIso = new Date().toISOString();
       await db
@@ -477,7 +567,7 @@ describe('Cloudflare Pages Functions Backend Audit & Parity', () => {
         .prepare('SELECT password_hash FROM auth_accounts WHERE uid = ?')
         .bind('stu_cf_legacy')
         .first<{ password_hash: string }>();
-      assert.ok(upgradedRow?.password_hash.startsWith('$argon2id$'));
+      assert.ok(upgradedRow?.password_hash.startsWith('$pbkdf2-sha256$100000$'));
 
       // Progressive lockout on 5 failed logins -> 429
       for (let i = 0; i < 5; i += 1) {
@@ -822,7 +912,7 @@ describe('Cloudflare Pages Functions Backend Audit & Parity', () => {
       const cfBackupJson = (await cfBackupRes.json()) as { tables: Record<string, unknown[]> };
       const cfTablesText = JSON.stringify(cfBackupJson.tables);
       assert.ok(!cfTablesText.includes('password_hash'));
-      assert.ok(!cfTablesText.includes('$argon2id$'));
+      assert.ok(!cfTablesText.includes('$pbkdf2-sha256$'));
       assert.ok(!cfTablesText.includes('token_hash'));
       assert.ok(!cfTablesText.includes('otp_challenges'));
 
@@ -1412,5 +1502,965 @@ describe('Cloudflare Workers Entry & API JSON Guarantees', () => {
     }
   });
 });
+
+describe('Cloudflare ERP Stage 2 — Admissions, Admin-Only Salary & Teacher Scoping', () => {
+  it('persists extended student/teacher fields, excludes salary and feeStatus from teacher APIs, and scopes teacher roster by class/batch', async () => {
+    const origFetch = globalThis.fetch;
+    const capturedEmails: CapturedResendEmail[] = [];
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input) === 'https://api.resend.com/emails') {
+        const body = typeof init?.body === 'string' ? JSON.parse(init.body) : {};
+        const match = `${body.text || ''}\n${body.subject || ''}`.match(/(\d{6})/);
+        capturedEmails.push({
+          to: body.to || [],
+          subject: body.subject || '',
+          html: body.html || '',
+          otpCode: match ? match[1] : null,
+        });
+        return new Response(JSON.stringify({ id: 're_cf_stage2' }), { status: 200 });
+      }
+      return origFetch(input, init);
+    }) as typeof fetch;
+
+    try {
+      const db = createInMemoryD1();
+      const env: CloudflareEnv = {
+        DB: db,
+        SESSION_SECRET: 'cf_stage2_session_secret_2026',
+        ADMIN_BOOTSTRAP_KEY: 'cf_stage2_boot_2026',
+        RESEND_API_KEY: 're_cf_stage2',
+        NOTIFY_FROM_EMAIL: 'noreply@eri.edu.in',
+      };
+
+      const adminSetup = await callCf(env, 'POST', '/api/auth/admin/setup', {
+        body: {
+          fullName: 'CF Stage2 Admin',
+          phoneNumber: '7319785754',
+          countryCode: '+91',
+          password: 'CfStage2Admin#Password',
+          confirmPassword: 'CfStage2Admin#Password',
+          bootstrapKey: 'cf_stage2_boot_2026',
+        },
+      });
+      assert.equal(adminSetup.status, 201);
+      const { token: adminToken } = (await adminSetup.json()) as { token: string };
+
+      const tchRes = await callCf(env, 'POST', '/api/admin/teachers', {
+        headers: { Authorization: `Bearer ${adminToken}` },
+        body: {
+          fullName: 'Prof. Amit Physics',
+          email: 'amitcf@eri.edu.in',
+          phoneNumber: '9835200961',
+          countryCode: '+91',
+          subject: 'Physics',
+          qualification: 'M.Sc. Physics',
+          joiningDate: '2026-05-01',
+          salary: 52000,
+          assignedClasses: ['Class 12'],
+          assignedBatches: ['Bio-A'],
+          branchId: 'sobhan',
+        },
+      });
+      assert.equal(tchRes.status, 201);
+      const tchJson = (await tchRes.json()) as { teacher: { uid: string; salary: number } };
+      assert.equal(tchJson.teacher.salary, 52000);
+
+      const tchAuth = await activateCfAccountViaEmailOtp(env, () => capturedEmails, {
+        phoneNumber: '9835200961',
+        email: 'amitcf@eri.edu.in',
+        password: 'CfTeacher#Password1',
+      });
+
+      const stuInScopeRes = await callCf(env, 'POST', '/api/admin/students', {
+        headers: { Authorization: `Bearer ${adminToken}` },
+        body: {
+          fullName: 'Riya BioA',
+          guardianName: 'Alok Kumar',
+          motherName: 'Meena Devi',
+          dob: '2009-02-11',
+          gender: 'Female',
+          address: 'Sobhan Road, Darbhanga',
+          admissionDate: '2026-05-10',
+          assignedTeacherUid: tchJson.teacher.uid,
+          email: 'riyacf@eri.edu.in',
+          phoneNumber: '9835200971',
+          countryCode: '+91',
+          branchId: 'sobhan',
+          classId: 'Class 12',
+          batchId: 'Bio-A',
+          feeAmount: 4000,
+        },
+      });
+      assert.equal(stuInScopeRes.status, 201);
+      const stuInScope = (await stuInScopeRes.json()) as { studentId: string; student: Record<string, unknown> };
+      assert.equal(stuInScope.student.mother_name, 'Meena Devi');
+      assert.equal(stuInScope.student.dob, '2009-02-11');
+
+      const stuOutScopeRes = await callCf(env, 'POST', '/api/admin/students', {
+        headers: { Authorization: `Bearer ${adminToken}` },
+        body: {
+          fullName: 'Aman Class9',
+          email: 'amancf@eri.edu.in',
+          phoneNumber: '9835200972',
+          countryCode: '+91',
+          branchId: 'sobhan',
+          classId: 'Class 9',
+          batchId: 'Found-A',
+        },
+      });
+      assert.equal(stuOutScopeRes.status, 201);
+
+      const tStudentsRes = await callCf(env, 'GET', '/api/teacher/students', {
+        headers: { Authorization: `Bearer ${tchAuth.token}` },
+      });
+      assert.equal(tStudentsRes.status, 200);
+      const tStudentsRaw = await tStudentsRes.text();
+      assert.ok(!tStudentsRaw.includes('feeStatus'), 'Cloudflare teacher students must omit feeStatus');
+      assert.ok(!tStudentsRaw.includes('salary') && !tStudentsRaw.includes('52000'));
+      const tStudentsJson = JSON.parse(tStudentsRaw) as { students: Array<{ studentId: string }> };
+      assert.deepEqual(tStudentsJson.students.map((s) => s.studentId), [stuInScope.studentId]);
+
+      const tDashRaw = await (
+        await callCf(env, 'GET', '/api/teacher/dashboard', {
+          headers: { Authorization: `Bearer ${tchAuth.token}` },
+        })
+      ).text();
+      assert.ok(!tDashRaw.includes('salary') && !tDashRaw.includes('52000'));
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+  });
+});
+
+describe('Cloudflare ERP Stage 3 — Attendance Audit & Immutable Fee Ledger', () => {
+  it('logs attendance edits, serves attendance reports, tracks overdue invoices, creates distinct receipts per partial payment, deduplicates idempotency keys & enforces fee RBAC', async () => {
+    const origFetch = globalThis.fetch;
+    const capturedEmails: CapturedResendEmail[] = [];
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input) === 'https://api.resend.com/emails') {
+        const body = typeof init?.body === 'string' ? JSON.parse(init.body) : {};
+        const match = `${body.text || ''}\n${body.subject || ''}`.match(/(\d{6})/);
+        capturedEmails.push({
+          to: body.to || [],
+          subject: body.subject || '',
+          html: body.html || '',
+          otpCode: match ? match[1] : null,
+        });
+        return new Response(JSON.stringify({ id: 're_cf_stage3' }), { status: 200 });
+      }
+      return origFetch(input, init);
+    }) as typeof fetch;
+
+    try {
+      const db = createInMemoryD1();
+      const env: CloudflareEnv = {
+        DB: db,
+        SESSION_SECRET: 'cf_stage3_session_secret_2026',
+        ADMIN_BOOTSTRAP_KEY: 'cf_stage3_boot_2026',
+        RESEND_API_KEY: 're_cf_stage3',
+        NOTIFY_FROM_EMAIL: 'noreply@eri.edu.in',
+      };
+
+      const adminSetup = await callCf(env, 'POST', '/api/auth/admin/setup', {
+        body: {
+          fullName: 'CF Stage3 Admin',
+          phoneNumber: '7319785754',
+          countryCode: '+91',
+          password: 'CfStage3Admin#Password',
+          confirmPassword: 'CfStage3Admin#Password',
+          bootstrapKey: 'cf_stage3_boot_2026',
+        },
+      });
+      assert.equal(adminSetup.status, 201);
+      const { token: adminToken } = (await adminSetup.json()) as { token: string };
+
+      const tchRes = await callCf(env, 'POST', '/api/admin/teachers', {
+        headers: { Authorization: `Bearer ${adminToken}` },
+        body: {
+          fullName: 'Prof. CF Stage3',
+          email: 't3cf@eri.edu.in',
+          phoneNumber: '9835202001',
+          countryCode: '+91',
+          subject: 'Biology',
+          branchId: 'sobhan',
+        },
+      });
+      assert.equal(tchRes.status, 201);
+      const tchAuth = await activateCfAccountViaEmailOtp(env, () => capturedEmails, {
+        phoneNumber: '9835202001',
+        email: 't3cf@eri.edu.in',
+        password: 'CfTeacherStage3#Pass1',
+      });
+
+      const stu1Res = await callCf(env, 'POST', '/api/admin/students', {
+        headers: { Authorization: `Bearer ${adminToken}` },
+        body: {
+          fullName: 'Kiran Sobhan',
+          email: 'kiran3@eri.edu.in',
+          phoneNumber: '9835202002',
+          countryCode: '+91',
+          branchId: 'sobhan',
+          classId: 'Class 12',
+          batchId: 'Bio-A',
+          feeAmount: 3000,
+          paidAmount: 0,
+        },
+      });
+      assert.equal(stu1Res.status, 201);
+      const stu1 = (await stu1Res.json()) as { studentId: string };
+      const stu1Auth = await activateCfAccountViaEmailOtp(env, () => capturedEmails, {
+        phoneNumber: '9835202002',
+        email: 'kiran3@eri.edu.in',
+        password: 'KiranStage3#Pass1',
+      });
+
+      const stu2Res = await callCf(env, 'POST', '/api/admin/students', {
+        headers: { Authorization: `Bearer ${adminToken}` },
+        body: {
+          fullName: 'Dev Allalpatti',
+          email: 'dev3@eri.edu.in',
+          phoneNumber: '9835202003',
+          countryCode: '+91',
+          branchId: 'allalpatti',
+          classId: 'Class 12',
+          batchId: 'Bio-B',
+          feeAmount: 3500,
+          paidAmount: 1000,
+        },
+      });
+      assert.equal(stu2Res.status, 201);
+      const stu2 = (await stu2Res.json()) as { studentId: string };
+
+      // 1. Attendance mark & edit
+      const a1 = await callCf(env, 'POST', '/api/attendance', {
+        headers: { Authorization: `Bearer ${tchAuth.token}` },
+        body: {
+          dateKey: '2026-11-15',
+          batchId: 'Bio-A',
+          branchId: 'sobhan',
+          records: [{ studentId: stu1.studentId, studentName: 'Kiran Sobhan', status: 'Present' }],
+        },
+      });
+      assert.equal(a1.status, 200);
+      assert.equal(((await a1.json()) as { editedCount: number }).editedCount, 0);
+
+      const a2 = await callCf(env, 'POST', '/api/attendance', {
+        headers: { Authorization: `Bearer ${tchAuth.token}` },
+        body: {
+          dateKey: '2026-11-15',
+          batchId: 'Bio-A',
+          branchId: 'sobhan',
+          records: [{ studentId: stu1.studentId, studentName: 'Kiran Sobhan', status: 'Absent' }],
+        },
+      });
+      assert.equal(a2.status, 200);
+      assert.equal(((await a2.json()) as { editedCount: number }).editedCount, 1);
+
+      const logsJson = (await (
+        await callCf(env, 'GET', '/api/admin/audit-logs', {
+          headers: { Authorization: `Bearer ${adminToken}` },
+        })
+      ).json()) as { logs: Array<{ action: string }> };
+      assert.ok(logsJson.logs.some((l) => l.action === 'ATTENDANCE_RECORD_EDITED'));
+
+      const crossAtt = await callCf(env, 'GET', '/api/attendance/report?branchId=allalpatti', {
+        headers: { Authorization: `Bearer ${tchAuth.token}` },
+      });
+      assert.equal(crossAtt.status, 403);
+
+      const attRep = (await (
+        await callCf(env, 'GET', '/api/attendance/report?month=2026-11&batchId=Bio-A', {
+          headers: { Authorization: `Bearer ${tchAuth.token}` },
+        })
+      ).json()) as { summary: { absent: number; totalRecords: number } };
+      assert.equal(attRep.summary.totalRecords, 1);
+      assert.equal(attRep.summary.absent, 1);
+
+      // 2. Overdue invoice & partial payments
+      const invRes = await callCf(env, 'POST', '/api/fees/ledger', {
+        headers: { Authorization: `Bearer ${adminToken}` },
+        body: {
+          studentId: stu1.studentId,
+          billingLabel: 'CF Overdue Tuition',
+          baseAmount: 2500,
+          paidAmount: 0,
+          dueDate: '2026-01-01',
+        },
+      });
+      assert.equal(invRes.status, 201);
+      const inv = (await invRes.json()) as { entry: { ledgerId: string; status: string; isOverdue: boolean } };
+      assert.equal(inv.entry.status, 'Overdue');
+      assert.equal(inv.entry.isOverdue, true);
+
+      const pay1 = (await (
+        await callCf(env, 'PATCH', `/api/fees/ledger/${encodeURIComponent(inv.entry.ledgerId)}`, {
+          headers: { Authorization: `Bearer ${adminToken}` },
+          body: { addPaymentAmount: 500, paymentMethod: 'UPI / QR', idempotencyKey: 'cf-idem-1' },
+        })
+      ).json()) as { entry: { paidAmount: number }; receipt: { receiptNo: string }; deduplicated: boolean };
+      assert.ok(!pay1.deduplicated);
+      assert.equal(pay1.entry.paidAmount, 500);
+
+      const pay1Replay = (await (
+        await callCf(env, 'PATCH', `/api/fees/ledger/${encodeURIComponent(inv.entry.ledgerId)}`, {
+          headers: { Authorization: `Bearer ${adminToken}` },
+          body: { addPaymentAmount: 500, paymentMethod: 'UPI / QR', idempotencyKey: 'cf-idem-1' },
+        })
+      ).json()) as { entry: { paidAmount: number }; deduplicated: boolean };
+      assert.equal(pay1Replay.deduplicated, true);
+      assert.equal(pay1Replay.entry.paidAmount, 500);
+
+      const pay2 = (await (
+        await callCf(env, 'PATCH', `/api/fees/ledger/${encodeURIComponent(inv.entry.ledgerId)}`, {
+          headers: { Authorization: `Bearer ${adminToken}` },
+          body: { addPaymentAmount: 1000, paymentMethod: 'Cash / Counter', idempotencyKey: 'cf-idem-2' },
+        })
+      ).json()) as { entry: { paidAmount: number; dueAmount: number }; receipt: { receiptNo: string } };
+      assert.equal(pay2.entry.paidAmount, 1500);
+      assert.notEqual(pay1.receipt.receiptNo, pay2.receipt.receiptNo);
+
+      const txList = (await (
+        await callCf(env, 'GET', `/api/fees/transactions?studentId=${encodeURIComponent(stu1.studentId)}`, {
+          headers: { Authorization: `Bearer ${adminToken}` },
+        })
+      ).json()) as { transactions: unknown[] };
+      assert.equal(txList.transactions.length, 2);
+
+      // Teacher forbidden on fee endpoints
+      assert.equal(
+        (await callCf(env, 'GET', '/api/fees/transactions', { headers: { Authorization: `Bearer ${tchAuth.token}` } })).status,
+        403
+      );
+      assert.equal(
+        (
+          await callCf(env, 'GET', `/api/fees/receipts/${encodeURIComponent(pay1.receipt.receiptNo)}`, {
+            headers: { Authorization: `Bearer ${tchAuth.token}` },
+          })
+        ).status,
+        403
+      );
+      assert.equal(
+        (await callCf(env, 'GET', '/api/fees/report', { headers: { Authorization: `Bearer ${tchAuth.token}` } })).status,
+        403
+      );
+
+      // Student can view own receipt, forbidden on other student's receipt
+      assert.equal(
+        (
+          await callCf(env, 'GET', `/api/fees/receipts/${encodeURIComponent(pay1.receipt.receiptNo)}`, {
+            headers: { Authorization: `Bearer ${stu1Auth.token}` },
+          })
+        ).status,
+        200
+      );
+      const stu2Txs = (await (
+        await callCf(env, 'GET', `/api/fees/transactions?studentId=${encodeURIComponent(stu2.studentId)}`, {
+          headers: { Authorization: `Bearer ${adminToken}` },
+        })
+      ).json()) as { transactions: Array<{ receiptNo: string }> };
+      assert.equal(
+        (
+          await callCf(env, 'GET', `/api/fees/receipts/${encodeURIComponent(stu2Txs.transactions[0].receiptNo)}`, {
+            headers: { Authorization: `Bearer ${stu1Auth.token}` },
+          })
+        ).status,
+        403
+      );
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+  });
+});
+
+describe('Cloudflare ERP Stage 4 — R2 Media Upload, Byte-Range Serving & Hierarchical LMS Visibility', () => {
+  it('enforces R2 binding guard, uploads binary/multipart assets, serves Range 206/416, filters by chapter/topic, and gates draft/paid LMS items', async () => {
+    const origFetch = globalThis.fetch;
+    const capturedEmails: CapturedResendEmail[] = [];
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input) === 'https://api.resend.com/emails') {
+        const body = typeof init?.body === 'string' ? JSON.parse(init.body) : {};
+        const match = `${body.text || ''}\n${body.subject || ''}`.match(/(\d{6})/);
+        capturedEmails.push({
+          to: body.to || [],
+          subject: body.subject || '',
+          html: body.html || '',
+          otpCode: match ? match[1] : null,
+        });
+        return new Response(JSON.stringify({ id: 're_cf_stage4' }), { status: 200 });
+      }
+      return origFetch(input, init);
+    }) as typeof fetch;
+
+    try {
+      const db = createInMemoryD1();
+      const envNoR2: CloudflareEnv = {
+        DB: db,
+        SESSION_SECRET: 'cf_stage4_session_secret_2026',
+        ADMIN_BOOTSTRAP_KEY: 'cf_stage4_boot_2026',
+        RESEND_API_KEY: 're_cf_stage4',
+        NOTIFY_FROM_EMAIL: 'noreply@eri.edu.in',
+      };
+
+      const adminSetup = await callCf(envNoR2, 'POST', '/api/auth/admin/setup', {
+        body: {
+          fullName: 'CF Stage4 Admin',
+          phoneNumber: '7319785754',
+          countryCode: '+91',
+          password: 'CfStage4Admin#Password',
+          confirmPassword: 'CfStage4Admin#Password',
+          bootstrapKey: 'cf_stage4_boot_2026',
+        },
+      });
+      assert.equal(adminSetup.status, 201);
+      const { token: adminToken } = (await adminSetup.json()) as { token: string };
+
+      // 1. Unbound MEDIA_BUCKET returns 503 R2_NOT_BOUND
+      const noR2Res = await callCf(envNoR2, 'POST', '/api/media/upload', {
+        headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'video/mp4', 'X-File-Name': 'v.mp4' },
+        binaryBody: new Uint8Array([1, 2, 3]),
+      });
+      assert.equal(noR2Res.status, 503);
+      assert.equal(((await noR2Res.json()) as { code: string }).code, 'R2_NOT_BOUND');
+
+      // Attach mock R2 MEDIA_BUCKET
+      const env: CloudflareEnv = {
+        ...envNoR2,
+        MEDIA_BUCKET: createInMemoryR2Bucket(),
+      };
+
+      const stuRes = await callCf(env, 'POST', '/api/admin/students', {
+        headers: { Authorization: `Bearer ${adminToken}` },
+        body: {
+          fullName: 'Asha Stage4',
+          email: 'asha4@eri.edu.in',
+          phoneNumber: '9835205001',
+          countryCode: '+91',
+          branchId: 'sobhan',
+          classId: 'Class 12',
+          batchId: 'Bio-A',
+          feeAmount: 2500,
+          paidAmount: 0,
+        },
+      });
+      assert.equal(stuRes.status, 201);
+      const stuJson = (await stuRes.json()) as { studentId: string };
+      const stuAuth = await activateCfAccountViaEmailOtp(env, () => capturedEmails, {
+        phoneNumber: '9835205001',
+        email: 'asha4@eri.edu.in',
+        password: 'CfStuStage4#Pass1',
+      });
+
+      // 2. Student blocked (403); disallowed .svg / .html / mismatched ext blocked (400)
+      assert.equal(
+        (
+          await callCf(env, 'POST', '/api/media/upload', {
+            headers: { Authorization: `Bearer ${stuAuth.token}`, 'Content-Type': 'video/mp4', 'X-File-Name': 's.mp4' },
+            binaryBody: new Uint8Array([1, 2]),
+          })
+        ).status,
+        403
+      );
+      assert.equal(
+        (
+          await callCf(env, 'POST', '/api/media/upload', {
+            headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'image/svg+xml', 'X-File-Name': 'x.svg' },
+            binaryBody: new Uint8Array([1, 2]),
+          })
+        ).status,
+        400
+      );
+      assert.equal(
+        (
+          await callCf(env, 'POST', '/api/media/upload', {
+            headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'video/mp4', 'X-File-Name': 'bad.png' },
+            binaryBody: new Uint8Array([1, 2]),
+          })
+        ).status,
+        400
+      );
+
+      // 3. Binary MP4 & multipart PDF upload to R2
+      const videoPayload = new TextEncoder().encode('CF_STREAM_0123456789_VIDEO_CONTENT');
+      const vidUpRes = await callCf(env, 'POST', '/api/media/upload', {
+        headers: {
+          Authorization: `Bearer ${adminToken}`,
+          'Content-Type': 'video/mp4',
+          'X-File-Name': 'cf_lec.mp4',
+          'X-Media-Folder': 'videos',
+        },
+        binaryBody: videoPayload,
+      });
+      assert.equal(vidUpRes.status, 201);
+      const vidUp = (await vidUpRes.json()) as { url: string; size: number };
+      assert.ok(vidUp.url.startsWith('/api/media/videos/'));
+      assert.equal(vidUp.size, videoPayload.byteLength);
+
+      const pdfForm = new FormData();
+      pdfForm.append('folder', 'materials');
+      pdfForm.append('file', new Blob([new TextEncoder().encode('%PDF-1.4 CF DOC')], { type: 'application/pdf' }), 'cf_notes.pdf');
+      const pdfUpRes = await callCf(env, 'POST', '/api/media/upload', {
+        headers: { Authorization: `Bearer ${adminToken}` },
+        formData: pdfForm,
+      });
+      assert.equal(pdfUpRes.status, 201);
+      const pdfUp = (await pdfUpRes.json()) as { url: string };
+      assert.ok(pdfUp.url.startsWith('/api/media/materials/'));
+
+      // 4. Unauthenticated GET -> 401; Range GET -> 206 Partial Content; Invalid Range -> 416
+      assert.equal((await callCf(env, 'GET', vidUp.url)).status, 401);
+
+      const r2RangeRes = await callCf(env, 'GET', vidUp.url, {
+        headers: { Authorization: `Bearer ${stuAuth.token}`, Range: 'bytes=0-9' },
+      });
+      assert.equal(r2RangeRes.status, 206);
+      assert.equal(r2RangeRes.headers.get('accept-ranges'), 'bytes');
+      assert.equal(r2RangeRes.headers.get('x-content-type-options'), 'nosniff');
+      assert.equal(r2RangeRes.headers.get('content-range'), `bytes 0-9/${videoPayload.byteLength}`);
+      assert.equal(await r2RangeRes.text(), 'CF_STREAM_');
+
+      const r2InvalidRange = await callCf(env, 'GET', vidUp.url, {
+        headers: { Authorization: `Bearer ${stuAuth.token}`, Range: 'bytes=99999-100000' },
+      });
+      assert.equal(r2InvalidRange.status, 416);
+
+      // 5. Hierarchical LMS & visibility checks
+      const createCfVideo = async (payload: Record<string, unknown>) => {
+        const res = await callCf(env, 'POST', '/api/videos', {
+          headers: { Authorization: `Bearer ${adminToken}` },
+          body: payload,
+        });
+        assert.equal(res.status, 201);
+        return ((await res.json()) as { video: { videoId: string } }).video;
+      };
+
+      const cfDraft = await createCfVideo({
+        title: 'CF Draft Lecture',
+        classLevel: 'Class 12',
+        subject: 'Biology',
+        chapter: 'Genetics',
+        topic: 'Mendel',
+        videoUrl: vidUp.url,
+        publishStatus: 'draft',
+        accessMode: 'free',
+      });
+      await createCfVideo({
+        title: 'CF Free Lecture',
+        classLevel: 'Class 12',
+        subject: 'Biology',
+        chapter: 'Genetics',
+        topic: 'Mendel',
+        videoUrl: vidUp.url,
+        publishStatus: 'published',
+        accessMode: 'free',
+      });
+      await createCfVideo({
+        title: 'CF Paid Lecture',
+        classLevel: 'Class 12',
+        subject: 'Biology',
+        chapter: 'Genetics',
+        topic: 'Linkage',
+        videoUrl: vidUp.url,
+        publishStatus: 'published',
+        accessMode: 'paid',
+      });
+
+      const cfMatRes = await callCf(env, 'POST', '/api/materials', {
+        headers: { Authorization: `Bearer ${adminToken}` },
+        body: {
+          title: 'CF Paid Material',
+          classLevel: 'Class 12',
+          subject: 'Biology',
+          chapter: 'Genetics',
+          topic: 'Linkage',
+          materialType: 'PDF Notes',
+          fileUrl: pdfUp.url,
+          publishStatus: 'published',
+          accessMode: 'paid',
+        },
+      });
+      assert.equal(cfMatRes.status, 201);
+
+      const stuVidBefore = (await (
+        await callCf(env, 'GET', '/api/videos?chapter=Genetics', {
+          headers: { Authorization: `Bearer ${stuAuth.token}` },
+        })
+      ).json()) as { videos: Array<{ title: string }> };
+      assert.ok(stuVidBefore.videos.some((v) => v.title === 'CF Free Lecture'));
+      assert.ok(!stuVidBefore.videos.some((v) => v.title === 'CF Draft Lecture'));
+      assert.ok(!stuVidBefore.videos.some((v) => v.title === 'CF Paid Lecture'));
+
+      // Pay student fee + publish draft video -> Paid & newly published unlock
+      const ledger = (await (
+        await callCf(env, 'GET', `/api/fees/ledger?studentId=${encodeURIComponent(stuJson.studentId)}`, {
+          headers: { Authorization: `Bearer ${adminToken}` },
+        })
+      ).json()) as { entries: Array<{ ledgerId: string }> };
+      await callCf(env, 'PATCH', `/api/fees/ledger/${encodeURIComponent(ledger.entries[0].ledgerId)}`, {
+        headers: { Authorization: `Bearer ${adminToken}` },
+        body: { addPaymentAmount: 2500, paymentMethod: 'UPI / QR' },
+      });
+
+      const pubRes = await callCf(env, 'PATCH', `/api/videos/${encodeURIComponent(cfDraft.videoId)}`, {
+        headers: { Authorization: `Bearer ${adminToken}` },
+        body: { publishStatus: 'published' },
+      });
+      assert.equal(pubRes.status, 200);
+
+      const stuVidTopic = (await (
+        await callCf(env, 'GET', '/api/videos?chapter=Genetics&topic=Linkage', {
+          headers: { Authorization: `Bearer ${stuAuth.token}` },
+        })
+      ).json()) as { videos: Array<{ title: string }> };
+      assert.deepEqual(stuVidTopic.videos.map((v) => v.title), ['CF Paid Lecture']);
+
+      const stuMatTopic = (await (
+        await callCf(env, 'GET', '/api/materials?chapter=Genetics&topic=Linkage', {
+          headers: { Authorization: `Bearer ${stuAuth.token}` },
+        })
+      ).json()) as { materials: Array<{ title: string }> };
+      assert.deepEqual(stuMatTopic.materials.map((m) => m.title), ['CF Paid Material']);
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+  });
+});
+
+describe('Cloudflare ERP Stage 5 — Portals Own-Scope, Timetable Conflicts, Branch Transfer & Analytics Date Filtering', () => {
+  it('enforces D1 student own-scope, blocks timetable overlaps with 409, transfers student branch preserving records, and filters D1 analytics by range preset', async () => {
+    const origFetch = globalThis.fetch;
+    const capturedEmails: CapturedResendEmail[] = [];
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input) === 'https://api.resend.com/emails') {
+        const body = typeof init?.body === 'string' ? JSON.parse(init.body) : {};
+        const match = `${body.text || ''}\n${body.subject || ''}`.match(/(\d{6})/);
+        capturedEmails.push({
+          to: body.to || [],
+          subject: body.subject || '',
+          html: body.html || '',
+          otpCode: match ? match[1] : null,
+        });
+        return new Response(JSON.stringify({ id: 're_cf_stage5' }), { status: 200 });
+      }
+      return origFetch(input, init);
+    }) as typeof fetch;
+
+    try {
+      const db = createInMemoryD1();
+      const env: CloudflareEnv = {
+        DB: db,
+        SESSION_SECRET: 'cf_stage5_session_secret_2026',
+        ADMIN_BOOTSTRAP_KEY: 'cf_stage5_boot_2026',
+        RESEND_API_KEY: 're_cf_stage5',
+        NOTIFY_FROM_EMAIL: 'noreply@eri.edu.in',
+      };
+
+      const adminSetup = await callCf(env, 'POST', '/api/auth/admin/setup', {
+        body: {
+          fullName: 'CF Stage5 Admin',
+          phoneNumber: '7319785754',
+          countryCode: '+91',
+          password: 'CfStage5Admin#Password',
+          confirmPassword: 'CfStage5Admin#Password',
+          bootstrapKey: 'cf_stage5_boot_2026',
+        },
+      });
+      assert.equal(adminSetup.status, 201);
+      const { token: adminToken } = (await adminSetup.json()) as { token: string };
+
+      const mgrRes = await callCf(env, 'POST', '/api/admin/staff', {
+        headers: { Authorization: `Bearer ${adminToken}` },
+        body: {
+          role: 'branch_manager',
+          fullName: 'CF Allalpatti Manager',
+          phoneNumber: '9835206101',
+          email: 'cfmgr5@eri.edu.in',
+          branchId: 'allalpatti',
+        },
+      });
+      assert.equal(mgrRes.status, 201);
+      const mgrAuth = await activateCfAccountViaEmailOtp(env, () => capturedEmails, {
+        phoneNumber: '9835206101',
+        email: 'cfmgr5@eri.edu.in',
+        password: 'CfMgrStage5#Password1',
+      });
+
+      const tchRes = await callCf(env, 'POST', '/api/admin/teachers', {
+        headers: { Authorization: `Bearer ${adminToken}` },
+        body: {
+          fullName: 'Prof. CF Stage5 Mentor',
+          email: 'cftch5@eri.edu.in',
+          phoneNumber: '9835206102',
+          countryCode: '+91',
+          subject: 'Chemistry',
+          assignedClasses: ['Class 12'],
+          assignedBatches: ['Bio-A'],
+          branchId: 'sobhan',
+        },
+      });
+      assert.equal(tchRes.status, 201);
+      const tchAuth = await activateCfAccountViaEmailOtp(env, () => capturedEmails, {
+        phoneNumber: '9835206102',
+        email: 'cftch5@eri.edu.in',
+        password: 'CfTchStage5#Password1',
+      });
+
+      const stuARes = await callCf(env, 'POST', '/api/admin/students', {
+        headers: { Authorization: `Bearer ${adminToken}` },
+        body: {
+          fullName: 'CF Alpha',
+          email: 'cfalpha5@eri.edu.in',
+          phoneNumber: '9835206103',
+          countryCode: '+91',
+          branchId: 'sobhan',
+          classId: 'Class 12',
+          batchId: 'Bio-A',
+          feeAmount: 3000,
+          paidAmount: 1500,
+          paymentMethod: 'Cash / Counter',
+        },
+      });
+      assert.equal(stuARes.status, 201);
+      const stuA = (await stuARes.json()) as { studentId: string };
+      const stuAAuth = await activateCfAccountViaEmailOtp(env, () => capturedEmails, {
+        phoneNumber: '9835206103',
+        email: 'cfalpha5@eri.edu.in',
+        password: 'CfStuA5#Password1',
+      });
+
+      const stuBRes = await callCf(env, 'POST', '/api/admin/students', {
+        headers: { Authorization: `Bearer ${adminToken}` },
+        body: {
+          fullName: 'CF Beta',
+          email: 'cfbeta5@eri.edu.in',
+          phoneNumber: '9835206104',
+          countryCode: '+91',
+          branchId: 'allalpatti',
+          classId: 'Class 12',
+          batchId: 'Bio-B',
+          feeAmount: 4000,
+          paidAmount: 2000,
+          paymentMethod: 'UPI / QR',
+        },
+      });
+      assert.equal(stuBRes.status, 201);
+      const stuB = (await stuBRes.json()) as { studentId: string };
+      const stuBAuth = await activateCfAccountViaEmailOtp(env, () => capturedEmails, {
+        phoneNumber: '9835206104',
+        email: 'cfbeta5@eri.edu.in',
+        password: 'CfStuB5#Password1',
+      });
+
+      const todayKey = new Date().toISOString().slice(0, 10);
+      assert.equal(
+        (
+          await callCf(env, 'POST', '/api/attendance', {
+            headers: { Authorization: `Bearer ${tchAuth.token}` },
+            body: {
+              dateKey: todayKey,
+              batchId: 'Bio-A',
+              branchId: 'sobhan',
+              records: [{ studentId: stuA.studentId, studentName: 'CF Alpha', status: 'Present', remarks: 'Present' }],
+            },
+          })
+        ).status,
+        200
+      );
+
+      // 1. Own-scope & RBAC on fees, receipts, dashboard
+      const stuALedger = (await (
+        await callCf(env, 'GET', '/api/fees/ledger', { headers: { Authorization: `Bearer ${stuAAuth.token}` } })
+      ).json()) as { entries: Array<{ studentId: string; receiptNo?: string | null }> };
+      const stuAReceiptNo = stuALedger.entries[0].receiptNo!;
+      assert.ok(stuAReceiptNo);
+
+      const stuBLedger = (await (
+        await callCf(env, 'GET', '/api/fees/ledger', { headers: { Authorization: `Bearer ${stuBAuth.token}` } })
+      ).json()) as { entries: Array<{ receiptNo?: string | null }> };
+      const stuBReceiptNo = stuBLedger.entries[0].receiptNo!;
+      assert.ok(stuBReceiptNo);
+
+      assert.equal(
+        (
+          await callCf(env, 'GET', `/api/fees/ledger?studentId=${encodeURIComponent(stuB.studentId)}`, {
+            headers: { Authorization: `Bearer ${stuAAuth.token}` },
+          })
+        ).status,
+        403
+      );
+      assert.equal(
+        (
+          await callCf(env, 'GET', `/api/fees/transactions?studentId=${encodeURIComponent(stuB.studentId)}`, {
+            headers: { Authorization: `Bearer ${stuAAuth.token}` },
+          })
+        ).status,
+        403
+      );
+      assert.equal(
+        (
+          await callCf(env, 'GET', `/api/fees/receipts/${encodeURIComponent(stuBReceiptNo)}`, {
+            headers: { Authorization: `Bearer ${stuAAuth.token}` },
+          })
+        ).status,
+        403
+      );
+      assert.equal(
+        (
+          await callCf(env, 'GET', '/api/fees/ledger', { headers: { Authorization: `Bearer ${tchAuth.token}` } })
+        ).status,
+        403
+      );
+
+      // 2. Timetable validation (400) & conflict checks (409)
+      assert.equal(
+        (
+          await callCf(env, 'POST', '/api/timetable', {
+            headers: { Authorization: `Bearer ${tchAuth.token}` },
+            body: {
+              branchId: 'sobhan',
+              batchId: 'Bio-A',
+              classLevel: 'Class 12',
+              subject: 'Chemistry',
+              dayOfWeek: 'Tue / Thu',
+              startTimeIst: '07:00 PM',
+              endTimeIst: '06:00 PM',
+            },
+          })
+        ).status,
+        400
+      );
+
+      assert.equal(
+        (
+          await callCf(env, 'POST', '/api/timetable', {
+            headers: { Authorization: `Bearer ${tchAuth.token}` },
+            body: {
+              branchId: 'sobhan',
+              batchId: 'Bio-A',
+              classLevel: 'Class 12',
+              subject: 'Chemistry',
+              dayOfWeek: 'Tue / Thu',
+              startTimeIst: '04:00 PM',
+              endTimeIst: '05:30 PM',
+              roomOrLink: 'CF-Lab-1',
+            },
+          })
+        ).status,
+        201
+      );
+
+      const cfConflictRes = await callCf(env, 'POST', '/api/timetable', {
+        headers: { Authorization: `Bearer ${tchAuth.token}` },
+        body: {
+          branchId: 'sobhan',
+          batchId: 'Bio-C',
+          classLevel: 'Class 11',
+          subject: 'Organic',
+          dayOfWeek: 'Thu',
+          startTimeIst: '05:00 PM',
+          endTimeIst: '06:00 PM',
+          roomOrLink: 'CF-Lab-2',
+        },
+      });
+      assert.equal(cfConflictRes.status, 409);
+      assert.equal(((await cfConflictRes.json()) as { code: string }).code, 'TIMETABLE_CONFLICT');
+
+      const cfRoomConflict = await callCf(env, 'POST', '/api/timetable', {
+        headers: { Authorization: `Bearer ${adminToken}` },
+        body: {
+          branchId: 'sobhan',
+          batchId: 'Bio-Z',
+          classLevel: 'Class 11',
+          subject: 'Biology',
+          teacherName: 'Another Faculty',
+          dayOfWeek: 'Tue',
+          startTimeIst: '04:30 PM',
+          endTimeIst: '05:15 PM',
+          roomOrLink: 'CF-Lab-1',
+        },
+      });
+      assert.equal(cfRoomConflict.status, 409);
+
+      // 3. Super-Admin branch transfer
+      assert.equal(
+        (
+          await callCf(env, 'POST', `/api/admin/students/${encodeURIComponent(stuA.studentId)}/transfer`, {
+            headers: { Authorization: `Bearer ${mgrAuth.token}` },
+            body: { targetBranchId: 'allalpatti' },
+          })
+        ).status,
+        403
+      );
+
+      const transferRes = await callCf(env, 'POST', `/api/admin/students/${encodeURIComponent(stuA.studentId)}/transfer`, {
+        headers: { Authorization: `Bearer ${adminToken}` },
+        body: { targetBranchId: 'allalpatti', targetBatchId: 'CF-Allal-1', reason: 'Moved branch' },
+      });
+      assert.equal(transferRes.status, 200);
+
+      const stuARelogin = await callCf(env, 'POST', '/api/auth/login', {
+        body: { phoneNumber: '9835206103', countryCode: '+91', password: 'CfStuA5#Password1' },
+      });
+      assert.equal(stuARelogin.status, 200);
+      const stuANewToken = ((await stuARelogin.json()) as { token: string }).token;
+
+      const dashAfter = (await (
+        await callCf(env, 'GET', '/api/student/dashboard', { headers: { Authorization: `Bearer ${stuANewToken}` } })
+      ).json()) as {
+        profile: { branchId: string; batchId: string };
+        attendanceSummary: { totalMarked: number };
+        feeSummary: { feePaid: number; latestReceiptNo: string };
+      };
+      assert.equal(dashAfter.profile.branchId, 'allalpatti');
+      assert.equal(dashAfter.profile.batchId, 'CF-Allal-1');
+      assert.equal(dashAfter.attendanceSummary.totalMarked, 1);
+      assert.equal(dashAfter.feeSummary.feePaid, 1500);
+      assert.equal(dashAfter.feeSummary.latestReceiptNo, stuAReceiptNo);
+
+      // 4. Analytics date-range presets
+      const analyticsToday = await callCf(env, 'GET', '/api/admin/analytics?range=today', {
+        headers: { Authorization: `Bearer ${adminToken}` },
+      });
+      assert.equal(analyticsToday.status, 200);
+      const analyticsTodayJson = (await analyticsToday.json()) as {
+        range: { preset: string };
+        feeTotals: { totalCollected: number };
+        attendanceRate: { totalMarked: number };
+      };
+      assert.equal(analyticsTodayJson.range.preset, 'today');
+      assert.equal(analyticsTodayJson.feeTotals.totalCollected, 3500);
+      assert.equal(analyticsTodayJson.attendanceRate.totalMarked, 1);
+
+      const analyticsOld = (await (
+        await callCf(env, 'GET', '/api/admin/analytics?range=custom&from=2020-01-01&to=2020-01-31', {
+          headers: { Authorization: `Bearer ${adminToken}` },
+        })
+      ).json()) as { feeTotals: { totalCollected: number }; attendanceRate: { totalMarked: number } };
+      assert.equal(analyticsOld.feeTotals.totalCollected, 0);
+      assert.equal(analyticsOld.attendanceRate.totalMarked, 0);
+
+      assert.equal(
+        (
+          await callCf(env, 'GET', '/api/admin/analytics?range=custom&from=2026-05-10&to=2026-05-01', {
+            headers: { Authorization: `Bearer ${adminToken}` },
+          })
+        ).status,
+        400
+      );
+      assert.equal(
+        (
+          await callCf(env, 'GET', '/api/admin/analytics?range=today&branchId=sobhan', {
+            headers: { Authorization: `Bearer ${mgrAuth.token}` },
+          })
+        ).status,
+        403
+      );
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+  });
+});
+
+
+
 
 
