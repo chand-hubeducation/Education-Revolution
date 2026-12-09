@@ -2,6 +2,8 @@ import {
   addDoc,
   collection,
   doc,
+  DocumentReference,
+  getDocs,
   limit,
   onSnapshot,
   orderBy,
@@ -12,7 +14,8 @@ import {
   where,
   writeBatch,
 } from 'firebase/firestore';
-import { db } from './firebase';
+import { auth, db, firebaseConfig } from './firebase';
+import { ensureVerifiedSuperAdminSession } from './authService';
 import { handleFirestoreError, OperationType } from './firestoreErrorHandler';
 import {
   AccessGrantItem,
@@ -36,7 +39,6 @@ import {
   INITIAL_ANNOUNCEMENTS,
   INITIAL_CAMPAIGNS,
   INITIAL_SIMULATIONS,
-  INITIAL_STUDENTS,
   INITIAL_STUDY_MATERIALS,
   INITIAL_VIDEOS,
 } from '../data/instituteCatalog';
@@ -54,6 +56,10 @@ export async function submitPublicEnquiry(payload: {
   branchName: string;
   studyMode: 'Offline Classroom' | 'Online / International';
 }): Promise<string> {
+  // Public writes to Firestore are forbidden; unauthenticated enquiries enter strictly via /api/public/enquiries.
+  if (!auth.currentUser) {
+    return '';
+  }
   const docId = `enq_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
   try {
     await setDoc(doc(db, 'publicEnquiries', docId), {
@@ -72,10 +78,12 @@ export async function submitPublicEnquiry(payload: {
 }
 
 export async function writeAuditLog(actorUid: string, action: string, targetPath: string): Promise<void> {
+  const verifiedUid = auth.currentUser?.uid;
+  if (!verifiedUid) return;
   const logId = `log_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
   try {
     await setDoc(doc(db, 'auditLogs', logId), {
-      actorUid,
+      actorUid: verifiedUid || actorUid,
       action: action.slice(0, 120),
       targetPath: targetPath.slice(0, 240),
       createdAt: serverTimestamp(),
@@ -85,10 +93,46 @@ export async function writeAuditLog(actorUid: string, action: string, targetPath
   }
 }
 
-export async function seedInstituteDatabase(adminUid: string): Promise<void> {
-  const batch = writeBatch(db);
+export interface SeedSyncResult {
+  createdCount: number;
+  skippedCount: number;
+  databaseId: string;
+  collectionsSynced: string[];
+}
 
-  // 1. Branches
+async function getExistingDocIds(colName: string): Promise<Set<string>> {
+  const snap = await getDocs(query(collection(db, colName), limit(250)));
+  return new Set(snap.docs.map((d) => d.id));
+}
+
+export async function seedInstituteDatabase(_adminUid?: string): Promise<SeedSyncResult> {
+  const fbUid = await ensureVerifiedSuperAdminSession();
+  const databaseId = firebaseConfig.firestoreDatabaseId || '(default)';
+
+  const [
+    existingBranches,
+    existingFeatures,
+    existingPricing,
+    existingSims,
+    existingLectures,
+    existingMaterials,
+    existingAnnouncements,
+    existingCampaigns,
+  ] = await Promise.all([
+    getExistingDocIds('branches'),
+    getExistingDocIds('featureConfig'),
+    getExistingDocIds('pricingPlans'),
+    getExistingDocIds('simulations'),
+    getExistingDocIds('lectures'),
+    getExistingDocIds('studyMaterials'),
+    getExistingDocIds('announcements'),
+    getExistingDocIds('campaigns'),
+  ]);
+
+  const pendingWrites: Array<{ ref: DocumentReference; data: Record<string, unknown>; collection: string }> = [];
+  let skippedCount = 0;
+
+  // 1. Branches (create only if absent)
   const branches: Array<{ branchId: BranchId; name: string; address: string; hoursSummary: string }> = [
     {
       branchId: 'sobhan',
@@ -110,10 +154,18 @@ export async function seedInstituteDatabase(adminUid: string): Promise<void> {
     },
   ];
   for (const b of branches) {
-    batch.set(doc(db, 'branches', b.branchId), { ...b, active: true });
+    if (existingBranches.has(b.branchId)) {
+      skippedCount += 1;
+    } else {
+      pendingWrites.push({
+        collection: 'branches',
+        ref: doc(db, 'branches', b.branchId),
+        data: { ...b, active: true },
+      });
+    }
   }
 
-  // 2. Default Feature Access Modes
+  // 2. Default Feature Access Modes (never overwrite existing admin config)
   const defaultFeatures: Record<FeatureKey, AccessMode> = {
     notes: 'free',
     tests: 'paid',
@@ -122,16 +174,24 @@ export async function seedInstituteDatabase(adminUid: string): Promise<void> {
     videos: 'paid',
     recordings: 'paid',
   };
-  (Object.keys(defaultFeatures) as FeatureKey[]).forEach((featureKey) => {
-    batch.set(doc(db, 'featureConfig', featureKey), {
-      featureKey,
-      mode: defaultFeatures[featureKey],
-      updatedBy: adminUid,
-      updatedAt: serverTimestamp(),
-    });
-  });
+  for (const featureKey of Object.keys(defaultFeatures) as FeatureKey[]) {
+    if (existingFeatures.has(featureKey)) {
+      skippedCount += 1;
+    } else {
+      pendingWrites.push({
+        collection: 'featureConfig',
+        ref: doc(db, 'featureConfig', featureKey),
+        data: {
+          featureKey,
+          mode: defaultFeatures[featureKey],
+          updatedBy: fbUid,
+          updatedAt: serverTimestamp(),
+        },
+      });
+    }
+  }
 
-  // 3. Pricing Plans
+  // 3. Pricing Plans (never overwrite existing admin pricing)
   const plans = [
     { planId: '4-8', label: 'Classes 4–8 (Foundation)', currency: 'INR', testPrice: 299, notesPrice: 199, videoPrice: 499, coursePrice: 1200 },
     { planId: '9-10', label: 'Classes 9–10 (Board Prep)', currency: 'INR', testPrice: 499, notesPrice: 299, videoPrice: 799, coursePrice: 1800 },
@@ -139,157 +199,215 @@ export async function seedInstituteDatabase(adminUid: string): Promise<void> {
     { planId: 'igcse', label: 'International IGCSE / A-Level', currency: 'INR', testPrice: 1499, notesPrice: 999, videoPrice: 2499, coursePrice: 6500 },
   ];
   for (const p of plans) {
-    batch.set(doc(db, 'pricingPlans', p.planId), { ...p, updatedAt: serverTimestamp() });
+    if (existingPricing.has(p.planId)) {
+      skippedCount += 1;
+    } else {
+      pendingWrites.push({
+        collection: 'pricingPlans',
+        ref: doc(db, 'pricingPlans', p.planId),
+        data: { ...p, updatedAt: serverTimestamp() },
+      });
+    }
   }
 
-  // 4. Students
-  for (const s of INITIAL_STUDENTS) {
-    const branchId = toBranchId(s.branch);
-    batch.set(doc(db, 'students', s.id), {
-      studentId: s.id,
-      uid: `stu_${s.id.toLowerCase()}`,
-      rollNo: s.rollNo,
-      name: s.name,
-      classLevel: s.classLevel,
-      batch: s.batch,
-      branch: s.branch,
-      branchId,
-      curriculum: s.classLevel.includes('IGCSE') ? 'igcse' : 'cbse',
-      guardian: s.guardian,
-      phone: s.phone,
-      attendance: s.attendance,
-      enrollmentStatus: 'enrolled',
-      feeStatus: s.feeStatus,
-      feeAmount: s.feeAmount,
-      feePaid: s.feePaid,
-      feeDue: s.feeDue,
-      paymentMethod: s.paymentMethod || 'UPI',
-      lastPaidDate: s.lastPaidDate || '12 Nov 2026',
-      receiptNo: s.receiptNo || `#${s.id}`,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
-  }
+  // Note: Students, Fee Records, Attendance, and Exam Sessions are NEVER overwritten or demo-seeded here.
 
-  // 5. Simulations
+  // 4. Simulations Catalog (create missing baseline modules only)
   for (const sim of INITIAL_SIMULATIONS) {
-    batch.set(doc(db, 'simulations', sim.id), {
-      simId: sim.id,
-      title: sim.title,
-      subject: sim.subject,
-      classRange: sim.classRange,
-      curriculum: sim.curriculum,
-      difficulty: sim.difficulty,
-      mode: sim.mode,
-      enabled: sim.enabled,
-      published: sim.published,
-      duration: sim.duration,
-      description: sim.description,
-      formula: sim.formula,
-      simPreset: sim.simPreset,
-      updatedAt: serverTimestamp(),
-    });
+    if (existingSims.has(sim.id)) {
+      skippedCount += 1;
+    } else {
+      pendingWrites.push({
+        collection: 'simulations',
+        ref: doc(db, 'simulations', sim.id),
+        data: {
+          simId: sim.id,
+          title: sim.title.slice(0, 160),
+          subject: sim.subject,
+          classRange: sim.classRange.slice(0, 40),
+          curriculum: sim.curriculum,
+          difficulty: sim.difficulty,
+          mode: sim.mode,
+          enabled: sim.enabled,
+          published: sim.published,
+          duration: (sim.duration || '15 min').slice(0, 24),
+          description: (sim.description || '').slice(0, 500),
+          formula: (sim.formula || '').slice(0, 120),
+          simPreset: sim.simPreset.slice(0, 80),
+          updatedAt: serverTimestamp(),
+        },
+      });
+    }
   }
 
-  // 6. Lectures
+  // 5. Lectures Catalog (create missing baseline lectures only)
   for (const vid of INITIAL_VIDEOS) {
-    batch.set(doc(db, 'lectures', vid.id), {
-      lectureId: vid.id,
-      title: vid.title,
-      subject: vid.subject,
-      classLevel: vid.classLevel,
-      chapter: vid.chapter,
-      topic: vid.title,
-      curriculum: vid.curriculum,
-      faculty: vid.faculty,
-      duration: vid.duration,
-      notesSummary: vid.notesSummary,
-      thumbnail: vid.thumbnail,
-      objectives: vid.objectives,
-      updatedAt: serverTimestamp(),
-    });
+    if (existingLectures.has(vid.id)) {
+      skippedCount += 1;
+    } else {
+      pendingWrites.push({
+        collection: 'lectures',
+        ref: doc(db, 'lectures', vid.id),
+        data: {
+          lectureId: vid.id,
+          title: vid.title.slice(0, 200),
+          subject: vid.subject.slice(0, 60),
+          classLevel: vid.classLevel.slice(0, 40),
+          chapter: vid.chapter.slice(0, 120),
+          topic: (vid.topic || vid.title).slice(0, 120),
+          curriculum: vid.curriculum.slice(0, 60),
+          faculty: vid.faculty.slice(0, 120),
+          duration: vid.duration.slice(0, 24),
+          notesSummary: (vid.notesSummary || '').slice(0, 1500),
+          thumbnail: (vid.thumbnail || '').slice(0, 500),
+          objectives: (vid.objectives || []).slice(0, 20),
+          updatedAt: serverTimestamp(),
+        },
+      });
+    }
   }
 
-  // 7. Study Materials
+  // 6. Study Materials Catalog (create missing baseline notes only)
   for (const mat of INITIAL_STUDY_MATERIALS) {
-    batch.set(doc(db, 'studyMaterials', mat.id), {
-      materialId: mat.id,
-      title: mat.title,
-      classLevel: mat.classLevel,
-      subject: mat.subject,
-      type: mat.type,
-      author: mat.author,
-      authorUid: adminUid,
-      curriculum: mat.curriculum,
-      size: mat.size,
-      pages: mat.pages,
-      previewText: mat.previewText,
-      createdAt: serverTimestamp(),
-    });
+    if (existingMaterials.has(mat.id)) {
+      skippedCount += 1;
+    } else {
+      pendingWrites.push({
+        collection: 'studyMaterials',
+        ref: doc(db, 'studyMaterials', mat.id),
+        data: {
+          materialId: mat.id,
+          title: mat.title.slice(0, 200),
+          classLevel: mat.classLevel.slice(0, 40),
+          subject: mat.subject.slice(0, 60),
+          type: mat.type,
+          author: mat.author.slice(0, 120),
+          authorUid: fbUid,
+          curriculum: mat.curriculum,
+          size: (mat.size || '').slice(0, 32),
+          pages: (mat.pages || '').slice(0, 40),
+          previewText: (mat.previewText || '').slice(0, 2000),
+          createdAt: serverTimestamp(),
+        },
+      });
+    }
   }
 
-  // 8. Announcements & Campaigns
+  // 7. Announcements (create missing baseline notices only)
   for (const ann of INITIAL_ANNOUNCEMENTS) {
-    batch.set(doc(db, 'announcements', ann.id), {
-      announcementId: ann.id,
-      title: ann.title,
-      body: ann.body,
-      targetBatch: ann.target,
-      branchId: 'all',
-      author: ann.author,
-      authorUid: adminUid,
-      createdAt: serverTimestamp(),
-    });
+    if (existingAnnouncements.has(ann.id)) {
+      skippedCount += 1;
+    } else {
+      pendingWrites.push({
+        collection: 'announcements',
+        ref: doc(db, 'announcements', ann.id),
+        data: {
+          announcementId: ann.id,
+          title: ann.title.slice(0, 180),
+          body: ann.body.slice(0, 2000),
+          targetBatch: ann.target.slice(0, 120),
+          branchId: ann.branchId || 'all',
+          author: ann.author.slice(0, 120),
+          authorUid: fbUid,
+          createdAt: serverTimestamp(),
+        },
+      });
+    }
   }
 
+  // 8. Campaigns (create missing baseline schedules only)
   for (const camp of INITIAL_CAMPAIGNS) {
-    batch.set(doc(db, 'campaigns', camp.id), {
-      campaignId: camp.id,
-      title: camp.title,
-      scheduleLabel: camp.scheduleLabel,
-      targetGroup: camp.targetGroup,
-      status: camp.status,
-      createdByUid: adminUid,
-      createdAt: serverTimestamp(),
-    });
+    if (existingCampaigns.has(camp.id)) {
+      skippedCount += 1;
+    } else {
+      pendingWrites.push({
+        collection: 'campaigns',
+        ref: doc(db, 'campaigns', camp.id),
+        data: {
+          campaignId: camp.id,
+          title: camp.title.slice(0, 160),
+          scheduleLabel: camp.scheduleLabel.slice(0, 80),
+          targetGroup: camp.targetGroup.slice(0, 120),
+          status: camp.status,
+          createdByUid: fbUid,
+          createdAt: serverTimestamp(),
+        },
+      });
+    }
+  }
+
+  const collectionsSynced = Array.from(new Set(pendingWrites.map((w) => w.collection)));
+
+  if (pendingWrites.length === 0) {
+    return {
+      createdCount: 0,
+      skippedCount,
+      databaseId,
+      collectionsSynced: [],
+    };
   }
 
   try {
-    await batch.commit();
-    await writeAuditLog(adminUid, 'SEED_INSTITUTE_CATALOG', 'firestore/all');
+    const CHUNK_SIZE = 400;
+    for (let i = 0; i < pendingWrites.length; i += CHUNK_SIZE) {
+      const batch = writeBatch(db);
+      for (const item of pendingWrites.slice(i, i + CHUNK_SIZE)) {
+        batch.set(item.ref, item.data);
+      }
+      await batch.commit();
+    }
+    await writeAuditLog(
+      fbUid,
+      'SYNC_BASELINE_CATALOG',
+      `db:${databaseId}/collections:${collectionsSynced.join(',')}`
+    );
+    return {
+      createdCount: pendingWrites.length,
+      skippedCount,
+      databaseId,
+      collectionsSynced,
+    };
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, 'batch_seed');
   }
 }
 
+function getActiveFirebaseUid(): string | null {
+  const fbUser = auth.currentUser;
+  if (!fbUser || (!fbUser.emailVerified && !fbUser.phoneNumber)) return null;
+  return fbUser.uid;
+}
+
 export async function saveStudentToFirestore(student: StudentRecord, actorUid: string): Promise<void> {
+  const fbUid = getActiveFirebaseUid();
+  if (!fbUid) return;
   const branchId = student.branchId || toBranchId(student.branch);
   try {
     await setDoc(doc(db, 'students', student.id), {
       studentId: student.id,
       uid: student.uid || `stu_${student.id.toLowerCase()}`,
       rollNo: student.rollNo,
-      name: student.name,
-      classLevel: student.classLevel,
-      batch: student.batch,
-      branch: student.branch,
+      name: student.name.slice(0, 120),
+      classLevel: student.classLevel.slice(0, 40),
+      batch: student.batch.slice(0, 80),
+      branch: student.branch.slice(0, 80),
       branchId,
       curriculum: student.curriculum || (student.classLevel.includes('IGCSE') ? 'igcse' : 'cbse'),
-      guardian: student.guardian,
-      phone: student.phone,
-      attendance: student.attendance,
+      guardian: student.guardian.slice(0, 120),
+      phone: student.phone.slice(0, 32),
+      attendance: student.attendance.slice(0, 16),
       enrollmentStatus: student.enrollmentStatus || 'enrolled',
       feeStatus: student.feeStatus,
       feeAmount: student.feeAmount,
       feePaid: student.feePaid,
       feeDue: student.feeDue,
-      paymentMethod: student.paymentMethod || 'UPI',
-      lastPaidDate: student.lastPaidDate || 'Today',
-      receiptNo: student.receiptNo || `#${student.id}`,
+      paymentMethod: (student.paymentMethod || 'UPI').slice(0, 60),
+      lastPaidDate: (student.lastPaidDate || 'Today').slice(0, 40),
+      receiptNo: (student.receiptNo || `#${student.id}`).slice(0, 40),
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
-    await writeAuditLog(actorUid, 'CREATE_STUDENT', `students/${student.id}`);
+    await writeAuditLog(fbUid || actorUid, 'CREATE_STUDENT', `students/${student.id}`);
   } catch (err) {
     handleFirestoreError(err, OperationType.CREATE, `students/${student.id}`);
   }
@@ -300,6 +418,8 @@ export async function updateStudentFeeInFirestore(
   status: 'Paid' | 'Partial' | 'Unpaid',
   actorUid: string
 ): Promise<void> {
+  const fbUid = getActiveFirebaseUid();
+  if (!fbUid) return;
   const paid = status === 'Paid' ? student.feeAmount : status === 'Partial' ? Math.round(student.feeAmount / 2) : 0;
   const due = Math.max(student.feeAmount - paid, 0);
   try {
@@ -310,19 +430,20 @@ export async function updateStudentFeeInFirestore(
       lastPaidDate: new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }),
       updatedAt: serverTimestamp(),
     });
-    await setDoc(doc(db, 'feeRecords', `fee_${student.id}_${Date.now()}`), {
-      recordId: `fee_${student.id}_${Date.now()}`,
+    const recordId = `fee_${student.id}_${Date.now()}`;
+    await setDoc(doc(db, 'feeRecords', recordId), {
+      recordId,
       studentUid: student.uid || `stu_${student.id.toLowerCase()}`,
       branchId: student.branchId || toBranchId(student.branch),
       amount: student.feeAmount,
       paidAmount: paid,
       status,
       billingMonth: 'Nov 2026',
-      receiptNo: student.receiptNo || `#${student.id}`,
-      method: student.paymentMethod || 'Manual Counter',
+      receiptNo: (student.receiptNo || `#${student.id}`).slice(0, 40),
+      method: (student.paymentMethod || 'Manual Counter').slice(0, 60),
       updatedAt: serverTimestamp(),
     });
-    await writeAuditLog(actorUid, `FEE_STATUS_${status.toUpperCase()}`, `students/${student.id}`);
+    await writeAuditLog(fbUid || actorUid, `FEE_STATUS_${status.toUpperCase()}`, `students/${student.id}`);
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, `students/${student.id}`);
   }
@@ -333,14 +454,16 @@ export async function saveFeatureConfigToFirestore(
   mode: AccessMode,
   adminUid: string
 ): Promise<void> {
+  const fbUid = getActiveFirebaseUid();
+  if (!fbUid) return;
   try {
     await setDoc(doc(db, 'featureConfig', featureKey), {
       featureKey,
       mode,
-      updatedBy: adminUid,
+      updatedBy: fbUid || adminUid,
       updatedAt: serverTimestamp(),
     });
-    await writeAuditLog(adminUid, `FEATURE_ACCESS_${mode.toUpperCase()}`, `featureConfig/${featureKey}`);
+    await writeAuditLog(fbUid || adminUid, `FEATURE_ACCESS_${mode.toUpperCase()}`, `featureConfig/${featureKey}`);
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `featureConfig/${featureKey}`);
   }
@@ -351,10 +474,12 @@ export async function savePricingPlanToFirestore(
   tier: { label: string; testPrice: number; notesPrice: number; videoPrice: number; coursePrice: number },
   adminUid: string
 ): Promise<void> {
+  const fbUid = getActiveFirebaseUid();
+  if (!fbUid) return;
   try {
     await setDoc(doc(db, 'pricingPlans', planId), {
       planId,
-      label: tier.label,
+      label: tier.label.slice(0, 80),
       currency: 'INR',
       testPrice: Number(tier.testPrice),
       notesPrice: Number(tier.notesPrice),
@@ -362,7 +487,7 @@ export async function savePricingPlanToFirestore(
       coursePrice: Number(tier.coursePrice),
       updatedAt: serverTimestamp(),
     });
-    await writeAuditLog(adminUid, 'UPDATE_PRICING_PLAN', `pricingPlans/${planId}`);
+    await writeAuditLog(fbUid || adminUid, 'UPDATE_PRICING_PLAN', `pricingPlans/${planId}`);
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `pricingPlans/${planId}`);
   }
@@ -370,9 +495,11 @@ export async function savePricingPlanToFirestore(
 
 export async function saveAnnouncementToFirestore(
   ann: Omit<AnnouncementItem, 'id' | 'date'>,
-  authorUid: string
+  _authorUid: string
 ): Promise<string> {
   const id = `ann_${Date.now()}`;
+  const fbUid = getActiveFirebaseUid();
+  if (!fbUid) return id;
   try {
     await setDoc(doc(db, 'announcements', id), {
       announcementId: id,
@@ -381,7 +508,7 @@ export async function saveAnnouncementToFirestore(
       targetBatch: ann.target.trim().slice(0, 120),
       branchId: ann.branchId || 'all',
       author: ann.author.slice(0, 120),
-      authorUid,
+      authorUid: fbUid,
       createdAt: serverTimestamp(),
     });
     return id;
@@ -392,22 +519,24 @@ export async function saveAnnouncementToFirestore(
 
 export async function saveStudyMaterialToFirestore(
   mat: Omit<StudyMaterialItem, 'id' | 'date'>,
-  authorUid: string
+  _authorUid: string
 ): Promise<string> {
   const id = `mat_${Date.now()}`;
+  const fbUid = getActiveFirebaseUid();
+  if (!fbUid) return id;
   try {
     await setDoc(doc(db, 'studyMaterials', id), {
       materialId: id,
       title: mat.title.trim().slice(0, 200),
-      classLevel: mat.classLevel,
-      subject: mat.subject,
+      classLevel: mat.classLevel.slice(0, 40),
+      subject: mat.subject.slice(0, 60),
       type: mat.type,
-      author: mat.author,
-      authorUid,
+      author: mat.author.slice(0, 120),
+      authorUid: fbUid,
       curriculum: mat.curriculum,
-      size: mat.size,
-      pages: mat.pages,
-      previewText: mat.previewText.slice(0, 2000),
+      size: (mat.size || '').slice(0, 32),
+      pages: (mat.pages || '').slice(0, 40),
+      previewText: (mat.previewText || '').slice(0, 2000),
       createdAt: serverTimestamp(),
     });
     return id;
@@ -418,9 +547,11 @@ export async function saveStudyMaterialToFirestore(
 
 export async function saveAssignmentToFirestore(
   item: Omit<AssignmentItem, 'id' | 'authorUid'>,
-  authorUid: string
+  _authorUid: string
 ): Promise<string> {
   const id = `asg_${Date.now()}`;
+  const fbUid = getActiveFirebaseUid();
+  if (!fbUid) return id;
   try {
     await setDoc(doc(db, 'assignments', id), {
       assignmentId: id,
@@ -428,7 +559,7 @@ export async function saveAssignmentToFirestore(
       batch: item.batch.trim().slice(0, 100),
       subject: item.subject.trim().slice(0, 60),
       dueDate: item.dueDate.trim().slice(0, 40),
-      authorUid,
+      authorUid: fbUid,
       createdAt: serverTimestamp(),
     });
     return id;
@@ -445,19 +576,21 @@ export async function saveAttendanceToFirestore(params: {
   records: Array<{ id: string; name: string; roll: string; status: string }>;
   markedByUid: string;
 }): Promise<void> {
+  const fbUid = getActiveFirebaseUid();
+  if (!fbUid) return;
   const dateKey = new Date().toISOString().slice(0, 10);
   const safeBatch = params.batch.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64);
   const attendanceId = `att_${dateKey}_${safeBatch}`;
   try {
     await setDoc(doc(db, 'attendance', attendanceId), {
       attendanceId,
-      batch: params.batch,
+      batch: params.batch.slice(0, 120),
       dateKey,
       presentCount: params.presentCount,
       absentCount: params.absentCount,
       lateCount: params.lateCount,
-      records: params.records,
-      markedByUid: params.markedByUid,
+      records: params.records.slice(0, 300),
+      markedByUid: fbUid,
       updatedAt: serverTimestamp(),
     });
   } catch (err) {
@@ -467,23 +600,25 @@ export async function saveAttendanceToFirestore(params: {
 
 export async function saveQuestionToBank(
   q: Omit<QuestionBankItem, 'id'>,
-  authorUid: string
+  _authorUid: string
 ): Promise<string> {
   const id = `q_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+  const fbUid = getActiveFirebaseUid();
+  if (!fbUid) return id;
   try {
     await setDoc(doc(db, 'questionBanks', id), {
       questionId: id,
       type: q.type,
-      subject: q.subject,
-      classLevel: q.classLevel,
-      topic: q.topic,
+      subject: q.subject.slice(0, 60),
+      classLevel: q.classLevel.slice(0, 40),
+      topic: q.topic.slice(0, 120),
       prompt: q.prompt.slice(0, 2000),
-      ...(q.options ? { options: q.options } : {}),
+      ...(q.options ? { options: q.options.slice(0, 10) } : {}),
       ...(typeof q.correctIdx === 'number' ? { correctIdx: q.correctIdx } : {}),
       ...(q.rubric ? { rubric: q.rubric.slice(0, 1000) } : {}),
       source: q.source,
       status: q.status,
-      authorUid,
+      authorUid: fbUid,
       createdAt: serverTimestamp(),
     });
     return id;
@@ -493,9 +628,13 @@ export async function saveQuestionToBank(
 }
 
 export async function saveExamSessionToFirestore(session: ExamSessionRecord): Promise<void> {
+  const fbUid = getActiveFirebaseUid();
+  if (!fbUid) return;
   try {
     await setDoc(doc(db, 'examSessions', session.sessionId), {
       ...session,
+      studentUid: fbUid,
+      weakTopics: (session.weakTopics || []).slice(0, 30),
       updatedAt: serverTimestamp(),
     });
   } catch (err) {
@@ -504,9 +643,13 @@ export async function saveExamSessionToFirestore(session: ExamSessionRecord): Pr
 }
 
 export async function logIntegrityEventToFirestore(ev: IntegrityEventRecord): Promise<void> {
+  const fbUid = getActiveFirebaseUid();
+  if (!fbUid) return;
   try {
     await setDoc(doc(db, 'integrityEvents', ev.eventId), {
       ...ev,
+      studentUid: fbUid,
+      note: ev.note.slice(0, 500),
       createdAt: serverTimestamp(),
     });
   } catch (err) {
@@ -515,9 +658,13 @@ export async function logIntegrityEventToFirestore(ev: IntegrityEventRecord): Pr
 }
 
 export async function saveStudentVideoProgressToFirestore(prog: StudentVideoProgress): Promise<void> {
+  const fbUid = getActiveFirebaseUid();
+  if (!fbUid) return;
   try {
     await setDoc(doc(db, 'studentProgress', prog.progressId), {
       ...prog,
+      studentUid: fbUid,
+      ...(prog.notes ? { notes: prog.notes.slice(0, 2000) } : {}),
       updatedAt: serverTimestamp(),
     });
   } catch (err) {
@@ -526,21 +673,23 @@ export async function saveStudentVideoProgressToFirestore(prog: StudentVideoProg
 }
 
 export async function saveSimulationToFirestore(sim: SimulationCatalogItem): Promise<void> {
+  const fbUid = getActiveFirebaseUid();
+  if (!fbUid) return;
   try {
     await setDoc(doc(db, 'simulations', sim.id), {
       simId: sim.id,
-      title: sim.title,
+      title: sim.title.slice(0, 160),
       subject: sim.subject,
-      classRange: sim.classRange,
+      classRange: sim.classRange.slice(0, 40),
       curriculum: sim.curriculum,
       difficulty: sim.difficulty,
       mode: sim.mode,
       enabled: sim.enabled,
       published: sim.published,
-      duration: sim.duration,
-      description: sim.description,
-      formula: sim.formula,
-      simPreset: sim.simPreset,
+      duration: (sim.duration || '').slice(0, 24),
+      description: (sim.description || '').slice(0, 500),
+      formula: (sim.formula || '').slice(0, 120),
+      simPreset: (sim.simPreset || 'h2o').slice(0, 80),
       updatedAt: serverTimestamp(),
     });
   } catch (err) {
@@ -550,15 +699,17 @@ export async function saveSimulationToFirestore(sim: SimulationCatalogItem): Pro
 
 export async function saveSimulationObservation(
   simId: string,
-  studentUid: string,
+  _studentUid: string,
   note: string
 ): Promise<void> {
+  const fbUid = getActiveFirebaseUid();
+  if (!fbUid) return;
   const obsId = `obs_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
   try {
     await setDoc(doc(db, 'simulationObservations', obsId), {
       obsId,
       simId,
-      studentUid,
+      studentUid: fbUid,
       note: note.trim().slice(0, 1000),
       createdAt: serverTimestamp(),
     });
@@ -569,16 +720,18 @@ export async function saveSimulationObservation(
 
 export async function sendLiveClassroomMessage(
   roomId: string,
-  senderUid: string,
+  _senderUid: string,
   senderName: string,
   text: string
 ): Promise<void> {
+  const fbUid = getActiveFirebaseUid();
+  if (!fbUid) return;
   const msgId = `msg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
   try {
     await setDoc(doc(db, 'liveRooms', roomId, 'messages', msgId), {
       msgId,
       roomId,
-      senderUid,
+      senderUid: fbUid,
       senderName: senderName.slice(0, 120),
       text: text.trim().slice(0, 1000),
       createdAt: serverTimestamp(),
@@ -590,17 +743,19 @@ export async function sendLiveClassroomMessage(
 
 export async function saveCampaignToFirestore(
   c: Omit<ScheduledCampaign, 'id'>,
-  createdByUid: string
+  _createdByUid: string
 ): Promise<string> {
   const id = `camp_${Date.now()}`;
+  const fbUid = getActiveFirebaseUid();
+  if (!fbUid) return id;
   try {
     await setDoc(doc(db, 'campaigns', id), {
       campaignId: id,
-      title: c.title,
-      scheduleLabel: c.scheduleLabel,
-      targetGroup: c.targetGroup,
+      title: c.title.slice(0, 160),
+      scheduleLabel: c.scheduleLabel.slice(0, 80),
+      targetGroup: c.targetGroup.slice(0, 120),
       status: c.status,
-      createdByUid,
+      createdByUid: fbUid,
       createdAt: serverTimestamp(),
     });
     return id;
@@ -657,10 +812,10 @@ export function subscribePublicEnquiries(onData: (items: PublicEnquiryRecord[]) 
   );
 }
 
-export function subscribeCollectionSafe<T>(
+export function subscribeCollectionSafe(
   colName: string,
   onData: (docs: Array<Record<string, unknown> & { id: string }>) => void,
-  filterField?: { field: string; value: string }
+  filterField?: { field: string; value: string | boolean }
 ) {
   const baseRef = collection(db, colName);
   const q = filterField ? query(baseRef, where(filterField.field, '==', filterField.value)) : query(baseRef);
@@ -682,6 +837,8 @@ export async function grantStudentResourceAccess(
   status: AccessGrantItem['status'],
   grantedBy: string
 ): Promise<void> {
+  const fbUid = getActiveFirebaseUid();
+  if (!fbUid) return;
   const grantId = `grant_${studentUid}_${resourceId}`.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 120);
   try {
     await setDoc(doc(db, 'accessGrants', grantId), {
@@ -690,7 +847,7 @@ export async function grantStudentResourceAccess(
       resourceId,
       resourceType,
       status,
-      grantedBy,
+      grantedBy: fbUid || grantedBy,
       updatedAt: serverTimestamp(),
     });
   } catch (err) {

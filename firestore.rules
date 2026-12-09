@@ -35,16 +35,54 @@ service cloud.firestore {
       return isVerified() && request.auth.uid == userId;
     }
 
-    function isAdminEmail() {
-      return isVerified() && request.auth.token.email == 'educationrevolution90@gmail.com';
+    // Role Registry Lookups (no blanket email-based authorization)
+    function hasAdminDoc() {
+      return isVerified() && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
+    function adminData() {
+      return get(/databases/$(database)/documents/admins/$(request.auth.uid)).data;
     }
 
     function isAdmin() {
-      return isAdminEmail() || (isVerified() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+      return hasAdminDoc() && adminData().get('active', true) == true;
+    }
+
+    function isSuperAdmin() {
+      return isAdmin()
+        && adminData().branchScope == 'all'
+        && adminData().get('role', 'super_admin') == 'super_admin';
+    }
+
+    function hasBranchAccess(branchId) {
+      return isAdmin() && (adminData().branchScope == 'all' || adminData().branchScope == branchId);
+    }
+
+    function isDesignatedSuperAdminBootstrap(userId) {
+      return isOwner(userId)
+        && request.auth.token.email_verified == true
+        && request.auth.token.email == 'educationrevolution90@gmail.com'
+        && incoming().uid == request.auth.uid
+        && incoming().email == request.auth.token.email
+        && incoming().branchScope == 'all'
+        && (!('role' in incoming()) || incoming().role == 'super_admin')
+        && (!('active' in incoming()) || incoming().active == true);
+    }
+
+    function hasTeacherDoc() {
+      return isVerified() && exists(/databases/$(database)/documents/teachers/$(request.auth.uid));
+    }
+
+    function teacherData() {
+      return get(/databases/$(database)/documents/teachers/$(request.auth.uid)).data;
     }
 
     function isTeacher() {
-      return isVerified() && exists(/databases/$(database)/documents/teachers/$(request.auth.uid));
+      return hasTeacherDoc() && teacherData().active == true;
+    }
+
+    function isTeacherInBranch(branchId) {
+      return isTeacher() && teacherData().branchId == branchId;
     }
 
     // Validators
@@ -94,10 +132,12 @@ service cloud.firestore {
 
     function isValidAdminRole(data, userId) {
       return data.keys().hasAll(['uid', 'email', 'branchScope', 'createdAt'])
-      && data.keys().hasOnly(['uid', 'email', 'branchScope', 'createdAt'])
+      && data.keys().hasOnly(['uid', 'email', 'branchScope', 'role', 'active', 'createdAt'])
       && data.uid is string && data.uid == userId && isValidId(data.uid)
-      && data.email is string && data.email.size() <= 160
+      && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
       && data.branchScope in ['all', 'sobhan', 'allalpatti', 'online-global']
+      && (!('role' in data) || data.role in ['super_admin', 'admin', 'branch_manager'])
+      && (!('active' in data) || data.active is bool)
       && data.createdAt is timestamp;
     }
 
@@ -188,6 +228,7 @@ service cloud.firestore {
       && data.resourceType in ['course', 'notes', 'video', 'test', 'assignment', 'lab', 'module']
       && data.status in ['free', 'paid', 'locked', 'purchased', 'admin_granted', 'expired']
       && data.grantedBy is string && data.grantedBy.size() >= 1 && data.grantedBy.size() <= 128
+      && (!('expiresAt' in data) || (data.expiresAt is string && data.expiresAt.size() <= 64))
       && data.updatedAt is timestamp;
     }
 
@@ -228,7 +269,7 @@ service cloud.firestore {
       && data.targetBatch is string && data.targetBatch.size() >= 1 && data.targetBatch.size() <= 120
       && data.branchId in ['all', 'sobhan', 'allalpatti', 'online-global']
       && (!('author' in data) || (data.author is string && data.author.size() <= 120))
-      && data.authorUid == request.auth.uid
+      && isValidId(data.authorUid)
       && data.createdAt is timestamp;
     }
 
@@ -240,7 +281,7 @@ service cloud.firestore {
       && data.program is string && data.program.size() >= 1 && data.program.size() <= 120
       && data.branchName is string && data.branchName.size() >= 1 && data.branchName.size() <= 120
       && data.studyMode in ['Offline Classroom', 'Online / International']
-      && data.status == 'new'
+      && data.status in ['new', 'contacted', 'enrolled']
       && data.createdAt is timestamp;
     }
 
@@ -267,6 +308,7 @@ service cloud.firestore {
       && data.duration is string && data.duration.size() >= 1 && data.duration.size() <= 24
       && (!('notesSummary' in data) || (data.notesSummary is string && data.notesSummary.size() <= 1500))
       && (!('thumbnail' in data) || (data.thumbnail is string && data.thumbnail.size() <= 500))
+      && (!('objectives' in data) || (data.objectives is list && data.objectives.size() <= 20 && (data.objectives.size() == 0 || data.objectives[0] is string)))
       && data.updatedAt is timestamp;
     }
 
@@ -279,7 +321,7 @@ service cloud.firestore {
       && data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 60
       && data.type in ['PDF Notes', 'JPG Diagram', 'Worksheet']
       && data.author is string && data.author.size() >= 1 && data.author.size() <= 120
-      && data.authorUid == request.auth.uid
+      && isValidId(data.authorUid)
       && data.curriculum in ['CBSE', 'IGCSE', 'Both']
       && (!('size' in data) || (data.size is string && data.size.size() <= 32))
       && (!('pages' in data) || (data.pages is string && data.pages.size() <= 40))
@@ -295,7 +337,7 @@ service cloud.firestore {
       && data.batch is string && data.batch.size() >= 1 && data.batch.size() <= 100
       && data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 60
       && data.dueDate is string && data.dueDate.size() >= 1 && data.dueDate.size() <= 40
-      && data.authorUid == request.auth.uid
+      && isValidId(data.authorUid)
       && data.createdAt is timestamp;
     }
 
@@ -308,6 +350,7 @@ service cloud.firestore {
       && data.presentCount is number && data.presentCount >= 0
       && data.absentCount is number && data.absentCount >= 0
       && data.lateCount is number && data.lateCount >= 0
+      && (!('records' in data) || (data.records is list && data.records.size() <= 300))
       && data.markedByUid == request.auth.uid
       && data.updatedAt is timestamp;
     }
@@ -321,11 +364,12 @@ service cloud.firestore {
       && data.classLevel is string && data.classLevel.size() >= 1 && data.classLevel.size() <= 40
       && data.topic is string && data.topic.size() >= 1 && data.topic.size() <= 120
       && data.prompt is string && data.prompt.size() >= 1 && data.prompt.size() <= 2000
+      && (!('options' in data) || (data.options is list && data.options.size() <= 10 && (data.options.size() == 0 || data.options[0] is string)))
       && (!('correctIdx' in data) || (data.correctIdx is number && data.correctIdx >= 0 && data.correctIdx <= 10))
       && (!('rubric' in data) || (data.rubric is string && data.rubric.size() <= 1000))
       && data.source in ['manual', 'ai_generated']
       && data.status in ['draft', 'approved']
-      && data.authorUid is string && data.authorUid.size() >= 1 && data.authorUid.size() <= 128
+      && isValidId(data.authorUid)
       && data.createdAt is timestamp;
     }
 
@@ -340,6 +384,7 @@ service cloud.firestore {
       && data.score is number && data.score >= 0
       && data.maxScore is number && data.maxScore >= 0
       && data.integrityCount is number && data.integrityCount >= 0
+      && (!('weakTopics' in data) || (data.weakTopics is list && data.weakTopics.size() <= 30 && (data.weakTopics.size() == 0 || data.weakTopics[0] is string)))
       && data.updatedAt is timestamp;
     }
 
@@ -415,7 +460,7 @@ service cloud.firestore {
       && data.scheduleLabel is string && data.scheduleLabel.size() >= 1 && data.scheduleLabel.size() <= 80
       && data.targetGroup is string && data.targetGroup.size() >= 1 && data.targetGroup.size() <= 120
       && data.status in ['Scheduled', 'Queued', 'Sent']
-      && data.createdByUid == request.auth.uid
+      && isValidId(data.createdByUid)
       && data.createdAt is timestamp;
     }
 
@@ -489,8 +534,14 @@ service cloud.firestore {
 
     // Users & Isolated Private PII
     match /users/{userId} {
-      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
-      allow list: if isAdminEmail() || (isVerified() && resource.data.uid == request.auth.uid);
+      allow get: if isValidId(userId) && (
+        isOwner(userId)
+        || isSuperAdmin()
+        || (isAdmin() && hasBranchAccess(existing().branchId))
+      );
+      allow list: if isSuperAdmin()
+        || (isAdmin() && resource.data.branchId == adminData().branchScope)
+        || (isVerified() && resource.data.uid == request.auth.uid);
 
       allow create: if isValidId(userId)
         && isVerified()
@@ -498,7 +549,9 @@ service cloud.firestore {
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
         && (
-          isAdmin() || (
+          isSuperAdmin()
+          || (isAdmin() && hasBranchAccess(incoming().branchId) && incoming().role in ['teacher', 'student', 'international_student'])
+          || (
             isOwner(userId)
             && incoming().role in ['student', 'international_student']
             && incoming().accountStatus == 'active'
@@ -513,227 +566,370 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          isAdmin() || (
+          isSuperAdmin()
+          || (isAdmin() && hasBranchAccess(existing().branchId) && hasBranchAccess(incoming().branchId) && incoming().role in ['teacher', 'student', 'international_student'])
+          || (
             isOwner(userId)
             && existing().accountStatus == 'active'
             && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'curriculum', 'timezone', 'updatedAt'])
           )
         );
 
-      allow delete: if isValidId(userId) && isAdmin();
+      allow delete: if isValidId(userId) && isSuperAdmin();
 
       match /private/{docId} {
-        allow get: if isValidId(userId) && isValidId(docId) && (isOwner(userId) || isAdmin());
-        allow list: if isValidId(userId) && (isAdminEmail() || (isVerified() && resource.data.uid == request.auth.uid));
+        allow get: if isValidId(userId) && isValidId(docId) && (
+          isOwner(userId)
+          || isSuperAdmin()
+          || (isAdmin() && hasBranchAccess(get(/databases/$(database)/documents/users/$(userId)).data.branchId))
+        );
+        allow list: if isValidId(userId) && (
+          isSuperAdmin()
+          || (isAdmin() && hasBranchAccess(get(/databases/$(database)/documents/users/$(userId)).data.branchId))
+          || (isVerified() && resource.data.uid == request.auth.uid)
+        );
         allow create: if isValidId(userId) && isValidId(docId) && isVerified()
           && isValidPrivateInfo(incoming(), userId)
           && incoming().updatedAt == request.time
-          && (isOwner(userId) || isAdmin());
+          && (
+            isOwner(userId)
+            || isSuperAdmin()
+            || (isAdmin() && hasBranchAccess(get(/databases/$(database)/documents/users/$(userId)).data.branchId))
+          );
         allow update: if isValidId(userId) && isValidId(docId) && isVerified()
           && isValidPrivateInfo(incoming(), userId)
           && incoming().uid == existing().uid
           && incoming().updatedAt == request.time
-          && (isOwner(userId) || isAdmin());
-        allow delete: if isValidId(userId) && isValidId(docId) && isAdmin();
+          && (
+            isOwner(userId)
+            || isSuperAdmin()
+            || (isAdmin() && hasBranchAccess(get(/databases/$(database)/documents/users/$(userId)).data.branchId))
+          );
+        allow delete: if isValidId(userId) && isValidId(docId) && isSuperAdmin();
       }
     }
 
     // Role registries
     match /admins/{userId} {
-      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
-      allow list: if isAdminEmail();
-      allow create: if isValidId(userId) && isAdmin() && isValidAdminRole(incoming(), userId) && incoming().createdAt == request.time;
-      allow update: if isValidId(userId) && isAdmin() && isValidAdminRole(incoming(), userId) && incoming().createdAt == existing().createdAt;
-      allow delete: if isValidId(userId) && isAdmin();
+      allow get: if isValidId(userId) && (isOwner(userId) || isSuperAdmin());
+      allow list: if isSuperAdmin();
+      allow create: if isValidId(userId)
+        && isVerified()
+        && isValidAdminRole(incoming(), userId)
+        && incoming().createdAt == request.time
+        && (isSuperAdmin() || isDesignatedSuperAdminBootstrap(userId));
+      allow update: if isValidId(userId)
+        && isSuperAdmin()
+        && isValidAdminRole(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(userId) && isSuperAdmin() && userId != request.auth.uid;
     }
 
     match /teachers/{teacherId} {
-      allow get: if isValidId(teacherId) && (isOwner(teacherId) || isAdmin());
-      allow list: if isAdminEmail() || (isVerified() && resource.data.uid == request.auth.uid);
-      allow create: if isValidId(teacherId) && isAdmin() && isValidTeacherRole(incoming(), teacherId) && incoming().createdAt == request.time;
-      allow update: if isValidId(teacherId) && isAdmin() && isValidTeacherRole(incoming(), teacherId) && incoming().createdAt == existing().createdAt;
-      allow delete: if isValidId(teacherId) && isAdmin();
+      allow get: if isValidId(teacherId) && (
+        isOwner(teacherId)
+        || isSuperAdmin()
+        || (isAdmin() && hasBranchAccess(existing().branchId))
+      );
+      allow list: if isSuperAdmin()
+        || (isAdmin() && resource.data.branchId == adminData().branchScope)
+        || (isVerified() && resource.data.uid == request.auth.uid);
+      allow create: if isValidId(teacherId)
+        && isVerified()
+        && isValidTeacherRole(incoming(), teacherId)
+        && incoming().createdAt == request.time
+        && (isSuperAdmin() || hasBranchAccess(incoming().branchId));
+      allow update: if isValidId(teacherId)
+        && isVerified()
+        && isValidTeacherRole(incoming(), teacherId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && (isSuperAdmin() || (hasBranchAccess(existing().branchId) && hasBranchAccess(incoming().branchId)));
+      allow delete: if isValidId(teacherId) && (isSuperAdmin() || hasBranchAccess(existing().branchId));
     }
 
-    // Branches
+    // Branches (Baseline Catalog — Super-Admin writes only)
     match /branches/{branchId} {
       allow get, list: if true;
-      allow create, update: if isValidId(branchId) && isAdmin() && isValidBranch(incoming(), branchId);
-      allow delete: if isValidId(branchId) && isAdmin();
+      allow create, update: if isValidId(branchId) && isVerified() && isValidBranch(incoming(), branchId) && isSuperAdmin();
+      allow delete: if isValidId(branchId) && isSuperAdmin();
     }
 
-    // Students
+    // Students (Branch-wise admin access; student own-scope only; teachers excluded from financial fields)
     match /students/{studentId} {
-      allow get: if isValidId(studentId) && (isAdmin() || isTeacher() || (isVerified() && existing().uid == request.auth.uid));
-      allow list: if isAdminEmail() || (isVerified() && resource.data.uid == request.auth.uid);
-      allow create: if isValidId(studentId) && isAdmin() && isValidStudentProfile(incoming(), studentId)
-        && incoming().createdAt == request.time && incoming().updatedAt == request.time;
-      allow update: if isValidId(studentId) && isAdmin() && isValidStudentProfile(incoming(), studentId)
-        && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
-      allow delete: if isValidId(studentId) && isAdmin();
+      allow get: if isValidId(studentId) && (
+        isSuperAdmin()
+        || hasBranchAccess(existing().branchId)
+        || (isVerified() && existing().uid == request.auth.uid)
+      );
+      allow list: if isSuperAdmin()
+        || (isAdmin() && resource.data.branchId == adminData().branchScope)
+        || (isVerified() && resource.data.uid == request.auth.uid);
+      allow create: if isValidId(studentId)
+        && isVerified()
+        && isValidStudentProfile(incoming(), studentId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (isSuperAdmin() || hasBranchAccess(incoming().branchId));
+      allow update: if isValidId(studentId)
+        && isVerified()
+        && isValidStudentProfile(incoming(), studentId)
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (isSuperAdmin() || (hasBranchAccess(existing().branchId) && hasBranchAccess(incoming().branchId)));
+      allow delete: if isValidId(studentId) && isSuperAdmin();
     }
 
-    // Central Feature Access Control
+    // Central Feature Access Control (Super-Admin writes only)
     match /featureConfig/{featureKey} {
       allow get: if isValidId(featureKey) && isVerified();
       allow list: if isVerified() && resource.data.mode in ['free', 'paid', 'locked'];
-      allow create, update: if isValidId(featureKey) && isAdmin() && isValidFeatureConfig(incoming(), featureKey) && incoming().updatedAt == request.time;
-      allow delete: if isValidId(featureKey) && isAdmin();
+      allow create, update: if isValidId(featureKey)
+        && isVerified()
+        && isValidFeatureConfig(incoming(), featureKey)
+        && incoming().updatedAt == request.time
+        && isSuperAdmin();
+      allow delete: if isValidId(featureKey) && isSuperAdmin();
     }
 
-    // Granular Access Grants
+    // Granular Access Grants (Admin entitlement control; teachers denied; student own-scope only)
     match /accessGrants/{grantId} {
-      allow get: if isValidId(grantId) && (isAdmin() || (isVerified() && existing().studentUid == request.auth.uid));
-      allow list: if isAdminEmail() || (isVerified() && resource.data.studentUid == request.auth.uid);
-      allow create, update: if isValidId(grantId) && isAdmin() && isValidAccessGrant(incoming(), grantId) && incoming().updatedAt == request.time;
-      allow delete: if isValidId(grantId) && isAdmin();
+      allow get: if isValidId(grantId) && (isSuperAdmin() || isAdmin() || (isVerified() && existing().studentUid == request.auth.uid));
+      allow list: if isSuperAdmin() || isAdmin() || (isVerified() && resource.data.studentUid == request.auth.uid);
+      allow create, update: if isValidId(grantId)
+        && isVerified()
+        && isValidAccessGrant(incoming(), grantId)
+        && incoming().updatedAt == request.time
+        && isSuperAdmin();
+      allow delete: if isValidId(grantId) && isSuperAdmin();
     }
 
-    // Pricing Plans
+    // Pricing Plans (Financial config: Super-Admin writes only; teachers denied)
     match /pricingPlans/{planId} {
-      allow get: if isValidId(planId) && isVerified();
-      allow list: if isVerified() && resource.data.coursePrice >= 0;
-      allow create, update: if isValidId(planId) && isAdmin() && isValidPricingPlan(incoming(), planId) && incoming().updatedAt == request.time;
-      allow delete: if isValidId(planId) && isAdmin();
+      allow get: if isValidId(planId) && !isTeacher() && isVerified();
+      allow list: if isVerified() && !isTeacher() && resource.data.coursePrice >= 0;
+      allow create, update: if isValidId(planId)
+        && isVerified()
+        && isValidPricingPlan(incoming(), planId)
+        && incoming().updatedAt == request.time
+        && isSuperAdmin();
+      allow delete: if isValidId(planId) && isSuperAdmin();
     }
 
-    // Fee Records
+    // Fee Records (Financial: Teachers denied; branch-wise admin access; student own-scope only)
     match /feeRecords/{recordId} {
-      allow get: if isValidId(recordId) && (isAdmin() || (isVerified() && existing().studentUid == request.auth.uid));
-      allow list: if isAdminEmail() || (isVerified() && resource.data.studentUid == request.auth.uid);
-      allow create, update: if isValidId(recordId) && isAdmin() && isValidFeeRecord(incoming(), recordId) && incoming().updatedAt == request.time;
-      allow delete: if isValidId(recordId) && isAdmin();
+      allow get: if isValidId(recordId) && (
+        isSuperAdmin()
+        || hasBranchAccess(existing().branchId)
+        || (isVerified() && existing().studentUid == request.auth.uid)
+      );
+      allow list: if isSuperAdmin()
+        || (isAdmin() && resource.data.branchId == adminData().branchScope)
+        || (isVerified() && resource.data.studentUid == request.auth.uid);
+      allow create: if isValidId(recordId)
+        && isVerified()
+        && isValidFeeRecord(incoming(), recordId)
+        && incoming().updatedAt == request.time
+        && (isSuperAdmin() || hasBranchAccess(incoming().branchId));
+      allow update: if isValidId(recordId)
+        && isVerified()
+        && isValidFeeRecord(incoming(), recordId)
+        && incoming().updatedAt == request.time
+        && (isSuperAdmin() || (hasBranchAccess(existing().branchId) && hasBranchAccess(incoming().branchId)));
+      allow delete: if isValidId(recordId) && isSuperAdmin();
     }
 
     // Announcements
     match /announcements/{announcementId} {
       allow get: if isValidId(announcementId) && isVerified();
       allow list: if isVerified() && resource.data.branchId in ['all', 'sobhan', 'allalpatti', 'online-global'];
-      allow create: if isValidId(announcementId) && (isAdmin() || isTeacher())
-        && isValidAnnouncement(incoming(), announcementId) && incoming().createdAt == request.time;
-      allow update: if isValidId(announcementId) && (isAdmin() || (isTeacher() && existing().authorUid == request.auth.uid))
-        && isValidAnnouncement(incoming(), announcementId) && incoming().createdAt == existing().createdAt;
-      allow delete: if isValidId(announcementId) && isAdmin();
+      allow create: if isValidId(announcementId)
+        && isVerified()
+        && isValidAnnouncement(incoming(), announcementId)
+        && incoming().authorUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && (
+          isSuperAdmin()
+          || hasBranchAccess(incoming().branchId)
+          || (isTeacher() && (incoming().branchId == 'all' || isTeacherInBranch(incoming().branchId)))
+        );
+      allow update: if isValidId(announcementId)
+        && isVerified()
+        && isValidAnnouncement(incoming(), announcementId)
+        && incoming().authorUid == existing().authorUid
+        && incoming().createdAt == existing().createdAt
+        && (
+          isSuperAdmin()
+          || (hasBranchAccess(existing().branchId) && hasBranchAccess(incoming().branchId))
+          || (isTeacher() && existing().authorUid == request.auth.uid)
+        );
+      allow delete: if isValidId(announcementId) && (isSuperAdmin() || hasBranchAccess(existing().branchId));
     }
 
-    // Public Enquiries
+    // Public Enquiries (No public writes; public enquiries enter through rate-limited backend API)
     match /publicEnquiries/{enquiryId} {
-      allow create: if isValidId(enquiryId) && isValidPublicEnquiry(incoming()) && incoming().createdAt == request.time;
+      allow create: if isValidId(enquiryId) && isAdmin() && isValidPublicEnquiry(incoming()) && incoming().createdAt == request.time;
       allow get: if isValidId(enquiryId) && isAdmin();
-      allow list: if isAdminEmail();
+      allow list: if isAdmin();
       allow update, delete: if isValidId(enquiryId) && isAdmin();
     }
 
-    // Immutable Audit Logs
+    // Immutable Audit Logs (Super-Admin read/list only; teachers cannot access admin audit trail)
     match /auditLogs/{logId} {
-      allow get: if isValidId(logId) && isAdmin();
-      allow list: if isAdminEmail();
+      allow get: if isValidId(logId) && isSuperAdmin();
+      allow list: if isSuperAdmin();
       allow create: if isValidId(logId) && isVerified() && isValidAuditLog(incoming()) && incoming().createdAt == request.time;
       allow update, delete: if false;
     }
 
-    // Lectures
+    // Lectures (Baseline Catalog synced by Super-Admin; faculty can upload lectures)
     match /lectures/{lectureId} {
       allow get: if isValidId(lectureId) && isVerified();
       allow list: if isVerified() && resource.data.subject is string;
-      allow create, update: if isValidId(lectureId) && (isAdmin() || isTeacher()) && isValidLecture(incoming(), lectureId) && incoming().updatedAt == request.time;
-      allow delete: if isValidId(lectureId) && isAdmin();
+      allow create, update: if isValidId(lectureId)
+        && isVerified()
+        && isValidLecture(incoming(), lectureId)
+        && incoming().updatedAt == request.time
+        && (isSuperAdmin() || isTeacher());
+      allow delete: if isValidId(lectureId) && isSuperAdmin();
     }
 
     // Study Materials
     match /studyMaterials/{materialId} {
       allow get: if isValidId(materialId) && isVerified();
       allow list: if isVerified() && resource.data.subject is string;
-      allow create: if isValidId(materialId) && (isAdmin() || isTeacher()) && isValidStudyMaterial(incoming(), materialId) && incoming().createdAt == request.time;
-      allow update: if isValidId(materialId) && (isAdmin() || (isTeacher() && existing().authorUid == request.auth.uid))
-        && isValidStudyMaterial(incoming(), materialId) && incoming().createdAt == existing().createdAt;
-      allow delete: if isValidId(materialId) && (isAdmin() || (isTeacher() && existing().authorUid == request.auth.uid));
+      allow create: if isValidId(materialId)
+        && isVerified()
+        && isValidStudyMaterial(incoming(), materialId)
+        && incoming().authorUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && (isSuperAdmin() || isTeacher());
+      allow update: if isValidId(materialId)
+        && isVerified()
+        && isValidStudyMaterial(incoming(), materialId)
+        && incoming().authorUid == existing().authorUid
+        && incoming().createdAt == existing().createdAt
+        && (isSuperAdmin() || (isTeacher() && existing().authorUid == request.auth.uid));
+      allow delete: if isValidId(materialId) && (isSuperAdmin() || (isTeacher() && existing().authorUid == request.auth.uid));
     }
 
     // Assignments
     match /assignments/{assignmentId} {
       allow get: if isValidId(assignmentId) && isVerified();
       allow list: if isVerified() && resource.data.subject is string;
-      allow create: if isValidId(assignmentId) && (isAdmin() || isTeacher()) && isValidAssignment(incoming(), assignmentId) && incoming().createdAt == request.time;
-      allow update: if isValidId(assignmentId) && (isAdmin() || (isTeacher() && existing().authorUid == request.auth.uid))
-        && isValidAssignment(incoming(), assignmentId) && incoming().createdAt == existing().createdAt;
-      allow delete: if isValidId(assignmentId) && (isAdmin() || isTeacher());
+      allow create: if isValidId(assignmentId)
+        && isVerified()
+        && isValidAssignment(incoming(), assignmentId)
+        && incoming().authorUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && (isSuperAdmin() || isTeacher());
+      allow update: if isValidId(assignmentId)
+        && isVerified()
+        && isValidAssignment(incoming(), assignmentId)
+        && incoming().authorUid == existing().authorUid
+        && incoming().createdAt == existing().createdAt
+        && (isSuperAdmin() || (isTeacher() && existing().authorUid == request.auth.uid));
+      allow delete: if isValidId(assignmentId) && (isSuperAdmin() || (isTeacher() && existing().authorUid == request.auth.uid));
     }
 
     // Attendance
     match /attendance/{attendanceId} {
       allow get: if isValidId(attendanceId) && (isAdmin() || isTeacher());
-      allow list: if isAdminEmail() || (isVerified() && resource.data.markedByUid == request.auth.uid);
-      allow create, update: if isValidId(attendanceId) && (isAdmin() || isTeacher()) && isValidAttendance(incoming(), attendanceId) && incoming().updatedAt == request.time;
-      allow delete: if isValidId(attendanceId) && isAdmin();
+      allow list: if isSuperAdmin() || (isVerified() && resource.data.markedByUid == request.auth.uid);
+      allow create, update: if isValidId(attendanceId)
+        && isVerified()
+        && isValidAttendance(incoming(), attendanceId)
+        && incoming().updatedAt == request.time
+        && (isAdmin() || isTeacher());
+      allow delete: if isValidId(attendanceId) && isSuperAdmin();
     }
 
     // Question Banks
     match /questionBanks/{questionId} {
-      allow get: if isValidId(questionId) && isVerified();
-      allow list: if isAdminEmail() || (isVerified() && resource.data.status == 'approved');
-      allow create: if isValidId(questionId) && (isAdmin() || isTeacher()) && isValidQuestion(incoming(), questionId) && incoming().createdAt == request.time;
-      allow update: if isValidId(questionId) && (isAdmin() || isTeacher()) && isValidQuestion(incoming(), questionId) && incoming().createdAt == existing().createdAt;
-      allow delete: if isValidId(questionId) && (isAdmin() || isTeacher());
+      allow get: if isValidId(questionId) && (isAdmin() || isTeacher() || (isVerified() && existing().status == 'approved'));
+      allow list: if isAdmin() || isTeacher() || (isVerified() && resource.data.status == 'approved');
+      allow create: if isValidId(questionId)
+        && isVerified()
+        && isValidQuestion(incoming(), questionId)
+        && incoming().authorUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && (isSuperAdmin() || isTeacher());
+      allow update: if isValidId(questionId)
+        && isVerified()
+        && isValidQuestion(incoming(), questionId)
+        && incoming().authorUid == existing().authorUid
+        && incoming().createdAt == existing().createdAt
+        && (isSuperAdmin() || isTeacher());
+      allow delete: if isValidId(questionId) && (isSuperAdmin() || (isTeacher() && existing().authorUid == request.auth.uid));
     }
 
-    // Exam Sessions
+    // Exam Sessions (Student own-scope only; teacher/admin evaluation access)
     match /examSessions/{sessionId} {
       allow get: if isValidId(sessionId) && (isAdmin() || isTeacher() || (isVerified() && existing().studentUid == request.auth.uid));
-      allow list: if isAdminEmail() || (isVerified() && resource.data.studentUid == request.auth.uid);
+      allow list: if isAdmin() || isTeacher() || (isVerified() && resource.data.studentUid == request.auth.uid);
       allow create: if isValidId(sessionId) && isVerified()
         && isValidExamSession(incoming(), sessionId)
         && incoming().studentUid == request.auth.uid
         && incoming().updatedAt == request.time;
       allow update: if isValidId(sessionId) && isVerified()
         && isValidExamSession(incoming(), sessionId)
-        && (isAdmin() || isTeacher() || (existing().studentUid == request.auth.uid && incoming().studentUid == existing().studentUid))
-        && incoming().updatedAt == request.time;
-      allow delete: if isValidId(sessionId) && isAdmin();
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || isTeacher()
+          || (existing().studentUid == request.auth.uid && incoming().studentUid == existing().studentUid && existing().status == 'in_progress')
+        );
+      allow delete: if isValidId(sessionId) && isSuperAdmin();
     }
 
-    // Integrity Events & Student Appeals
+    // Integrity Events & Student Appeals (Student own-scope only)
     match /integrityEvents/{eventId} {
       allow get: if isValidId(eventId) && (isAdmin() || isTeacher() || (isVerified() && existing().studentUid == request.auth.uid));
-      allow list: if isAdminEmail() || (isVerified() && resource.data.studentUid == request.auth.uid);
+      allow list: if isAdmin() || isTeacher() || (isVerified() && resource.data.studentUid == request.auth.uid);
       allow create: if isValidId(eventId) && isVerified()
         && isValidIntegrityEvent(incoming(), eventId)
         && incoming().studentUid == request.auth.uid
         && incoming().createdAt == request.time;
-      allow update: if isValidId(eventId) && (isAdmin() || isTeacher())
+      allow update: if isValidId(eventId)
+        && isVerified()
         && isValidIntegrityEvent(incoming(), eventId)
-        && incoming().createdAt == existing().createdAt;
-      allow delete: if isValidId(eventId) && isAdmin();
+        && incoming().studentUid == existing().studentUid
+        && incoming().createdAt == existing().createdAt
+        && (isAdmin() || isTeacher());
+      allow delete: if isValidId(eventId) && isSuperAdmin();
     }
 
-    // Student Video Progress & Notes
+    // Student Video Progress & Notes (Student own-scope only)
     match /studentProgress/{progressId} {
-      allow get: if isValidId(progressId) && (isAdmin() || (isVerified() && existing().studentUid == request.auth.uid));
-      allow list: if isAdminEmail() || (isVerified() && resource.data.studentUid == request.auth.uid);
+      allow get: if isValidId(progressId) && (isSuperAdmin() || (isVerified() && existing().studentUid == request.auth.uid));
+      allow list: if isSuperAdmin() || (isVerified() && resource.data.studentUid == request.auth.uid);
       allow create, update: if isValidId(progressId) && isVerified()
         && isValidStudentProgress(incoming(), progressId)
         && incoming().updatedAt == request.time;
-      allow delete: if isValidId(progressId) && (isAdmin() || (isVerified() && existing().studentUid == request.auth.uid));
+      allow delete: if isValidId(progressId) && (isSuperAdmin() || (isVerified() && existing().studentUid == request.auth.uid));
     }
 
-    // Simulations Catalog
+    // Simulations Catalog (Baseline synced by Super-Admin; faculty can toggle/publish labs)
     match /simulations/{simId} {
-      allow get: if isValidId(simId) && isVerified();
-      allow list: if isVerified() && resource.data.simPreset in ['h2o', 'carbon', 'cell', 'solenoid'];
-      allow create, update: if isValidId(simId) && (isAdmin() || isTeacher())
+      allow get: if isValidId(simId) && (isAdmin() || isTeacher() || (isVerified() && existing().published == true));
+      allow list: if isAdmin() || isTeacher() || (isVerified() && resource.data.published == true);
+      allow create, update: if isValidId(simId)
+        && isVerified()
         && isValidSimulation(incoming(), simId)
-        && incoming().updatedAt == request.time;
-      allow delete: if isValidId(simId) && isAdmin();
+        && incoming().updatedAt == request.time
+        && (isSuperAdmin() || isTeacher());
+      allow delete: if isValidId(simId) && isSuperAdmin();
     }
 
-    // Simulation Observations
+    // Simulation Observations (Student own-scope only)
     match /simulationObservations/{obsId} {
       allow get: if isValidId(obsId) && (isAdmin() || isTeacher() || (isVerified() && existing().studentUid == request.auth.uid));
-      allow list: if isAdminEmail() || (isVerified() && resource.data.studentUid == request.auth.uid);
+      allow list: if isAdmin() || isTeacher() || (isVerified() && resource.data.studentUid == request.auth.uid);
       allow create: if isValidId(obsId) && isVerified()
         && isValidSimulationObs(incoming(), obsId)
         && incoming().createdAt == request.time;
-      allow delete: if isValidId(obsId) && (isAdmin() || (isVerified() && existing().studentUid == request.auth.uid));
+      allow delete: if isValidId(obsId) && (isSuperAdmin() || (isVerified() && existing().studentUid == request.auth.uid));
     }
 
     // Live Classroom Chat Messages
@@ -743,63 +939,88 @@ service cloud.firestore {
       allow create: if isValidId(roomId) && isValidId(msgId) && isVerified()
         && isValidLiveMessage(incoming(), msgId, roomId)
         && incoming().createdAt == request.time;
-      allow delete: if isValidId(roomId) && isValidId(msgId) && isAdmin();
+      allow delete: if isValidId(roomId) && isValidId(msgId) && (isAdmin() || isTeacher());
     }
 
-    // Notification / WhatsApp Campaigns
+    // Notification / WhatsApp Campaigns (Administrative only; teachers denied)
     match /campaigns/{campaignId} {
-      allow get: if isValidId(campaignId) && (isAdmin() || isTeacher());
-      allow list: if isAdminEmail() || (isVerified() && resource.data.createdByUid == request.auth.uid);
-      allow create: if isValidId(campaignId) && (isAdmin() || isTeacher())
+      allow get: if isValidId(campaignId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(campaignId)
+        && isVerified()
         && isValidCampaign(incoming(), campaignId)
-        && incoming().createdAt == request.time;
-      allow update, delete: if isValidId(campaignId) && isAdmin();
+        && incoming().createdByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && isSuperAdmin();
+      allow update: if isValidId(campaignId)
+        && isVerified()
+        && isValidCampaign(incoming(), campaignId)
+        && incoming().createdByUid == existing().createdByUid
+        && incoming().createdAt == existing().createdAt
+        && isSuperAdmin();
+      allow delete: if isValidId(campaignId) && isSuperAdmin();
     }
 
-    // Payment Verification Ledger (created pending by user; finalized by verified webhook/admin)
+    // Payment Verification Ledger (Financial: Teachers denied; student own-scope only)
     match /payments/{paymentId} {
-      allow get: if isValidId(paymentId) && (isAdmin() || (isVerified() && existing().studentUid == request.auth.uid));
-      allow list: if isAdminEmail() || (isVerified() && resource.data.studentUid == request.auth.uid);
+      allow get: if isValidId(paymentId) && (isSuperAdmin() || (isVerified() && existing().studentUid == request.auth.uid));
+      allow list: if isSuperAdmin() || (isVerified() && resource.data.studentUid == request.auth.uid);
       allow create: if isValidId(paymentId) && isVerified()
+        && !isTeacher()
         && isValidPaymentOrder(incoming(), paymentId)
         && incoming().studentUid == request.auth.uid
         && incoming().status == 'created'
         && incoming().updatedAt == request.time;
-      allow update: if isValidId(paymentId) && isAdmin()
+      allow update: if isValidId(paymentId)
+        && isSuperAdmin()
         && isValidPaymentOrder(incoming(), paymentId)
+        && incoming().studentUid == existing().studentUid
         && incoming().updatedAt == request.time;
-      allow delete: if isValidId(paymentId) && isAdmin();
+      allow delete: if isValidId(paymentId) && isSuperAdmin();
     }
 
-    // Admin Notifications (strictly admin-only reads & updates)
+    // Admin Notifications (Administrative only; teachers denied; branch-wise scoped)
     match /notifications/{notificationId} {
-      allow get, list: if isAdmin();
-      allow create: if isValidId(notificationId) && isAdmin()
+      allow get: if isValidId(notificationId) && (isSuperAdmin() || hasBranchAccess(existing().branchId));
+      allow list: if isSuperAdmin() || (isAdmin() && resource.data.branchId == adminData().branchScope);
+      allow create: if isValidId(notificationId)
+        && isVerified()
         && isValidAdminNotification(incoming(), notificationId)
         && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time;
-      allow update: if isValidId(notificationId) && isAdmin()
+        && incoming().updatedAt == request.time
+        && (isSuperAdmin() || hasBranchAccess(incoming().branchId));
+      allow update: if isValidId(notificationId)
+        && isVerified()
         && isValidAdminNotification(incoming(), notificationId)
         && incoming().createdAt == existing().createdAt
-        && incoming().updatedAt == request.time;
-      allow delete: if isValidId(notificationId) && isAdmin();
+        && incoming().updatedAt == request.time
+        && (isSuperAdmin() || (hasBranchAccess(existing().branchId) && hasBranchAccess(incoming().branchId)));
+      allow delete: if isValidId(notificationId) && isSuperAdmin();
     }
 
-    // Admission Applications (owner read; admin full management)
+    // Admission Applications (Owner read; branch-wise admin management; teachers denied)
     match /admissionApplications/{applicationId} {
-      allow get: if isValidId(applicationId) && (isAdmin() || (isVerified() && existing().uid == request.auth.uid));
-      allow list: if isAdmin() || (isVerified() && resource.data.uid == request.auth.uid);
+      allow get: if isValidId(applicationId) && (
+        isSuperAdmin()
+        || hasBranchAccess(existing().branchId)
+        || (isVerified() && existing().uid == request.auth.uid)
+      );
+      allow list: if isSuperAdmin()
+        || (isAdmin() && resource.data.branchId == adminData().branchScope)
+        || (isVerified() && resource.data.uid == request.auth.uid);
       allow create: if isValidId(applicationId) && isVerified()
         && isValidAdmissionApplication(incoming(), applicationId)
         && incoming().uid == request.auth.uid
         && incoming().admissionStatus in ['New Enquiry', 'Pending Approval']
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
-      allow update: if isValidId(applicationId) && isAdmin()
+      allow update: if isValidId(applicationId)
+        && isVerified()
         && isValidAdmissionApplication(incoming(), applicationId)
         && incoming().createdAt == existing().createdAt
-        && incoming().updatedAt == request.time;
-      allow delete: if isValidId(applicationId) && isAdmin();
+        && incoming().updatedAt == request.time
+        && (isSuperAdmin() || (hasBranchAccess(existing().branchId) && hasBranchAccess(incoming().branchId)));
+      allow delete: if isValidId(applicationId) && isSuperAdmin();
     }
 
     // OTP Challenges are server-side only (Cloudflare D1 / SQLite); deny all client Firestore access

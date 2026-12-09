@@ -49,6 +49,8 @@
         "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "email": { "type": "string", "format": "email", "maxLength": 160 },
         "branchScope": { "type": "string", "enum": ["all", "sobhan", "allalpatti", "online-global"] },
+        "role": { "type": "string", "enum": ["super_admin", "admin", "branch_manager"] },
+        "active": { "type": "boolean" },
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["uid", "email", "branchScope", "createdAt"]

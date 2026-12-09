@@ -57,6 +57,7 @@ import {
   saveStudentVideoProgressToFirestore,
   saveStudyMaterialToFirestore,
   seedInstituteDatabase,
+  SeedSyncResult,
   subscribeCollectionSafe,
   subscribePublicEnquiries,
 } from '../services/dbService';
@@ -119,7 +120,7 @@ interface AppContextValue {
   serverAuditLogs: AuditLogItem[];
   refreshAdminInbox: (options?: { includeArchivedStudents?: boolean; includeArchivedBatches?: boolean }) => Promise<void>;
   signOut: () => Promise<void>;
-  seedDatabase: () => Promise<void>;
+  seedDatabase: () => Promise<SeedSyncResult>;
   activeBranch: string;
   setActiveBranch: (branch: string) => void;
   studentCurriculum: 'cbse' | 'igcse';
@@ -617,24 +618,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       })
     );
 
-    unsubs.push(
-      subscribeCollectionSafe('pricingPlans', (docs) => {
-        if (!docs.length) return;
-        setPricingTiers((prev) => {
-          const next = { ...prev };
-          for (const d of docs) {
-            next[d.id] = {
-              label: String(d.label || prev[d.id]?.label || d.id),
-              testPrice: Number(d.testPrice ?? 0),
-              notesPrice: Number(d.notesPrice ?? 0),
-              videoPrice: Number(d.videoPrice ?? 0),
-              coursePrice: Number(d.coursePrice ?? 0),
-            };
-          }
-          return next;
-        });
-      })
-    );
+    if (currentUser.role !== 'teacher') {
+      unsubs.push(
+        subscribeCollectionSafe('pricingPlans', (docs) => {
+          if (!docs.length) return;
+          setPricingTiers((prev) => {
+            const next = { ...prev };
+            for (const d of docs) {
+              next[d.id] = {
+                label: String(d.label || prev[d.id]?.label || d.id),
+                testPrice: Number(d.testPrice ?? 0),
+                notesPrice: Number(d.notesPrice ?? 0),
+                videoPrice: Number(d.videoPrice ?? 0),
+                coursePrice: Number(d.coursePrice ?? 0),
+              };
+            }
+            return next;
+          });
+        })
+      );
+    }
 
     unsubs.push(
       subscribeCollectionSafe('announcements', (docs) => {
@@ -654,26 +657,32 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     );
 
     unsubs.push(
-      subscribeCollectionSafe('simulations', (docs) => {
-        if (!docs.length) return;
-        setSimulations(
-          docs.map((d) => ({
-            id: d.id,
-            title: String(d.title || ''),
-            subject: (d.subject as SimulationCatalogItem['subject']) || 'Biology',
-            classRange: String(d.classRange || 'Class 9–12'),
-            curriculum: (d.curriculum as SimulationCatalogItem['curriculum']) || 'All',
-            difficulty: (d.difficulty as SimulationCatalogItem['difficulty']) || 'Intermediate',
-            mode: (d.mode as SimulationCatalogItem['mode']) || '3D',
-            enabled: Boolean(d.enabled),
-            published: Boolean(d.published),
-            duration: String(d.duration || '15 min'),
-            description: String(d.description || ''),
-            formula: String(d.formula || ''),
-            simPreset: (d.simPreset as SimulationCatalogItem['simPreset']) || 'h2o',
-          }))
-        );
-      })
+      subscribeCollectionSafe(
+        'simulations',
+        (docs) => {
+          if (!docs.length) return;
+          setSimulations(
+            docs.map((d) => ({
+              id: d.id,
+              title: String(d.title || ''),
+              subject: (d.subject as SimulationCatalogItem['subject']) || 'Biology',
+              classRange: String(d.classRange || 'Class 9–12'),
+              curriculum: (d.curriculum as SimulationCatalogItem['curriculum']) || 'All',
+              difficulty: (d.difficulty as SimulationCatalogItem['difficulty']) || 'Intermediate',
+              mode: (d.mode as SimulationCatalogItem['mode']) || '3D',
+              enabled: Boolean(d.enabled),
+              published: Boolean(d.published),
+              duration: String(d.duration || '15 min'),
+              description: String(d.description || ''),
+              formula: String(d.formula || ''),
+              simPreset: (d.simPreset as SimulationCatalogItem['simPreset']) || 'h2o',
+            }))
+          );
+        },
+        currentUser.role === 'admin' || currentUser.role === 'teacher'
+          ? undefined
+          : { field: 'published', value: true }
+      )
     );
 
     unsubs.push(
@@ -732,7 +741,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           }
           setVideoProgress(map);
         },
-        currentUser.role === 'admin' ? undefined : { field: 'studentUid', value: currentUser.uid }
+        currentUser.role === 'admin' ? undefined : { field: 'studentUid', value: firebaseUser.uid }
       )
     );
 
@@ -756,7 +765,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             }))
           );
         },
-        currentUser.role === 'admin' ? undefined : { field: 'status', value: 'approved' }
+        currentUser.role === 'admin' || currentUser.role === 'teacher' ? undefined : { field: 'status', value: 'approved' }
       )
     );
 
@@ -778,29 +787,35 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             }))
           );
         },
-        currentUser.role === 'admin' ? undefined : { field: 'studentUid', value: currentUser.uid }
+        currentUser.role === 'admin' || currentUser.role === 'teacher'
+          ? undefined
+          : { field: 'studentUid', value: firebaseUser.uid }
       )
     );
 
-    unsubs.push(
-      subscribeCollectionSafe(
-        'accessGrants',
-        (docs) => {
-          setAccessGrants(
-            docs.map((d) => ({
-              grantId: d.id,
-              studentUid: String(d.studentUid || ''),
-              resourceId: String(d.resourceId || ''),
-              resourceType: (d.resourceType as AccessGrantItem['resourceType']) || 'module',
-              status: (d.status as AccessGrantItem['status']) || 'free',
-              grantedBy: String(d.grantedBy || ''),
-              expiresAt: d.expiresAt ? String(d.expiresAt) : undefined,
-            }))
-          );
-        },
-        currentUser.role === 'admin' ? undefined : { field: 'studentUid', value: currentUser.uid }
-      )
-    );
+    if (currentUser.role !== 'teacher') {
+      unsubs.push(
+        subscribeCollectionSafe(
+          'accessGrants',
+          (docs) => {
+            setAccessGrants(
+              docs.map((d) => ({
+                grantId: d.id,
+                studentUid: String(d.studentUid || ''),
+                resourceId: String(d.resourceId || ''),
+                resourceType: (d.resourceType as AccessGrantItem['resourceType']) || 'module',
+                status: (d.status as AccessGrantItem['status']) || 'free',
+                grantedBy: String(d.grantedBy || ''),
+                expiresAt: d.expiresAt ? String(d.expiresAt) : undefined,
+              }))
+            );
+          },
+          currentUser.role === 'admin' || currentUser.role === 'branch_manager'
+            ? undefined
+            : { field: 'studentUid', value: firebaseUser.uid }
+        )
+      );
+    }
 
     if (currentUser.role === 'admin') {
       unsubs.push(
@@ -824,7 +839,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return () => {
       for (const u of unsubs) u();
     };
-  }, [currentUser]);
+  }, [currentUser, firebaseUser]);
 
   const navigate = (to: RouteId) => {
     window.location.hash = `#/${to}`;
@@ -872,19 +887,27 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     showToast('Signed out securely.');
   };
 
-  const seedDatabase = async () => {
+  const seedDatabase = async (): Promise<SeedSyncResult> => {
     if (!currentUser || currentUser.role !== 'admin') {
-      showToast('Admin privileges required to initialize Firestore catalog.');
-      return;
+      const errMsg = 'Verified Super-Admin privileges are required to synchronize the baseline catalog.';
+      showToast(errMsg);
+      throw new Error(errMsg);
     }
-    await seedInstituteDatabase(currentUser.uid);
-    showToast('Synced branches, students, pricing, lectures & 3D labs to Firestore.');
+    const result = await seedInstituteDatabase(firebaseUser?.uid || currentUser.uid);
+    const msg =
+      result.createdCount > 0
+        ? `Synced ${result.createdCount} baseline item(s) to Firestore DB (${result.databaseId}); ${result.skippedCount} existing record(s) preserved.`
+        : `Baseline catalog already synchronized in Firestore DB (${result.databaseId}); ${result.skippedCount} existing item(s) preserved.`;
+    showToast(msg);
+    return result;
   };
 
   const setFeatureAccessMode = (key: FeatureKey, mode: AccessMode) => {
     setFeatureAccess((prev) => ({ ...prev, [key]: mode }));
     if (currentUser?.role === 'admin') {
-      void saveFeatureConfigToFirestore(key, mode, currentUser.uid);
+      if (firebaseUser) {
+        void saveFeatureConfigToFirestore(key, mode, firebaseUser.uid);
+      }
       void saveFeatureFlagRule({ featureKey: key, mode, enabled: mode !== 'locked' }).catch(() => {});
     }
   };
@@ -901,8 +924,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const updatePricingTier = (tierKey: string, tier: ClassPricingTier) => {
     setPricingTiers((prev) => ({ ...prev, [tierKey]: tier }));
-    if (currentUser?.role === 'admin') {
-      void savePricingPlanToFirestore(tierKey, tier, currentUser.uid);
+    if (currentUser?.role === 'admin' && firebaseUser) {
+      void savePricingPlanToFirestore(tierKey, tier, firebaseUser.uid);
     }
   };
 
@@ -986,28 +1009,29 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       },
       ...prev,
     ]);
-    if (currentUser && (currentUser.role === 'admin' || currentUser.role === 'teacher')) {
-      void saveAnnouncementToFirestore(ann, currentUser.uid);
+    if (firebaseUser && currentUser && (currentUser.role === 'admin' || currentUser.role === 'teacher')) {
+      void saveAnnouncementToFirestore(ann, firebaseUser.uid);
     }
   };
 
   const addAssignment = async (a: Omit<AssignmentItem, 'id' | 'authorUid'>) => {
     if (!currentUser) return;
-    const id = await saveAssignmentToFirestore(a, currentUser.uid);
-    setAssignments((prev) => [{ ...a, id, authorUid: currentUser.uid }, ...prev]);
+    const actorUid = firebaseUser?.uid || currentUser.uid;
+    const id = await saveAssignmentToFirestore(a, actorUid);
+    setAssignments((prev) => [{ ...a, id, authorUid: actorUid }, ...prev]);
   };
 
   const addCampaign = (c: Omit<ScheduledCampaign, 'id'>) => {
     setCampaigns((prev) => [{ ...c, id: `camp-${Date.now()}` }, ...prev]);
-    if (currentUser && (currentUser.role === 'admin' || currentUser.role === 'teacher')) {
-      void saveCampaignToFirestore(c, currentUser.uid);
+    if (firebaseUser && currentUser && currentUser.role === 'admin') {
+      void saveCampaignToFirestore(c, firebaseUser.uid);
     }
   };
 
   const addSimulation = (sim: Omit<SimulationCatalogItem, 'id'>) => {
     const newSim: SimulationCatalogItem = { ...sim, id: `sim-${Date.now()}` };
     setSimulations((prev) => [newSim, ...prev]);
-    if (currentUser && (currentUser.role === 'admin' || currentUser.role === 'teacher')) {
+    if (firebaseUser && currentUser && (currentUser.role === 'admin' || currentUser.role === 'teacher')) {
       void saveSimulationToFirestore(newSim);
     }
   };
@@ -1017,7 +1041,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       prev.map((s) => {
         if (s.id !== id) return s;
         const updated = { ...s, enabled: !s.enabled };
-        if (currentUser && (currentUser.role === 'admin' || currentUser.role === 'teacher')) {
+        if (firebaseUser && currentUser && (currentUser.role === 'admin' || currentUser.role === 'teacher')) {
           void saveSimulationToFirestore(updated);
         }
         return updated;
@@ -1030,7 +1054,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       prev.map((s) => {
         if (s.id !== id) return s;
         const updated = { ...s, published: !s.published };
-        if (currentUser && (currentUser.role === 'admin' || currentUser.role === 'teacher')) {
+        if (firebaseUser && currentUser && (currentUser.role === 'admin' || currentUser.role === 'teacher')) {
           void saveSimulationToFirestore(updated);
         }
         return updated;
@@ -1064,8 +1088,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       },
       ...prev,
     ]);
-    if (currentUser && (currentUser.role === 'admin' || currentUser.role === 'teacher')) {
-      void saveStudyMaterialToFirestore(m, currentUser.uid);
+    if (firebaseUser && currentUser && (currentUser.role === 'admin' || currentUser.role === 'teacher')) {
+      void saveStudyMaterialToFirestore(m, firebaseUser.uid);
     }
   };
 
@@ -1076,10 +1100,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     notes?: string
   ) => {
     if (!currentUser) return;
-    const progressId = `${currentUser.uid}_${videoId}`;
+    const studentUid = firebaseUser?.uid || currentUser.uid;
+    const progressId = `${studentUid}_${videoId}`;
     const record: StudentVideoProgress = {
       progressId,
-      studentUid: currentUser.uid,
+      studentUid,
       videoId,
       progressPct,
       bookmarked,
@@ -1091,7 +1116,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const saveQuestion = async (q: Omit<QuestionBankItem, 'id'>) => {
     if (!currentUser) return;
-    const id = await saveQuestionToBank(q, currentUser.uid);
+    const actorUid = firebaseUser?.uid || currentUser.uid;
+    const id = await saveQuestionToBank(q, actorUid);
     setQuestionBank((prev) => [{ ...q, id }, ...prev]);
   };
 

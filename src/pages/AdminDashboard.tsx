@@ -23,6 +23,7 @@ import {
   fetchAdminAnalyticsApi,
   fetchAnalyticsOverviewApi,
 } from '../services/apiService';
+import { formatAuthError, loginWithGoogle } from '../services/authService';
 import { downloadCsvFile } from '../utils/csvExport';
 
 const FEATURE_CARDS: { key: FeatureKey; label: string; icon: string; desc: string }[] = [
@@ -37,6 +38,7 @@ const FEATURE_CARDS: { key: FeatureKey; label: string; icon: string; desc: strin
 export const AdminDashboard: React.FC = () => {
   const {
     currentUser,
+    firebaseUser,
     navigate,
     featureAccess,
     featureFlags,
@@ -68,6 +70,8 @@ export const AdminDashboard: React.FC = () => {
   const [overview, setOverview] = useState<AnalyticsOverviewPayload | null>(null);
   const [overviewLoading, setOverviewLoading] = useState(false);
   const [seeding, setSeeding] = useState(false);
+  const [seedFeedback, setSeedFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+  const [linkingFirebase, setLinkingFirebase] = useState(false);
   const [backingUp, setBackingUp] = useState(false);
   const [waBusy, setWaBusy] = useState(false);
   const [ruleModalFlag, setRuleModalFlag] = useState<FeatureFlagItem | null>(null);
@@ -377,8 +381,23 @@ export const AdminDashboard: React.FC = () => {
                 disabled={seeding}
                 onClick={async () => {
                   setSeeding(true);
+                  setSeedFeedback(null);
                   try {
-                    await seedDatabase();
+                    const res = await seedDatabase();
+                    setSeedFeedback({
+                      type: 'success',
+                      message:
+                        res.createdCount > 0
+                          ? `Synced ${res.createdCount} baseline catalog item(s) to Firestore database "${res.databaseId}" (${res.collectionsSynced.join(', ')}). Preserved ${res.skippedCount} existing document(s); student, fee, attendance, and exam records untouched.`
+                          : `Baseline catalog already up to date in Firestore database "${res.databaseId}". Preserved ${res.skippedCount} existing document(s); student, fee, attendance, and exam records untouched.`,
+                    });
+                  } catch (err) {
+                    const msg =
+                      err instanceof Error
+                        ? err.message
+                        : 'Unable to synchronize baseline catalog to Firestore.';
+                    setSeedFeedback({ type: 'error', message: msg });
+                    showToast(msg);
                   } finally {
                     setSeeding(false);
                   }
@@ -391,6 +410,61 @@ export const AdminDashboard: React.FC = () => {
           )}
         </div>
       </section>
+
+      {isSuperAdmin && (!firebaseUser || (!firebaseUser.emailVerified && !firebaseUser.phoneNumber)) && (
+        <div
+          role="status"
+          className="rounded-xl border border-warning/40 bg-warning-container/60 text-on-warning-container px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs"
+        >
+          <div>
+            <p className="font-bold">Verified Firebase Auth session required for direct Firestore catalog writes</p>
+            <p className="opacity-90 mt-0.5">
+              You are currently signed in via the ERP backend session. To run repeatable Firestore baseline catalog sync, connect your verified Google Super-Admin account.
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={linkingFirebase}
+            onClick={async () => {
+              setLinkingFirebase(true);
+              try {
+                await loginWithGoogle();
+                setSeedFeedback(null);
+                showToast('Verified Firebase Super-Admin session connected.');
+              } catch (err) {
+                const msg = formatAuthError(err);
+                setSeedFeedback({ type: 'error', message: msg });
+                showToast(msg);
+              } finally {
+                setLinkingFirebase(false);
+              }
+            }}
+            className="px-3 py-2 rounded-lg bg-light-primary text-light-on-primary font-semibold hover:bg-light-secondary disabled:opacity-60 cursor-pointer"
+          >
+            {linkingFirebase ? 'Connecting Google Auth...' : 'Connect Google Super-Admin'}
+          </button>
+        </div>
+      )}
+
+      {seedFeedback && (
+        <div
+          role={seedFeedback.type === 'error' ? 'alert' : 'status'}
+          className={`rounded-xl border px-4 py-3 flex items-start justify-between gap-3 text-xs ${
+            seedFeedback.type === 'error'
+              ? 'border-light-error/40 bg-light-error-container text-light-on-error-container'
+              : 'border-success/40 bg-success-container text-on-success-container'
+          }`}
+        >
+          <p className="font-medium leading-relaxed">{seedFeedback.message}</p>
+          <button
+            type="button"
+            onClick={() => setSeedFeedback(null)}
+            className="px-2 py-0.5 rounded font-semibold underline cursor-pointer shrink-0"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
 
       {/* 4 Live Executive KPIs */}
       <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">

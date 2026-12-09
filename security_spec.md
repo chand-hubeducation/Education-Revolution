@@ -1,11 +1,11 @@
 # Security Specification & Payload-First TDD (Phase 0)
 
 ## 1. Data & Access Invariants
-1. **Identity & Role Integrity:** A user creating `/users/{userId}` can ONLY create their own profile (`userId == request.auth.uid`) with `role == 'student'` or `'international_student'` and `accountStatus == 'active'`, unless verified as the bootstrap admin email (`educationrevolution90@gmail.com`). Users can never self-promote to `admin` or `teacher`.
-2. **PII Isolation:** Personal emails, phone numbers, and guardian addresses live in `/users/{userId}/private/{docId}` and are strictly readable only by `isOwner(userId)` or `isAdmin()`.
-3. **Immutable Audit & Ownership Fields:** `uid`, `createdAt`, and `authorUid` cannot be overwritten on updates; `createdAt` and `updatedAt` must match `request.time`.
-4. **No Blanket Reads or Client-Trusted Queries:** `allow list` rules explicitly validate `resource.data` against `request.auth.uid` or verified admin email (`isAdminEmail()`), never relying on client-supplied `where()` filters.
-5. **Financial & Access Entitlement Lock:** Only verified admins can mutate `/featureConfig`, `/accessGrants`, `/pricingPlans`, or `/feeRecords`.
+1. **Identity, Super-Admin & Branch Integrity:** A user creating `/users/{userId}` can ONLY create their own profile (`userId == request.auth.uid`) with `role == 'student'` or `'international_student'`, `accountStatus == 'active'`, and `enrollmentStatus == 'pending_review'`, unless provisioned by an authenticated admin with branch scope. Users can never self-promote to `admin`, `branch_manager`, or `teacher`. Admin authorization is verified strictly via `/admins/{request.auth.uid}` (`active == true`), and baseline catalog synchronization requires `isSuperAdmin()` (`branchScope == 'all' && role == 'super_admin'`), never just a Google email claim.
+2. **PII Isolation & Branch-Wise Scope:** Personal emails, phone numbers, and guardian addresses live in `/users/{userId}/private/{docId}` and are strictly readable only by `isOwner(userId)`, `isSuperAdmin()`, or a branch admin matching `hasBranchAccess(branchId)`.
+3. **Immutable Audit & Ownership Fields:** `uid`, `createdAt`, `updatedAt == request.time`, and `authorUid` cannot be forged or overwritten on updates.
+4. **No Public Writes, Blanket Reads, or Client-Trusted Queries:** Zero public write access (`/publicEnquiries` accepts authenticated admin writes only; public enquiries enter via rate-limited backend API `/api/public/enquiries`). `allow list` rules explicitly validate `resource.data` against `request.auth.uid`, `isSuperAdmin()`, or `adminData().branchScope`.
+5. **Financial, Admin & Teacher Isolation:** Only verified super-admins can mutate `/featureConfig`, `/pricingPlans`, `/accessGrants`, `/branches`, or `/campaigns`. Teachers are strictly blocked from financial/admin collections (`/students`, `/feeRecords`, `/payments`, `/pricingPlans`, `/accessGrants`, `/admins`, `/campaigns`, `/notifications`, `/admissionApplications`, `/auditLogs` reads). Students can access only their own authorized records.
 
 ## 2. "Dirty Dozen" Attack Payloads (All Must Return PERMISSION_DENIED)
 1. **Self-Promotion:** Student creates `/users/{uid}` with `role: "admin"` -> Denied.

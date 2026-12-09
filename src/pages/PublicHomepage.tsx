@@ -500,13 +500,15 @@ export const PublicHomepage: React.FC = () => {
         studyMode,
       });
 
-      void submitPublicEnquiry({
-        studentName: enquiryName.trim(),
-        phone: enquiryPhone.trim(),
-        program: `${enquiryClass} (${enquiryBoard === 'Other' ? enquiryOtherBoard.trim() : enquiryBoard})`,
-        branchName: enquiryBranch,
-        studyMode,
-      }).catch(() => {});
+      if (currentUser?.role === 'admin' || currentUser?.role === 'branch_manager') {
+        void submitPublicEnquiry({
+          studentName: enquiryName.trim(),
+          phone: enquiryPhone.trim(),
+          program: `${enquiryClass} (${enquiryBoard === 'Other' ? enquiryOtherBoard.trim() : enquiryBoard})`,
+          branchName: enquiryBranch,
+          studyMode,
+        }).catch(() => {});
+      }
 
       setSubmittedRef(apiRes.enquiryId);
       setSubmittedDuplicate(Boolean(apiRes.duplicateDetected || apiRes.deduplicated));

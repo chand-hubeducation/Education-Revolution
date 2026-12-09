@@ -119,11 +119,14 @@ describe('Firestore Security Rules & Blueprint Consistency (Phase 0/1)', () => {
   const rules = fs.readFileSync(path.resolve('firestore.rules'), 'utf8');
   const blueprint = JSON.parse(fs.readFileSync(path.resolve('firebase-blueprint.json'), 'utf8'));
 
-  it('contains global default-deny rule and verified email enforcement', () => {
+  it('contains global default-deny rule, verified auth, and no email-only isAdmin bypass', () => {
     assert.ok(rules.includes("rules_version = '2';"));
     assert.ok(rules.includes('match /{document=**} {\n      allow read, write: if false;\n    }'));
     assert.ok(rules.includes('request.auth.token.email_verified == true'));
-    assert.ok(rules.includes("request.auth.token.email == 'educationrevolution90@gmail.com'"));
+    assert.ok(!rules.includes('function isAdminEmail('));
+    assert.ok(rules.includes('function isSuperAdmin()'));
+    assert.ok(rules.includes('function hasBranchAccess(branchId)'));
+    assert.ok(rules.includes('function isDesignatedSuperAdminBootstrap(userId)'));
   });
 
   it('protects every top-level collection declared in firebase-blueprint.json', () => {
@@ -150,10 +153,20 @@ describe('Firestore Security Rules & Blueprint Consistency (Phase 0/1)', () => {
     assert.ok(Object.keys(blueprint.firestore).length >= 14);
   });
 
-  it('enforces immutable audit logs and strict affectedKeys for self-updates', () => {
+  it('enforces no public writes, super-admin catalog sync, branch scoping, and teacher financial exclusion', () => {
     assert.ok(
       rules.includes("incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'curriculum', 'timezone', 'updatedAt'])")
     );
     assert.ok(rules.includes('allow update, delete: if false;'));
+    // Public enquiries must never permit unauthenticated client create
+    assert.ok(rules.includes('allow create: if isValidId(enquiryId) && isAdmin()'));
+    // Baseline catalog writes require isSuperAdmin()
+    assert.ok(rules.includes('allow create, update: if isValidId(branchId) && isVerified() && isValidBranch(incoming(), branchId) && isSuperAdmin();'));
+    assert.ok(rules.includes('&& isSuperAdmin();'));
+    // Pricing plans explicitly deny teachers
+    assert.ok(rules.includes('allow get: if isValidId(planId) && !isTeacher() && isVerified();'));
+    assert.ok(rules.includes('allow list: if isVerified() && !isTeacher() && resource.data.coursePrice >= 0;'));
+    // Branch-wise student and fee scoping
+    assert.ok(rules.includes("|| (isAdmin() && resource.data.branchId == adminData().branchScope)"));
   });
 });

@@ -86,13 +86,15 @@ export async function loadOrProvisionUserProfile(
           uid,
           email,
           branchScope: 'all',
+          role: 'super_admin',
+          active: true,
           createdAt: serverTimestamp(),
         });
       }
     } else if (fbUser.emailVerified) {
       const adminSnap = await getDoc(doc(db, 'admins', uid));
-      if (adminSnap.exists()) {
-        resolvedRole = 'admin';
+      if (adminSnap.exists() && adminSnap.data()?.active !== false) {
+        resolvedRole = adminSnap.data()?.branchScope === 'all' ? 'admin' : 'branch_manager';
       } else {
         const teacherSnap = await getDoc(doc(db, 'teachers', uid));
         if (teacherSnap.exists() && teacherSnap.data()?.active === true) {
@@ -118,7 +120,7 @@ export async function loadOrProvisionUserProfile(
   if (snap?.exists()) {
     const data = snap.data();
     const profileRole: UserRole =
-      resolvedRole === 'admin' || resolvedRole === 'teacher'
+      resolvedRole === 'admin' || resolvedRole === 'branch_manager' || resolvedRole === 'teacher'
         ? resolvedRole
         : (data.role as UserRole) || 'student';
 
@@ -144,6 +146,8 @@ export async function loadOrProvisionUserProfile(
   const initialRole: UserRole =
     resolvedRole === 'admin'
       ? 'admin'
+      : resolvedRole === 'branch_manager'
+      ? 'branch_manager'
       : resolvedRole === 'teacher'
       ? 'teacher'
       : isIntl
@@ -177,12 +181,17 @@ export async function loadOrProvisionUserProfile(
         updatedAt: serverTimestamp(),
       });
       if (isBootstrapAdmin) {
-        await setDoc(doc(db, 'admins', uid), {
-          uid,
-          email,
-          branchScope: 'all',
-          createdAt: serverTimestamp(),
-        });
+        const existingAdmin = await getDoc(doc(db, 'admins', uid));
+        if (!existingAdmin.exists()) {
+          await setDoc(doc(db, 'admins', uid), {
+            uid,
+            email,
+            branchScope: 'all',
+            role: 'super_admin',
+            active: true,
+            createdAt: serverTimestamp(),
+          });
+        }
       }
     } catch (err) {
       handleFirestoreError(err, OperationType.CREATE, `users/${uid}`);
@@ -263,3 +272,48 @@ export function formatAuthError(error: unknown): string {
   }
   return msg;
 }
+
+export async function ensureVerifiedSuperAdminSession(): Promise<string> {
+  const fbUser = auth.currentUser;
+  if (!fbUser) {
+    throw new Error(
+      'Firestore catalog synchronization requires an active verified Firebase Super-Admin session. Please sign in via Google (educationrevolution90@gmail.com) or verified Firebase Super-Admin credentials before syncing.'
+    );
+  }
+  if (!fbUser.emailVerified && !fbUser.phoneNumber) {
+    throw new Error('Your Firebase Super-Admin email must be verified before synchronizing Firestore.');
+  }
+
+  const uid = fbUser.uid;
+  const adminRef = doc(db, 'admins', uid);
+  let adminSnap = await getDoc(adminRef);
+
+  const email = (fbUser.email || '').toLowerCase();
+  if (!adminSnap.exists() && email === BOOTSTRAP_ADMIN_EMAIL && fbUser.emailVerified) {
+    await setDoc(adminRef, {
+      uid,
+      email: fbUser.email || BOOTSTRAP_ADMIN_EMAIL,
+      branchScope: 'all',
+      role: 'super_admin',
+      active: true,
+      createdAt: serverTimestamp(),
+    });
+    adminSnap = await getDoc(adminRef);
+  }
+
+  if (!adminSnap.exists()) {
+    throw new Error(
+      `Your account (${fbUser.email || uid}) is not registered as a verified Super Admin in Firestore admins/${uid}.`
+    );
+  }
+
+  const data = adminSnap.data();
+  if (data?.active === false || data?.branchScope !== 'all' || (data?.role && data.role !== 'super_admin')) {
+    throw new Error(
+      'Only an active Super Admin with global branchScope ("all") may synchronize the baseline catalog to Firestore.'
+    );
+  }
+
+  return uid;
+}
+
