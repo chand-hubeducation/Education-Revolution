@@ -2405,9 +2405,62 @@ export class EriServerStore {
         .get(cleaned, cleaned) as unknown as AuthAccountRow) || null;
     if (acc) return acc;
     const stu = this.db
-      .prepare('SELECT uid FROM students WHERE LOWER(admission_number) = LOWER(?)')
-      .get(cleaned) as { uid?: string | null } | undefined;
+      .prepare('SELECT uid FROM students WHERE LOWER(admission_number) = LOWER(?) OR LOWER(student_id) = LOWER(?)')
+      .get(cleaned, cleaned) as { uid?: string | null } | undefined;
     return stu?.uid ? this.getAccountByUid(String(stu.uid)) : null;
+  }
+
+  resolveAccountByLoginIdentifier(
+    rawIdentifier: string,
+    countryCode = '+91',
+    normalizePhoneFn?: (cc: string, raw: string) => { e164: string; countryCode: string }
+  ): AuthAccountRow | null {
+    const cleaned = rawIdentifier.trim();
+    if (!cleaned) return null;
+
+    if (cleaned.includes('@')) {
+      return this.getAccountByEmail(cleaned.toLowerCase());
+    }
+
+    // 1. Check canonical Student ID / Admission Number
+    const byIdOrAdm = this.getAccountByAdmissionNumber(cleaned);
+    if (byIdOrAdm) return byIdOrAdm;
+
+    // 2. Check unique Roll Number (only resolve when unambiguously matched to 1 active student)
+    const rollMatches = this.db
+      .prepare(
+        `SELECT uid FROM students
+         WHERE LOWER(roll_no) = LOWER(?) AND COALESCE(archived, 0) = 0 AND uid IS NOT NULL AND uid != ''
+         LIMIT 2`
+      )
+      .all(cleaned) as Array<{ uid: string }>;
+    if (rollMatches.length === 1 && rollMatches[0]?.uid) {
+      return this.getAccountByUid(String(rollMatches[0].uid));
+    }
+
+    // 3. Fallback to normalized mobile number
+    if (normalizePhoneFn) {
+      try {
+        const normalized = normalizePhoneFn(countryCode, cleaned);
+        return this.getAccountByPhone(normalized.e164);
+      } catch {
+        return null;
+      }
+    }
+    return null;
+  }
+
+  isStudentIdTaken(studentId: string): boolean {
+    const cleaned = studentId.trim();
+    if (!cleaned) return false;
+    const accHit = this.db
+      .prepare('SELECT uid FROM auth_accounts WHERE LOWER(student_id) = LOWER(?)')
+      .get(cleaned);
+    if (accHit) return true;
+    const stuHit = this.db
+      .prepare('SELECT student_id FROM students WHERE LOWER(student_id) = LOWER(?)')
+      .get(cleaned);
+    return Boolean(stuHit);
   }
 
   isAdmissionNumberTaken(admissionNumber: string): boolean {
@@ -4476,6 +4529,15 @@ export class EriServerStore {
     } catch {
       subjects = [];
     }
+    if (subjects.length === 0) {
+      const subjectFallback = String(acc?.subject || studentRow?.subject || '').trim();
+      if (subjectFallback) {
+        subjects = subjectFallback
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean);
+      }
+    }
 
     const batchRow = this.db
       .prepare('SELECT * FROM batches WHERE branch_id = ? AND (batch_id = ? OR name = ?) AND COALESCE(archived, 0) = 0 LIMIT 1')
@@ -4577,16 +4639,16 @@ export class EriServerStore {
       )
       .all(branchId) as Array<Record<string, unknown>>;
 
-    const matCnt = (
-      this.db
-        .prepare("SELECT COUNT(*) AS cnt FROM study_materials_v2 WHERE COALESCE(archived, 0) = 0 AND publish_status = 'published'")
-        .get() as { cnt: number }
-    ).cnt;
-    const vidCnt = (
-      this.db
-        .prepare("SELECT COUNT(*) AS cnt FROM video_lectures_v2 WHERE COALESCE(archived, 0) = 0 AND publish_status = 'published'")
-        .get() as { cnt: number }
-    ).cnt;
+    const studentCtx = {
+      uid: uid || `anon_${studentId}`,
+      role: (acc?.role || 'student') as ServerRole,
+      branchId,
+      branchScope: 'none' as ServerBranchScope,
+    };
+    const authorizedMaterials = uid ? this.listStudyMaterials(studentCtx) : [];
+    const authorizedVideos = uid ? this.listVideoLectures(studentCtx) : [];
+    const inAppNotifs = uid ? this.listInAppNotifications(uid, false) : { notifications: [], unreadCount: 0 };
+
     const simCnt = (
       this.db
         .prepare('SELECT COUNT(*) AS cnt FROM simulations_catalog WHERE enabled = 1 AND published = 1 AND COALESCE(archived, 0) = 0')
@@ -4745,9 +4807,44 @@ export class EriServerStore {
         author: String(a.author_name),
         pinned: Boolean(a.pinned),
       })),
+      videoLectures: authorizedVideos.slice(0, 12).map((v) => ({
+        videoId: v.videoId,
+        title: v.title,
+        subject: v.subject,
+        classLevel: v.classLevel,
+        board: v.board,
+        chapter: v.chapter,
+        topic: v.topic,
+        teacherName: v.teacherName,
+        duration: v.duration,
+        thumbnailUrl: v.thumbnailUrl,
+        videoUrl: v.videoUrl,
+        accessMode: v.accessMode,
+        progressPct: v.progressPct,
+        bookmarked: v.bookmarked,
+      })),
+      studyNotes: authorizedMaterials.slice(0, 12).map((m) => ({
+        materialId: m.materialId,
+        title: m.title,
+        subject: m.subject,
+        classLevel: m.classLevel,
+        board: m.board,
+        chapter: m.chapter,
+        topic: m.topic,
+        materialType: m.materialType,
+        fileSizeLabel: m.fileSizeLabel,
+        pagesLabel: m.pagesLabel,
+        fileUrl: m.fileUrl,
+        teacherName: m.teacherName,
+        accessMode: m.accessMode,
+      })),
+      notifications: {
+        unreadCount: inAppNotifs.unreadCount,
+        items: inAppNotifs.notifications.slice(0, 10),
+      },
       resourceCounts: {
-        materialsCount: Number(matCnt || 0),
-        videosCount: Number(vidCnt || 0),
+        materialsCount: authorizedMaterials.length,
+        videosCount: authorizedVideos.length,
         simulationsCount: Number(simCnt || 0),
         videoProgressCount: Number(vidProgCnt || 0),
       },

@@ -5017,6 +5017,420 @@ describe('Phase 2 — Clean Path Routing, Super Admin RBAC, Emergency Recovery, 
   });
 });
 
+describe('Phase 3 — Complete Student Authentication, Unified Identifiers, Activation Tokens, Real DB Dashboard & Isolation', () => {
+  it('supports student login via mobile/email/studentId/unambiguous rollNo, custom IDs, single-use activation links, password recovery/change revocation, real DB dashboard, and strict isolation', async () => {
+    const tmpDbPath = path.join(os.tmpdir(), `eri-phase3-${Date.now()}-${Math.random().toString(16).slice(2)}.sqlite`);
+    const app = createServerApp({ dbPath: tmpDbPath });
+    const server = http.createServer(app);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+    const addr = server.address() as { port: number };
+    const baseUrl = `http://127.0.0.1:${addr.port}`;
+    const resendMock = installResendOtpMock();
+
+    try {
+      // 1. Initialize Super Admin & preserve compatibility
+      const setupOtpReq = await fetch(`${baseUrl}/api/auth/admin/setup/request-otp`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phoneNumber: '7319785754', countryCode: '+91' }),
+      });
+      assert.equal(setupOtpReq.status, 200);
+      const { challengeId: adminChal } = (await setupOtpReq.json()) as { challengeId: string };
+      const adminOtp = resendMock.emails[resendMock.emails.length - 1].otpCode!;
+      const adminSetupRes = await fetch(`${baseUrl}/api/auth/admin/setup`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          phoneNumber: '7319785754',
+          countryCode: '+91',
+          fullName: 'Super Admin P3',
+          password: 'SuperAdminP3#Password',
+          confirmPassword: 'SuperAdminP3#Password',
+          challengeId: adminChal,
+          otpCode: adminOtp,
+        }),
+      });
+      assert.equal(adminSetupRes.status, 201);
+      const adminJson = (await adminSetupRes.json()) as { token: string; user: { role: string } };
+      assert.equal(adminJson.user.role, 'super_admin');
+      const superToken = adminJson.token;
+
+      // 2. Super Admin creates Student A with custom Student ID & unique Roll No, plus Student B & C sharing an ambiguous rollNo
+      const createStuA = await fetch(`${baseUrl}/api/admin/students`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${superToken}` },
+        body: JSON.stringify({
+          studentId: 'ERI-2026-P301',
+          rollNo: 'ROLL-12A-01',
+          admissionNumber: 'ADM-2026-P301',
+          fullName: 'Aarav Phase Three',
+          phoneNumber: '9835208301',
+          countryCode: '+91',
+          email: 'aarav.p3@eri.edu.in',
+          branchId: 'sobhan',
+          classId: 'Class 12',
+          batchId: 'Bio-A',
+          board: 'CBSE',
+          subjects: ['Biology', 'Chemistry'],
+          feeAmount: 5000,
+          paidAmount: 2000,
+        }),
+      });
+      assert.equal(createStuA.status, 201);
+      const stuAJson = (await createStuA.json()) as { studentId: string; activationStatus: string; receiptNo?: string | null };
+      assert.equal(stuAJson.studentId, 'ERI-2026-P301');
+      assert.equal(stuAJson.activationStatus, 'pending_activation');
+
+      // Duplicate custom studentId -> 409
+      const dupIdRes = await fetch(`${baseUrl}/api/admin/students`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${superToken}` },
+        body: JSON.stringify({
+          studentId: 'ERI-2026-P301',
+          fullName: 'Duplicate Student ID',
+          phoneNumber: '9835208399',
+          email: 'dup.p3@eri.edu.in',
+          branchId: 'sobhan',
+        }),
+      });
+      assert.equal(dupIdRes.status, 409);
+
+      // Student B & C share same rollNo 'SHARED-ROLL-99' on different records -> ambiguous roll login must fail cleanly
+      const createStuB = await fetch(`${baseUrl}/api/admin/students`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${superToken}` },
+        body: JSON.stringify({
+          studentId: 'ERI-2026-P302',
+          rollNo: 'SHARED-ROLL-99',
+          fullName: 'Bina Allalpatti',
+          phoneNumber: '9835208302',
+          email: 'bina.p3@eri.edu.in',
+          branchId: 'allalpatti',
+          classId: 'Class 10',
+          batchId: 'Found-A',
+          feeAmount: 3000,
+          paidAmount: 1000,
+        }),
+      });
+      assert.equal(createStuB.status, 201);
+      const stuBJson = (await createStuB.json()) as { studentId: string; receiptNo?: string | null };
+
+      const createStuC = await fetch(`${baseUrl}/api/admin/students`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${superToken}` },
+        body: JSON.stringify({
+          studentId: 'ERI-2026-P303',
+          rollNo: 'SHARED-ROLL-99',
+          fullName: 'Chirag Allalpatti',
+          phoneNumber: '9835208303',
+          email: 'chirag.p3@eri.edu.in',
+          branchId: 'allalpatti',
+          classId: 'Class 10',
+          batchId: 'Found-A',
+        }),
+      });
+      assert.equal(createStuC.status, 201);
+
+      // 3. Admin issues single-use activation token for Student A (works even if Resend OTP isn't used!)
+      const issueActRes = await fetch(`${baseUrl}/api/admin/students/ERI-2026-P301/activation-token`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${superToken}` },
+      });
+      assert.equal(issueActRes.status, 200);
+      const issueActJson = (await issueActRes.json()) as {
+        issued: boolean;
+        studentId: string;
+        resetToken: string;
+        activationPath: string;
+      };
+      assert.equal(issueActJson.issued, true);
+      assert.equal(issueActJson.studentId, 'ERI-2026-P301');
+      assert.ok(issueActJson.activationPath.includes(issueActJson.resetToken));
+
+      const completeActRes = await fetch(`${baseUrl}/api/auth/password-reset/complete`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          resetToken: issueActJson.resetToken,
+          newPassword: 'AaravP3#Password1',
+          confirmPassword: 'AaravP3#Password1',
+        }),
+      });
+      assert.equal(completeActRes.status, 200);
+
+      // Single-use token cannot be reused -> 400
+      const reuseTokenRes = await fetch(`${baseUrl}/api/auth/password-reset/complete`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          resetToken: issueActJson.resetToken,
+          newPassword: 'AaravP3#Password2',
+          confirmPassword: 'AaravP3#Password2',
+        }),
+      });
+      assert.equal(reuseTokenRes.status, 400);
+
+      // Activate Student B via Resend Email OTP using Student ID as identifier
+      const stuBAuth = await activateExpressViaEmailOtp(baseUrl, resendMock.emails, {
+        phoneNumber: '9835208302',
+        email: 'bina.p3@eri.edu.in',
+        password: 'BinaP3#Password1',
+      });
+
+      // 4. Unified Login Options for Student A: Mobile, Email, Student ID, Unique Roll No -> ALL resolve to SAME uid & studentId
+      const loginMobile = await fetch(`${baseUrl}/api/auth/student/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ identifier: '9835208301', countryCode: '+91', password: 'AaravP3#Password1' }),
+      });
+      assert.equal(loginMobile.status, 200);
+      const mobileData = (await loginMobile.json()) as { token: string; user: { uid: string; studentId: string } };
+
+      const loginEmail = await fetch(`${baseUrl}/api/auth/student/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ identifier: 'aarav.p3@eri.edu.in', password: 'AaravP3#Password1' }),
+      });
+      assert.equal(loginEmail.status, 200);
+      const emailData = (await loginEmail.json()) as { token: string; user: { uid: string; studentId: string } };
+
+      const loginStudentId = await fetch(`${baseUrl}/api/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ identifier: 'ERI-2026-P301', password: 'AaravP3#Password1', roleHint: 'student' }),
+      });
+      assert.equal(loginStudentId.status, 200);
+      const idData = (await loginStudentId.json()) as { token: string; user: { uid: string; studentId: string } };
+
+      const loginRollNo = await fetch(`${baseUrl}/api/auth/student/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ identifier: 'ROLL-12A-01', password: 'AaravP3#Password1' }),
+      });
+      assert.equal(loginRollNo.status, 200);
+      const rollData = (await loginRollNo.json()) as { token: string; user: { uid: string; studentId: string } };
+
+      assert.equal(emailData.user.uid, mobileData.user.uid);
+      assert.equal(idData.user.uid, mobileData.user.uid);
+      assert.equal(rollData.user.uid, mobileData.user.uid);
+      assert.equal(rollData.user.studentId, 'ERI-2026-P301');
+
+      // Ambiguous Roll No login is safely rejected (401)
+      const ambigRoll = await fetch(`${baseUrl}/api/auth/student/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ identifier: 'SHARED-ROLL-99', password: 'BinaP3#Password1' }),
+      });
+      assert.equal(ambigRoll.status, 401);
+
+      // Bad password & unknown identifier -> 401
+      assert.equal(
+        (
+          await fetch(`${baseUrl}/api/auth/student/login`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ identifier: 'ERI-2026-P301', password: 'WrongPassword@9' }),
+          })
+        ).status,
+        401
+      );
+      assert.equal(
+        (
+          await fetch(`${baseUrl}/api/auth/student/login`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ identifier: 'ERI-9999-MISSING', password: 'AaravP3#Password1' }),
+          })
+        ).status,
+        401
+      );
+
+      // 5. Forgot password using Student ID -> Resend Email OTP -> Old token revoked
+      const forgotById = await fetch(`${baseUrl}/api/auth/forgot-password/request-otp`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ identifier: 'ERI-2026-P301' }),
+      });
+      assert.equal(forgotById.status, 200);
+      const { challengeId: fChal } = (await forgotById.json()) as { challengeId: string };
+      const fOtp = resendMock.emails[resendMock.emails.length - 1].otpCode!;
+      const fVerify = await fetch(`${baseUrl}/api/auth/forgot-password/verify-otp`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ challengeId: fChal, identifier: 'ERI-2026-P301', otpCode: fOtp }),
+      });
+      assert.equal(fVerify.status, 200);
+      const { resetToken: fTok } = (await fVerify.json()) as { resetToken: string };
+      const fDone = await fetch(`${baseUrl}/api/auth/forgot-password/reset`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          resetToken: fTok,
+          identifier: 'ERI-2026-P301',
+          newPassword: 'AaravP3#Recovered2',
+          confirmPassword: 'AaravP3#Recovered2',
+        }),
+      });
+      assert.equal(fDone.status, 200);
+
+      // Prior JWT revoked
+      assert.equal(
+        (await fetch(`${baseUrl}/api/student/dashboard`, { headers: { Authorization: `Bearer ${mobileData.token}` } })).status,
+        401
+      );
+
+      const reloginRes = await fetch(`${baseUrl}/api/auth/student/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ identifier: 'ERI-2026-P301', password: 'AaravP3#Recovered2' }),
+      });
+      assert.equal(reloginRes.status, 200);
+      let stuAToken = ((await reloginRes.json()) as { token: string }).token;
+
+      // Self change password also revokes previous token
+      const chgRes = await fetch(`${baseUrl}/api/auth/change-password`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${stuAToken}` },
+        body: JSON.stringify({
+          currentPassword: 'AaravP3#Recovered2',
+          newPassword: 'AaravP3#FinalPass3',
+          confirmPassword: 'AaravP3#FinalPass3',
+        }),
+      });
+      assert.equal(chgRes.status, 200);
+      assert.equal(
+        (await fetch(`${baseUrl}/api/student/me`, { headers: { Authorization: `Bearer ${stuAToken}` } })).status,
+        401
+      );
+
+      stuAToken = ((await (
+        await fetch(`${baseUrl}/api/auth/student/login`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ identifier: 'aarav.p3@eri.edu.in', password: 'AaravP3#FinalPass3' }),
+        })
+      ).json()) as { token: string }).token;
+
+      // 6. Seed real DB records for Sobhan Class 12 Biology vs Allalpatti Class 10, verify Student A Dashboard isolation
+      await fetch(`${baseUrl}/api/materials`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${superToken}` },
+        body: JSON.stringify({
+          title: 'Sobhan Bio Genetics Notes',
+          subject: 'Biology',
+          classLevel: 'Class 12',
+          branchId: 'sobhan',
+          board: 'CBSE',
+          materialType: 'PDF Notes',
+        }),
+      });
+      await fetch(`${baseUrl}/api/materials`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${superToken}` },
+        body: JSON.stringify({
+          title: 'Allalpatti Class 10 Only Notes',
+          subject: 'Science',
+          classLevel: 'Class 10',
+          branchId: 'allalpatti',
+          board: 'CBSE',
+          materialType: 'PDF Notes',
+        }),
+      });
+      await fetch(`${baseUrl}/api/videos`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${superToken}` },
+        body: JSON.stringify({
+          title: 'Sobhan Genetics Masterclass',
+          subject: 'Biology',
+          classLevel: 'Class 12',
+          branchId: 'sobhan',
+          board: 'CBSE',
+        }),
+      });
+
+      const dashARes = await fetch(`${baseUrl}/api/student/dashboard`, {
+        headers: { Authorization: `Bearer ${stuAToken}` },
+      });
+      assert.equal(dashARes.status, 200);
+      const dashA = (await dashARes.json()) as {
+        profile: { studentId: string; rollNo: string; subjects: string[]; branchId: string; classId: string; board: string };
+        videoLectures: Array<{ title: string }>;
+        studyNotes: Array<{ title: string }>;
+        notifications: { unreadCount: number; items: unknown[] };
+      };
+      assert.equal(dashA.profile.studentId, 'ERI-2026-P301');
+      assert.equal(dashA.profile.rollNo, 'ROLL-12A-01');
+      assert.deepEqual(dashA.profile.subjects, ['Biology', 'Chemistry']);
+      assert.equal(dashA.profile.branchId, 'sobhan');
+      assert.ok(dashA.videoLectures.some((v) => v.title === 'Sobhan Genetics Masterclass'));
+      assert.ok(dashA.studyNotes.some((n) => n.title === 'Sobhan Bio Genetics Notes'));
+      assert.ok(!dashA.studyNotes.some((n) => n.title === 'Allalpatti Class 10 Only Notes'));
+      assert.ok(Array.isArray(dashA.notifications.items));
+
+      // 7. Strict RBAC & Cross-Student Isolation (403)
+      for (const forbidden of [
+        { method: 'GET', path: '/api/admin/students' },
+        { method: 'GET', path: '/api/admin/analytics' },
+        { method: 'GET', path: '/api/teacher/students' },
+        { method: 'GET', path: '/api/student/dashboard?studentId=ERI-2026-P302' },
+        { method: 'GET', path: '/api/fees/ledger?studentId=ERI-2026-P302' },
+      ]) {
+        assert.equal(
+          (
+            await fetch(`${baseUrl}${forbidden.path}`, {
+              method: forbidden.method,
+              headers: { Authorization: `Bearer ${stuAToken}` },
+            })
+          ).status,
+          403,
+          `Student A must get 403 on ${forbidden.path}`
+        );
+      }
+      if (stuBJson.receiptNo) {
+        assert.equal(
+          (
+            await fetch(`${baseUrl}/api/fees/receipts/${encodeURIComponent(stuBJson.receiptNo)}`, {
+              headers: { Authorization: `Bearer ${stuAToken}` },
+            })
+          ).status,
+          403
+        );
+      }
+
+      // Admin deactivates Student B -> Student B login immediately returns 403
+      await fetch(`${baseUrl}/api/admin/students/${encodeURIComponent(stuBJson.studentId)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${superToken}` },
+        body: JSON.stringify({ accountStatus: 'suspended', admissionStatus: 'Inactive' }),
+      });
+      assert.equal(
+        (
+          await fetch(`${baseUrl}/api/auth/student/login`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ identifier: 'bina.p3@eri.edu.in', password: 'BinaP3#Password1' }),
+          })
+        ).status,
+        403
+      );
+      // Confirm Student B activation check token cannot still access protected data after deactivation
+      assert.equal(
+        (
+          await fetch(`${baseUrl}/api/student/dashboard`, {
+            headers: { Authorization: `Bearer ${stuBAuth.token}` },
+          })
+        ).status,
+        401
+      );
+    } finally {
+      resendMock.restore();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      if (fs.existsSync(tmpDbPath)) fs.unlinkSync(tmpDbPath);
+    }
+  });
+});
+
+
 
 
 

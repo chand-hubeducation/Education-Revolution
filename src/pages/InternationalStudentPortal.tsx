@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useApp } from '../context/AppContext';
-import { IMAGES, INITIAL_VIDEOS } from '../data/instituteCatalog';
+import { IMAGES } from '../data/instituteCatalog';
 import { SafeImage } from '../components/SafeImage';
 import { ChangePasswordCard } from '../components/ChangePasswordCard';
 import { fetchFeeReceiptApi, fetchStudentDashboardApi } from '../services/apiService';
@@ -27,7 +27,6 @@ export const InternationalStudentPortal: React.FC = () => {
     launchSimulation,
     featureAccess,
     accessGrants,
-    studyMaterials,
     videoProgress,
     showToast,
   } = useApp();
@@ -61,7 +60,7 @@ export const InternationalStudentPortal: React.FC = () => {
   // Notes & PDFs tab filters + viewer
   const [noteQuery, setNoteQuery] = useState('');
   const [noteSubject, setNoteSubject] = useState('All');
-  const [selectedPdfId, setSelectedPdfId] = useState(studyMaterials[3]?.id || studyMaterials[0]?.id || '');
+  const [selectedPdfId, setSelectedPdfId] = useState('');
   const [pdfPage, setPdfPage] = useState(1);
 
   // Live Classroom Q&A backed by Firestore
@@ -69,7 +68,7 @@ export const InternationalStudentPortal: React.FC = () => {
   const [qaInput, setQaInput] = useState('');
 
   // Recorded Lectures tab
-  const [activeIntlVideo, setActiveIntlVideo] = useState(INITIAL_VIDEOS[0]);
+  const [selectedVideoId, setSelectedVideoId] = useState('');
 
   useEffect(() => {
     let active = true;
@@ -80,7 +79,14 @@ export const InternationalStudentPortal: React.FC = () => {
     setLoadingDashboard(true);
     fetchStudentDashboardApi()
       .then((data) => {
-        if (active) setDashboard(data);
+        if (!active) return;
+        setDashboard(data);
+        if (data.studyNotes && data.studyNotes.length > 0) {
+          setSelectedPdfId((prev) => prev || data.studyNotes![0].materialId);
+        }
+        if (data.videoLectures && data.videoLectures.length > 0) {
+          setSelectedVideoId((prev) => prev || data.videoLectures![0].videoId);
+        }
       })
       .catch(() => {
         // Graceful fallback
@@ -101,7 +107,8 @@ export const InternationalStudentPortal: React.FC = () => {
     return () => unsub();
   }, [currentUser]);
 
-  const filteredNotes = studyMaterials.filter((m) => {
+  const dbStudyNotes = dashboard?.studyNotes || [];
+  const filteredNotes = dbStudyNotes.filter((m) => {
     const matchQ =
       m.title.toLowerCase().includes(noteQuery.toLowerCase()) ||
       m.subject.toLowerCase().includes(noteQuery.toLowerCase());
@@ -109,7 +116,9 @@ export const InternationalStudentPortal: React.FC = () => {
     return matchQ && matchS;
   });
 
-  const selectedPdf = studyMaterials.find((m) => m.id === selectedPdfId) || studyMaterials[0];
+  const selectedPdf = dbStudyNotes.find((m) => m.materialId === selectedPdfId) || filteredNotes[0] || null;
+  const dbVideos = dashboard?.videoLectures || [];
+  const activeIntlVideo = dbVideos.find((v) => v.videoId === selectedVideoId) || dbVideos[0] || null;
   const tzData = TZ_MAP[timezone];
 
   const getIntlAccess = (key: FeatureKey) => {
@@ -331,7 +340,7 @@ export const InternationalStudentPortal: React.FC = () => {
                 <div className="rounded-xl bg-light-surface-container-lowest border border-light-outline-variant/60 p-4">
                   <p className="font-label text-xs text-light-on-surface-variant">Notes &amp; PDFs</p>
                   <p className="font-display text-2xl text-light-primary tabular-nums mt-1">
-                    {dashboard?.resourceCounts.materialsCount ?? studyMaterials.length} Packs
+                    {dashboard?.resourceCounts.materialsCount ?? 0} Packs
                   </p>
                   <span className={`inline-block mt-1 px-2 py-0.5 rounded font-label text-[10px] font-semibold ${notesAccess.badgeClass}`}>
                     {notesAccess.badgeText}
@@ -575,7 +584,7 @@ export const InternationalStudentPortal: React.FC = () => {
                     type="text"
                     value={noteQuery}
                     onChange={(e) => setNoteQuery(e.target.value)}
-                    placeholder="Search IGCSE notes & PDFs..."
+                    placeholder="Search notes & study packs..."
                     className="flex-1 h-10 px-3 rounded-lg border border-light-outline-variant bg-light-surface-container-lowest text-sm"
                   />
                   <select
@@ -591,76 +600,100 @@ export const InternationalStudentPortal: React.FC = () => {
                   </select>
                 </div>
                 <div className="space-y-2.5">
-                  {filteredNotes.map((m) => (
-                    <button
-                      key={m.id}
-                      type="button"
-                      onClick={() => {
-                        setSelectedPdfId(m.id);
-                        setPdfPage(1);
-                      }}
-                      className={`w-full text-left p-3.5 rounded-xl border transition-colors cursor-pointer ${
-                        selectedPdfId === m.id
-                          ? 'bg-light-primary-container/40 border-light-secondary'
-                          : 'bg-light-surface-container-lowest border-light-outline-variant/60 hover:bg-light-surface-container-low'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between text-[11px] font-label mb-1">
-                        <span className="text-light-secondary font-semibold">{m.subject} • {m.classLevel}</span>
-                        <span className="font-mono text-light-outline">{m.size}</span>
-                      </div>
-                      <p className="font-title text-sm font-bold text-light-primary">{m.title}</p>
-                    </button>
-                  ))}
+                  {filteredNotes.length === 0 ? (
+                    <div className="p-4 rounded-xl bg-light-surface-container-lowest border border-light-outline-variant/60 text-xs text-light-on-surface-variant">
+                      No study notes published for your curriculum yet.
+                    </div>
+                  ) : (
+                    filteredNotes.map((m) => (
+                      <button
+                        key={m.materialId}
+                        type="button"
+                        onClick={() => {
+                          setSelectedPdfId(m.materialId);
+                          setPdfPage(1);
+                        }}
+                        className={`w-full text-left p-3.5 rounded-xl border transition-colors cursor-pointer ${
+                          selectedPdf?.materialId === m.materialId
+                            ? 'bg-light-primary-container/40 border-light-secondary'
+                            : 'bg-light-surface-container-lowest border-light-outline-variant/60 hover:bg-light-surface-container-low'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between text-[11px] font-label mb-1">
+                          <span className="text-light-secondary font-semibold">{m.subject} • {m.classLevel}</span>
+                          <span className="font-mono text-light-outline">{m.materialType}</span>
+                        </div>
+                        <p className="font-title text-sm font-bold text-light-primary">{m.title}</p>
+                      </button>
+                    ))
+                  )}
                 </div>
               </div>
 
               <div className="lg:col-span-7 rounded-xl bg-light-surface-container-lowest border border-light-outline-variant/70 p-5 flex flex-col justify-between gap-4">
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between border-b border-light-outline-variant/50 pb-3">
-                    <div>
-                      <p className="font-title text-base font-bold text-light-primary">{selectedPdf.title}</p>
-                      <p className="text-xs text-light-on-surface-variant">
-                        {selectedPdf.author} • {selectedPdf.pages}
-                      </p>
+                {selectedPdf ? (
+                  <>
+                    <div className="space-y-3">
+                      <div className="flex items-center justify-between border-b border-light-outline-variant/50 pb-3">
+                        <div>
+                          <p className="font-title text-base font-bold text-light-primary">{selectedPdf.title}</p>
+                          <p className="text-xs text-light-on-surface-variant">
+                            {selectedPdf.subject} • {selectedPdf.pages ? `${selectedPdf.pages} Pages` : selectedPdf.materialType}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => navigate('library')}
+                          className="px-3 py-1.5 rounded-md bg-light-primary text-light-on-primary font-label text-xs font-semibold cursor-pointer"
+                        >
+                          Open in Library
+                        </button>
+                      </div>
+                      <div className="rounded-lg bg-light-surface-container-low border border-light-outline-variant/50 p-6 min-h-64 space-y-3">
+                        <div className="flex items-center justify-between font-mono text-xs text-light-outline">
+                          <span>ERI DIGITAL READER • PAGE {pdfPage}</span>
+                          <span>{selectedPdf.board} TRACK</span>
+                        </div>
+                        <p className="text-sm text-light-on-surface leading-relaxed">
+                          {selectedPdf.chapter
+                            ? `Chapter: ${selectedPdf.chapter}. Open the full Digital Library to read or download ${selectedPdf.title}.`
+                            : `Open the Digital Library to access ${selectedPdf.title} for ${selectedPdf.subject}.`}
+                        </p>
+                      </div>
                     </div>
+                    <div className="flex items-center justify-between">
+                      <button
+                        type="button"
+                        onClick={() => setPdfPage((p) => Math.max(1, p - 1))}
+                        className="px-3 py-1.5 rounded border border-light-outline-variant text-xs font-semibold cursor-pointer"
+                      >
+                        Prev Page
+                      </button>
+                      <span className="font-mono text-xs">Page {pdfPage}</span>
+                      <button
+                        type="button"
+                        onClick={() => setPdfPage((p) => p + 1)}
+                        className="px-3 py-1.5 rounded border border-light-outline-variant text-xs font-semibold cursor-pointer"
+                      >
+                        Next Page
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  <div className="p-6 text-center space-y-3">
+                    <p className="text-sm font-semibold text-light-primary">Study Materials Library</p>
+                    <p className="text-xs text-light-on-surface-variant">
+                      No notes assigned yet, or open the full Digital Library to browse authorized curriculum packs.
+                    </p>
                     <button
                       type="button"
-                      onClick={() => showToast(`Downloading ${selectedPdf.title} (${selectedPdf.size})`)}
-                      className="px-3 py-1.5 rounded-md bg-light-primary text-light-on-primary font-label text-xs font-semibold cursor-pointer"
+                      onClick={() => navigate('library')}
+                      className="px-4 py-2 rounded-lg bg-light-primary text-light-on-primary font-label text-xs font-semibold cursor-pointer"
                     >
-                      Download PDF
+                      Open Digital Library
                     </button>
                   </div>
-                  <div className="rounded-lg bg-light-surface-container-low border border-light-outline-variant/50 p-6 min-h-64 space-y-3">
-                    <div className="flex items-center justify-between font-mono text-xs text-light-outline">
-                      <span>ERI DIGITAL READER • PAGE {pdfPage} OF 4</span>
-                      <span>{selectedPdf.curriculum} TRACK</span>
-                    </div>
-                    <p className="text-sm text-light-on-surface leading-relaxed">{selectedPdf.previewText}</p>
-                    <div className="p-3 rounded bg-light-surface-container-lowest border border-light-outline-variant/40 text-xs text-light-primary">
-                      Key Exam Tip (Page {pdfPage}): Structure multi-mark responses with labeled diagrams and exact
-                      international nomenclature.
-                    </div>
-                  </div>
-                </div>
-                <div className="flex items-center justify-between">
-                  <button
-                    type="button"
-                    onClick={() => setPdfPage((p) => Math.max(1, p - 1))}
-                    className="px-3 py-1.5 rounded border border-light-outline-variant text-xs font-semibold cursor-pointer"
-                  >
-                    Prev Page
-                  </button>
-                  <span className="font-mono text-xs">Page {pdfPage} / 4</span>
-                  <button
-                    type="button"
-                    onClick={() => setPdfPage((p) => Math.min(4, p + 1))}
-                    className="px-3 py-1.5 rounded border border-light-outline-variant text-xs font-semibold cursor-pointer"
-                  >
-                    Next Page
-                  </button>
-                </div>
+                )}
               </div>
             </div>
           )}
@@ -832,51 +865,71 @@ export const InternationalStudentPortal: React.FC = () => {
 
           {activeTab === 'lectures' && (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-              <div className="lg:col-span-7 rounded-xl bg-light-surface-container-lowest border border-light-outline-variant/60 overflow-hidden">
-                <div className="relative bg-dark-surface">
-                  <SafeImage
-                    src={activeIntlVideo.thumbnail}
-                    alt="Recorded Science Lecture Preview"
-                    className="w-full h-72 object-cover opacity-85"
-                    fallbackText="Lecture Video"
-                  />
+              {activeIntlVideo ? (
+                <>
+                  <div className="lg:col-span-7 rounded-xl bg-light-surface-container-lowest border border-light-outline-variant/60 overflow-hidden">
+                    <div className="relative bg-dark-surface">
+                      <SafeImage
+                        src={IMAGES.whiteboardBio}
+                        alt={activeIntlVideo.title}
+                        className="w-full h-72 object-cover opacity-85"
+                        fallbackText="Lecture Video"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => navigate('videos')}
+                        className="absolute inset-0 m-auto w-14 h-14 rounded-full bg-light-primary/90 text-light-on-primary flex items-center justify-center shadow-lg hover:scale-105 transition-transform cursor-pointer"
+                        aria-label="Open full video player"
+                      >
+                        <span className="material-symbols-outlined text-3xl">play_arrow</span>
+                      </button>
+                    </div>
+                    <div className="p-5 space-y-2">
+                      <span className="font-label text-xs font-semibold text-light-secondary">
+                        {activeIntlVideo.subject} • {activeIntlVideo.teacherName}
+                      </span>
+                      <h3 className="font-title text-lg font-bold text-light-primary">{activeIntlVideo.title}</h3>
+                      <p className="text-xs text-light-on-surface-variant">
+                        {activeIntlVideo.duration} • {activeIntlVideo.board}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="lg:col-span-5 space-y-2.5">
+                    {dbVideos.map((v) => (
+                      <button
+                        key={v.videoId}
+                        type="button"
+                        onClick={() => setSelectedVideoId(v.videoId)}
+                        className={`w-full text-left p-3.5 rounded-xl border cursor-pointer ${
+                          activeIntlVideo.videoId === v.videoId
+                            ? 'bg-light-primary-container/40 border-light-secondary'
+                            : 'bg-light-surface-container-lowest border-light-outline-variant/60'
+                        }`}
+                      >
+                        <p className="font-title text-sm font-bold text-light-primary">{v.title}</p>
+                        <p className="text-xs text-light-on-surface-variant mt-1">
+                          {v.subject} • {v.duration} • {v.teacherName}
+                        </p>
+                      </button>
+                    ))}
+                  </div>
+                </>
+              ) : (
+                <div className="lg:col-span-12 rounded-xl bg-light-surface-container-lowest border border-light-outline-variant/60 p-6 text-center space-y-3">
+                  <p className="text-sm font-semibold text-light-primary">Recorded Video Lectures</p>
+                  <p className="text-xs text-light-on-surface-variant">
+                    No recorded lectures published for your batch yet. Open the Video Portal to check full curriculum recordings.
+                  </p>
                   <button
                     type="button"
                     onClick={() => navigate('videos')}
-                    className="absolute inset-0 m-auto w-14 h-14 rounded-full bg-light-primary/90 text-light-on-primary flex items-center justify-center shadow-lg hover:scale-105 transition-transform cursor-pointer"
-                    aria-label="Open full video player"
+                    className="px-4 py-2 rounded-lg bg-light-primary text-light-on-primary font-label text-xs font-semibold cursor-pointer"
                   >
-                    <span className="material-symbols-outlined text-3xl">play_arrow</span>
+                    Open Video Portal
                   </button>
                 </div>
-                <div className="p-5 space-y-2">
-                  <span className="font-label text-xs font-semibold text-light-secondary">
-                    {activeIntlVideo.subject} • {activeIntlVideo.faculty}
-                  </span>
-                  <h3 className="font-title text-lg font-bold text-light-primary">{activeIntlVideo.title}</h3>
-                  <p className="text-xs text-light-on-surface-variant">{activeIntlVideo.notesSummary}</p>
-                </div>
-              </div>
-
-              <div className="lg:col-span-5 space-y-2.5">
-                {INITIAL_VIDEOS.slice(0, 4).map((v) => (
-                  <button
-                    key={v.id}
-                    type="button"
-                    onClick={() => setActiveIntlVideo(v)}
-                    className={`w-full text-left p-3.5 rounded-xl border cursor-pointer ${
-                      activeIntlVideo.id === v.id
-                        ? 'bg-light-primary-container/40 border-light-secondary'
-                        : 'bg-light-surface-container-lowest border-light-outline-variant/60'
-                    }`}
-                  >
-                    <p className="font-title text-sm font-bold text-light-primary">{v.title}</p>
-                    <p className="text-xs text-light-on-surface-variant mt-1">
-                      {v.subject} • {v.duration} • {v.faculty}
-                    </p>
-                  </button>
-                ))}
-              </div>
+              )}
             </div>
           )}
 

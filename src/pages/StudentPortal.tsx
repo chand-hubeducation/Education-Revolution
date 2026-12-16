@@ -34,8 +34,6 @@ export const StudentPortal: React.FC = () => {
     setTimezone,
     featureAccess,
     accessGrants,
-    assignments,
-    announcements,
     showToast,
   } = useApp();
 
@@ -117,10 +115,10 @@ export const StudentPortal: React.FC = () => {
   const branchId = profile?.branchId || currentUser?.branchId;
   const branchLabel =
     branchId === 'allalpatti'
-      ? 'Allalpatti Branch'
+      ? 'Allalpatti, Darbhanga'
       : branchId === 'online-global'
       ? 'Global Online'
-      : 'Sobhan Branch';
+      : 'Sobhan, Darbhanga';
   const classLabel =
     profile?.classId ||
     currentUser?.classId ||
@@ -190,10 +188,18 @@ export const StudentPortal: React.FC = () => {
   const nextLive = dashboard?.upcomingLiveClasses?.[0] || null;
   const timetableSlots = dashboard?.timetable || [];
   const studentAssignments = dashboard?.assignments || [];
-  const fallbackAssignments = assignments;
-  const effectiveAnnouncements =
-    dashboard?.announcements && dashboard.announcements.length > 0 ? dashboard.announcements : announcements;
-  const latestAttempt = dashboard?.recentAttempts?.[0] || null;
+  const effectiveAnnouncements = dashboard?.announcements || [];
+  const dbVideoLectures = dashboard?.videoLectures || [];
+  const dbStudyNotes = dashboard?.studyNotes || [];
+  const dbExams = dashboard?.exams || [];
+  const dbRecentAttempts = dashboard?.recentAttempts || [];
+  const enrolledSubjects =
+    profile?.subjects && profile.subjects.length > 0
+      ? profile.subjects
+      : profile?.subject
+      ? [profile.subject]
+      : [];
+  const latestAttempt = dbRecentAttempts[0] || null;
 
   return (
     <div className="min-h-screen bg-light-surface-container-low flex justify-center">
@@ -273,53 +279,75 @@ export const StudentPortal: React.FC = () => {
                 </button>
               </div>
             </div>
-            {inAppNotifications.length > 0 ? (
-              <div className="space-y-1.5 max-h-48 overflow-y-auto">
-                {inAppNotifications.slice(0, 6).map((n) => (
-                  <div
-                    key={n.notifId}
-                    className={`p-2 rounded-lg border text-[11px] ${
-                      n.isRead
-                        ? 'bg-white/70 border-light-outline-variant/40 text-light-on-surface-variant'
-                        : 'bg-white border-light-secondary/50 text-light-primary font-semibold'
-                    }`}
-                  >
-                    <p>{n.title}</p>
-                    <p className="font-normal text-[10px] mt-0.5">{n.body}</p>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <p className="text-light-on-surface">
-                {effectiveAnnouncements[0]?.title || 'No active notices right now.'}
-              </p>
-            )}
-          </div>
-        )}
+              {(inAppNotifications.length > 0 || (dashboard?.notifications?.items?.length || 0) > 0) ? (
+                <div className="space-y-1.5 max-h-48 overflow-y-auto">
+                  {(inAppNotifications.length > 0
+                    ? inAppNotifications
+                    : dashboard?.notifications?.items || []
+                  )
+                    .slice(0, 6)
+                    .map((n) => (
+                      <div
+                        key={n.notifId}
+                        className={`p-2 rounded-lg border text-[11px] ${
+                          n.isRead
+                            ? 'bg-white/70 border-light-outline-variant/40 text-light-on-surface-variant'
+                            : 'bg-white border-light-secondary/50 text-light-primary font-semibold'
+                        }`}
+                      >
+                        <p>{n.title}</p>
+                        <p className="font-normal text-[10px] mt-0.5">{n.body}</p>
+                      </div>
+                    ))}
+                </div>
+              ) : (
+                <p className="text-light-on-surface">
+                  {effectiveAnnouncements[0]?.title || 'No notifications right now.'}
+                </p>
+              )}
+            </div>
+          )}
 
         <main className="p-4 space-y-5">
           {/* Verified Scholar Identity Card */}
-          <div className="rounded-xl bg-light-surface-container-lowest border border-light-outline-variant/60 p-3.5 flex flex-wrap items-center justify-between gap-2 text-xs">
-            <div className="space-y-0.5 min-w-0">
-              <p className="font-mono font-bold text-light-primary truncate">
-                {profile?.studentId || currentUser?.studentId || 'ERI-SCHOLAR'}
-                {profile?.rollNo ? ` • Roll ${profile.rollNo}` : ''} •{' '}
-                {profile?.academicSession || currentUser?.academicSession || '2026-27'}
-              </p>
-              <p className="text-[11px] text-light-on-surface-variant truncate">
-                {profile?.phoneNumber || currentUser?.phoneNumber || profile?.email || currentUser?.email || 'Verified Student Account'}
-                {profile?.board ? ` • ${profile.board}` : ''}
-              </p>
+          <div className="rounded-xl bg-light-surface-container-lowest border border-light-outline-variant/60 p-3.5 space-y-2.5 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="space-y-0.5 min-w-0">
+                <p className="font-mono font-bold text-light-primary truncate">
+                  {profile?.studentId || currentUser?.studentId || 'ERI-SCHOLAR'}
+                  {profile?.rollNo ? ` • Roll ${profile.rollNo}` : ''} •{' '}
+                  {profile?.academicSession || currentUser?.academicSession || '2026-27'}
+                </p>
+                <p className="text-[11px] text-light-on-surface-variant truncate">
+                  {profile?.phoneNumber || currentUser?.phoneNumber || profile?.email || currentUser?.email || 'Verified Student Account'}
+                  {profile?.board ? ` • ${profile.board}` : ''}
+                </p>
+              </div>
+              <span
+                className={`px-2.5 py-1 rounded-full font-label text-[10px] font-bold shrink-0 ${
+                  (profile?.admissionStatus || currentUser?.admissionStatus) === 'Admitted'
+                    ? 'bg-success-container text-on-success-container'
+                    : 'bg-light-primary-container text-light-on-primary-container'
+                }`}
+              >
+                {profile?.admissionStatus || currentUser?.admissionStatus || 'Active'}
+              </span>
             </div>
-            <span
-              className={`px-2.5 py-1 rounded-full font-label text-[10px] font-bold shrink-0 ${
-                (profile?.admissionStatus || currentUser?.admissionStatus) === 'Admitted'
-                  ? 'bg-success-container text-on-success-container'
-                  : 'bg-light-primary-container text-light-on-primary-container'
-              }`}
-            >
-              {profile?.admissionStatus || currentUser?.admissionStatus || 'Active'}
-            </span>
+            <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-light-outline-variant/40">
+              <span className="text-[10px] font-label uppercase text-light-on-surface-variant">Subjects:</span>
+              {enrolledSubjects.length > 0 ? (
+                enrolledSubjects.map((subj) => (
+                  <span
+                    key={subj}
+                    className="px-2 py-0.5 rounded bg-light-surface-container text-[10px] font-semibold text-light-primary"
+                  >
+                    {subj}
+                  </span>
+                ))
+              ) : (
+                <span className="text-[11px] text-light-on-surface-variant">Will appear once assigned.</span>
+              )}
+            </div>
           </div>
 
           {parentView && (
@@ -588,24 +616,141 @@ export const StudentPortal: React.FC = () => {
             </div>
           </section>
 
-          {/* CBT Performance & Adaptive Practice Plan */}
+          {/* Authorized Video Lectures (Real Database Records) */}
+          <section className="rounded-xl bg-light-surface-container-lowest border border-light-outline-variant/60 p-4 space-y-2.5">
+            <div className="flex items-center justify-between">
+              <h3 className="font-title text-sm font-bold text-light-primary">Authorized Video Lectures</h3>
+              <button
+                type="button"
+                onClick={() => navigate('videos')}
+                className="font-label text-[11px] font-semibold text-light-secondary hover:underline cursor-pointer"
+              >
+                Open Library →
+              </button>
+            </div>
+            {dbVideoLectures.length > 0 ? (
+              <div className="space-y-2 text-xs">
+                {dbVideoLectures.slice(0, 4).map((vid) => (
+                  <div
+                    key={vid.videoId}
+                    className="p-2.5 rounded-lg bg-light-surface-container-low flex items-center justify-between gap-2"
+                  >
+                    <div className="min-w-0">
+                      <p className="font-semibold text-light-primary truncate">{vid.title}</p>
+                      <p className="text-[10px] text-light-on-surface-variant truncate">
+                        {vid.subject} • {vid.teacherName} • {vid.duration}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => navigate('videos')}
+                      className="px-2.5 py-1 rounded bg-light-primary text-light-on-primary text-[10px] font-semibold shrink-0 cursor-pointer"
+                    >
+                      Watch
+                    </button>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="text-xs text-light-on-surface-variant">No video lectures published for your batch yet.</p>
+            )}
+          </section>
+
+          {/* Study Notes & Materials (Real Database Records) */}
+          <section className="rounded-xl bg-light-surface-container-lowest border border-light-outline-variant/60 p-4 space-y-2.5">
+            <div className="flex items-center justify-between">
+              <h3 className="font-title text-sm font-bold text-light-primary">Study Notes &amp; Materials</h3>
+              <button
+                type="button"
+                onClick={() => navigate('library')}
+                className="font-label text-[11px] font-semibold text-light-secondary hover:underline cursor-pointer"
+              >
+                All Notes →
+              </button>
+            </div>
+            {dbStudyNotes.length > 0 ? (
+              <div className="space-y-2 text-xs">
+                {dbStudyNotes.slice(0, 4).map((mat) => (
+                  <div
+                    key={mat.materialId}
+                    className="p-2.5 rounded-lg bg-light-surface-container-low flex items-center justify-between gap-2"
+                  >
+                    <div className="min-w-0">
+                      <p className="font-semibold text-light-primary truncate">{mat.title}</p>
+                      <p className="text-[10px] text-light-on-surface-variant truncate">
+                        {mat.subject} • {mat.materialType}
+                        {mat.chapter ? ` • ${mat.chapter}` : ''}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => navigate('library')}
+                      className="px-2.5 py-1 rounded border border-light-primary text-light-primary text-[10px] font-semibold shrink-0 cursor-pointer"
+                    >
+                      Open
+                    </button>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="text-xs text-light-on-surface-variant">No study notes published for your batch yet.</p>
+            )}
+          </section>
+
+          {/* Tests & Results (Real Database Records) */}
           <section className="rounded-xl bg-light-tertiary-container/40 border border-light-tertiary/30 p-4 space-y-3">
             <div className="flex items-center justify-between">
               <span className="font-title text-sm font-bold text-light-primary flex items-center gap-1.5">
-                <span className="material-symbols-outlined text-lg text-light-tertiary">auto_awesome</span>
-                Academic Progress &amp; Labs
+                <span className="material-symbols-outlined text-lg text-light-tertiary">fact_check</span>
+                Tests &amp; CBT Results
               </span>
               <span className="px-2 py-0.5 rounded-full bg-light-tertiary text-light-on-tertiary font-label text-[10px] font-semibold">
                 {latestAttempt && latestAttempt.maxScore > 0
                   ? `${Math.round((latestAttempt.totalScore / latestAttempt.maxScore) * 100)}% Latest CBT`
-                  : 'Ready to Start'}
+                  : `${dbExams.length} Scheduled`}
               </span>
             </div>
-            <p className="text-xs text-light-on-surface-variant">
-              {latestAttempt
-                ? `Latest Exam: ${latestAttempt.examTitle} (${latestAttempt.subject}) — ${latestAttempt.totalScore}/${latestAttempt.maxScore}. Explore interactive 3D & Canvas science simulations next.`
-                : `Resources unlocked: ${dashboard?.resourceCounts.materialsCount ?? 0} Study Packs, ${dashboard?.resourceCounts.videosCount ?? 0} Lectures, and ${dashboard?.resourceCounts.simulationsCount ?? 0} Virtual Lab Simulations.`}
-            </p>
+            {dbExams.length > 0 && (
+              <div className="space-y-2 text-xs">
+                {dbExams.slice(0, 3).map((ex) => (
+                  <div
+                    key={ex.examId}
+                    className="p-2.5 rounded-lg bg-light-surface-container-lowest border border-light-outline-variant/50 flex items-center justify-between gap-2"
+                  >
+                    <div className="min-w-0">
+                      <p className="font-semibold text-light-primary truncate">{ex.title}</p>
+                      <p className="text-[10px] text-light-on-surface-variant">
+                        {ex.subject} • {ex.durationMinutes}m • {ex.totalMarks} marks
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => navigate('exam')}
+                      className="px-2.5 py-1 rounded bg-light-primary text-light-on-primary text-[10px] font-semibold shrink-0 cursor-pointer"
+                    >
+                      Start Test
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+            {dbRecentAttempts.length > 0 ? (
+              <div className="space-y-1.5 text-xs">
+                {dbRecentAttempts.slice(0, 3).map((attItem) => (
+                  <div
+                    key={attItem.attemptId}
+                    className="p-2 rounded-lg bg-light-surface-container-lowest/80 flex items-center justify-between gap-2"
+                  >
+                    <span className="font-medium text-light-primary truncate">{attItem.examTitle}</span>
+                    <span className="font-mono font-bold text-light-secondary shrink-0">
+                      {attItem.totalScore}/{attItem.maxScore}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            ) : dbExams.length === 0 ? (
+              <p className="text-xs text-light-on-surface-variant">No tests or exam results recorded yet.</p>
+            ) : null}
             <button
               type="button"
               onClick={() => navigate('science-lab')}
@@ -877,17 +1022,6 @@ export const StudentPortal: React.FC = () => {
                       </p>
                       <p className="text-light-on-surface-variant">
                         {asg.subject} • Due {asg.dueDate || 'TBD'} • Status: {asg.submissionStatus}
-                      </p>
-                    </div>
-                  ))
-                ) : fallbackAssignments.length > 0 ? (
-                  fallbackAssignments.map((asg, idx) => (
-                    <div key={asg.id} className="p-3 rounded-lg bg-light-surface-container-low space-y-1">
-                      <p className="font-bold text-light-primary">
-                        {idx + 1}. {asg.title}
-                      </p>
-                      <p className="text-light-on-surface-variant">
-                        {asg.subject} • {asg.batch} • Due {asg.dueDate}
                       </p>
                     </div>
                   ))

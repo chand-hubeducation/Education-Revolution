@@ -39,7 +39,7 @@ type IntlMethod = 'email' | 'international_mobile';
 const ROLE_INFO: Record<RoleTab, { label: string; hint: string }> = {
   student: {
     label: 'Student',
-    hint: 'Mobile Number + Password Sign In • First-Time Activation & Recovery via Gmail OTP',
+    hint: 'Mobile, Email, or Student ID + Password • First-Time Activation & Recovery',
   },
   teacher: {
     label: 'Teacher',
@@ -361,22 +361,22 @@ export const LoginPage: React.FC = () => {
   };
 
   // ============================================================================
-  // NORMAL STUDENT SIGN IN (MOBILE + PASSWORD ONLY, ZERO OTP)
+  // NORMAL STUDENT SIGN IN (MOBILE / EMAIL / STUDENT ID / ROLL NO + PASSWORD)
   // ============================================================================
 
   const handleIndianSignIn = async (e: React.FormEvent) => {
     e.preventDefault();
     clearFeedback();
-    const digits = stuPhone.replace(/\D/g, '');
-    if (digits.length !== 10 || !stuPassword) {
-      setAuthError('Enter your registered 10-digit Indian mobile number and password.');
+    const raw = stuPhone.trim();
+    if (!raw || !stuPassword) {
+      setAuthError('Enter your registered mobile number, email, or Student ID / Roll No, and password.');
       return;
     }
     setBusy(true);
     try {
       const res = await loginIndianStudent({
         countryCode: '+91',
-        phoneNumber: digits,
+        identifier: raw,
         password: stuPassword,
         rememberMe,
       });
@@ -388,7 +388,7 @@ export const LoginPage: React.FC = () => {
       if (code === 'ACCOUNT_PENDING_ACTIVATION' || message.toLowerCase().includes('pending first-time activation')) {
         setPendingActivationPrompt(true);
         setActivateCountryCode('+91');
-        setActivatePhone(digits);
+        setActivatePhone(raw);
       }
     } finally {
       setBusy(false);
@@ -402,16 +402,16 @@ export const LoginPage: React.FC = () => {
   const handleRequestActivationOtp = async (e: React.FormEvent) => {
     e.preventDefault();
     clearFeedback();
-    const digits = activatePhone.replace(/\D/g, '');
-    if (digits.length < 7) {
-      setAuthError('Enter your registered mobile number.');
+    const raw = activatePhone.trim();
+    if (raw.length < 3) {
+      setAuthError('Enter your registered mobile number, email, or Student ID / Roll No.');
       return;
     }
     setBusy(true);
     try {
       const res = await requestAccountActivationOtp({
         countryCode: activateCountryCode,
-        phoneNumber: digits,
+        identifier: raw,
         email: activateEmailConfirm.trim() || undefined,
       });
       setActivateChallengeId(res.challengeId);
@@ -442,7 +442,7 @@ export const LoginPage: React.FC = () => {
       const res = await verifyAccountActivationOtp({
         challengeId: activateChallengeId,
         countryCode: activateCountryCode,
-        phoneNumber: activatePhone.replace(/\D/g, ''),
+        identifier: activatePhone.trim(),
         otpCode: activateOtp.trim(),
       });
       setActivateVerificationToken(res.verificationToken);
@@ -476,7 +476,7 @@ export const LoginPage: React.FC = () => {
       const res = await completeAccountActivation({
         verificationToken: activateVerificationToken,
         countryCode: activateCountryCode,
-        phoneNumber: activatePhone.replace(/\D/g, ''),
+        identifier: activatePhone.trim(),
         password: activatePassword,
         confirmPassword: activateConfirmPassword,
         rememberMe,
@@ -1292,25 +1292,23 @@ export const LoginPage: React.FC = () => {
                 ))}
               </div>
 
-              {/* INDIAN STUDENT: NORMAL SIGN IN (MOBILE + PASSWORD ONLY, ZERO OTP) */}
+              {/* INDIAN STUDENT: UNIFIED SIGN IN (MOBILE / EMAIL / STUDENT ID / ROLL NO + PASSWORD) */}
               {studentTrack === 'indian' && studentMode === 'signin' && (
                 <div className="space-y-4">
                   <form onSubmit={handleIndianSignIn} className="space-y-3">
                     <div>
                       <label className="block font-label text-xs font-semibold text-light-primary mb-1">
-                        Registered Mobile Number
+                        Mobile Number, Email, or Student ID / Roll No
                       </label>
                       <div className="flex gap-2">
                         <span className="min-h-[44px] px-3 rounded-lg border border-light-outline-variant bg-light-surface-container flex items-center font-mono text-xs font-bold text-light-primary">
-                          +91
+                          +91 / ID
                         </span>
                         <input
-                          type="tel"
-                          inputMode="numeric"
-                          maxLength={10}
+                          type="text"
                           value={stuPhone}
-                          onChange={(e) => setStuPhone(e.target.value.replace(/\D/g, ''))}
-                          placeholder="10-digit mobile number"
+                          onChange={(e) => setStuPhone(e.target.value)}
+                          placeholder="10-digit mobile, email, or ERI-2026-..."
                           className="flex-1 min-h-[44px] px-3 rounded-lg border border-light-outline-variant bg-light-surface text-sm font-mono"
                         />
                       </div>
@@ -1352,7 +1350,7 @@ export const LoginPage: React.FC = () => {
                       </div>
                     </div>
 
-                    <div className="flex items-center justify-between text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                       <label className="inline-flex items-center gap-2 cursor-pointer text-light-on-surface-variant">
                         <input
                           type="checkbox"
@@ -1361,18 +1359,30 @@ export const LoginPage: React.FC = () => {
                         />
                         <span>Remember me (7 days)</span>
                       </label>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setStudentMode('activate');
-                          setActivateStep(1);
-                          if (stuPhone) setActivatePhone(stuPhone);
-                          clearFeedback();
-                        }}
-                        className="font-semibold text-light-secondary hover:underline cursor-pointer"
-                      >
-                        First-time user? Activate →
-                      </button>
+                      <div className="flex items-center gap-3">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowTokenCompletePanel(true);
+                            clearFeedback();
+                          }}
+                          className="font-semibold text-light-primary hover:underline cursor-pointer"
+                        >
+                          Use Activation Token
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setStudentMode('activate');
+                            setActivateStep(1);
+                            if (stuPhone) setActivatePhone(stuPhone);
+                            clearFeedback();
+                          }}
+                          className="font-semibold text-light-secondary hover:underline cursor-pointer"
+                        >
+                          First-time user? Activate →
+                        </button>
+                      </div>
                     </div>
 
                     <button
@@ -1380,7 +1390,7 @@ export const LoginPage: React.FC = () => {
                       disabled={busy}
                       className="w-full min-h-[44px] rounded-lg bg-light-primary text-light-on-primary font-label text-sm font-semibold hover:bg-light-secondary transition-colors disabled:opacity-60 cursor-pointer"
                     >
-                      {busy ? 'Signing In...' : 'Sign In with Mobile & Password'}
+                      {busy ? 'Signing In...' : 'Sign In to Student Portal'}
                     </button>
                   </form>
 
@@ -1461,7 +1471,7 @@ export const LoginPage: React.FC = () => {
                     <form onSubmit={handleRequestActivationOtp} className="space-y-3 text-xs">
                       <div>
                         <label className="block font-label font-semibold text-light-primary mb-1">
-                          Registered Mobile Number *
+                          Registered Mobile, Email, or Student ID / Roll No *
                         </label>
                         <div className="flex gap-2">
                           <select
@@ -1477,11 +1487,11 @@ export const LoginPage: React.FC = () => {
                             ))}
                           </select>
                           <input
-                            type="tel"
+                            type="text"
                             required
                             value={activatePhone}
-                            onChange={(e) => setActivatePhone(e.target.value.replace(/\D/g, ''))}
-                            placeholder="10-digit registered mobile"
+                            onChange={(e) => setActivatePhone(e.target.value)}
+                            placeholder="10-digit mobile, email, or ERI-2026-..."
                             className="flex-1 min-h-[44px] px-3 rounded-lg border border-light-outline-variant bg-light-surface text-sm font-mono"
                           />
                         </div>
@@ -1504,6 +1514,16 @@ export const LoginPage: React.FC = () => {
                         className="w-full min-h-[44px] rounded-lg bg-light-primary text-light-on-primary font-label font-bold hover:bg-light-secondary disabled:opacity-60 cursor-pointer"
                       >
                         {busy ? 'Sending Gmail OTP...' : 'Send 6-Digit Gmail OTP →'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowTokenCompletePanel(true);
+                          clearFeedback();
+                        }}
+                        className="w-full text-center text-[11px] font-semibold text-light-secondary hover:underline cursor-pointer"
+                      >
+                        Have an Admin One-Time Activation Token / Link? Set Password Directly →
                       </button>
                     </form>
                   )}
@@ -1637,7 +1657,7 @@ export const LoginPage: React.FC = () => {
                     <form onSubmit={handleRequestForgotOtp} className="space-y-3">
                       <div>
                         <label className="block font-label font-semibold text-light-primary mb-1">
-                          Registered Mobile Number or Email *
+                          Registered Mobile, Email, or Student ID / Roll No *
                         </label>
                         <div className="flex gap-2">
                           <select
@@ -1656,7 +1676,7 @@ export const LoginPage: React.FC = () => {
                             type="text"
                             value={forgotIdentifier}
                             onChange={(e) => setForgotIdentifier(e.target.value)}
-                            placeholder="10-digit mobile or registered Gmail"
+                            placeholder="Mobile, email, or ERI-2026-..."
                             className="flex-1 min-h-[44px] px-3 rounded-lg border border-light-outline-variant bg-light-surface text-sm"
                           />
                         </div>

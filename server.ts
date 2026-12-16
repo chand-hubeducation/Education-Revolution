@@ -1496,32 +1496,11 @@ export function createServerApp(options?: {
       };
       const rawId = String(phoneNumber || identifier || email || '').trim();
       if (!rawId || !password) {
-        return res.status(400).json({ error: 'Registered mobile number and password are required.' });
+        return res.status(400).json({ error: 'Registered mobile number, email address, or Student ID and password are required.' });
       }
       const maskedId = maskIdentifierForLog(rawId);
 
-      let account: AuthAccountRow | null = null;
-      if (rawId.includes('@')) {
-        account = store.getAccountByEmail(rawId.toLowerCase());
-      } else {
-        try {
-          const normalized = normalizePhoneNumber(countryCode, rawId);
-          account = store.getAccountByPhone(normalized.e164);
-        } catch {
-          store.recordLoginHistory({
-            uid: null,
-            identifierMasked: maskedId,
-            role: roleHint || null,
-            eventType: 'LOGIN_FAILED',
-            method: 'password',
-            success: false,
-            ipAddress,
-            userAgent,
-            details: 'Invalid identifier format.',
-          });
-          return res.status(401).json({ error: 'Invalid credentials.' });
-        }
-      }
+      const account = store.resolveAccountByLoginIdentifier(rawId, countryCode, normalizePhoneNumber);
 
       if (account && account.locked_until && account.locked_until > Date.now()) {
         const retryAfterSec = Math.max(1, Math.ceil((account.locked_until - Date.now()) / 1000));
@@ -2013,17 +1992,24 @@ export function createServerApp(options?: {
     if (!ensureHttpsForPasswordAuth(req, res)) return;
     if (!checkRateLimit(req, res, 'student_login', 15, 15 * 60 * 1000)) return;
     try {
-      const { phoneNumber, countryCode = '+91', password, rememberMe } = req.body as {
+      const { phoneNumber, identifier, email, studentId, rollNo, countryCode = '+91', password, rememberMe } = req.body as {
         phoneNumber?: string;
+        identifier?: string;
+        email?: string;
+        studentId?: string;
+        rollNo?: string;
         countryCode?: string;
         password?: string;
         rememberMe?: boolean;
       };
-      if (!phoneNumber || !password) {
-        return res.status(400).json({ error: 'Registered mobile number and password are required.' });
+      const rawId = String(identifier || phoneNumber || email || studentId || rollNo || '').trim();
+      if (!rawId || !password) {
+        return res.status(400).json({
+          error: 'Registered mobile number, email address, or Student ID/Roll Number and password are required.',
+        });
       }
-      const normalized = normalizePhoneNumber(countryCode, phoneNumber);
-      const account = store.getAccountByPhone(normalized.e164);
+      const maskedId = maskIdentifierForLog(rawId);
+      const account = store.resolveAccountByLoginIdentifier(rawId, countryCode, normalizePhoneNumber);
 
       if (account && account.locked_until && account.locked_until > Date.now()) {
         const retryAfterSec = Math.max(1, Math.ceil((account.locked_until - Date.now()) / 1000));
@@ -2037,7 +2023,7 @@ export function createServerApp(options?: {
       if (!account || (account.role !== 'student' && account.role !== 'international_student')) {
         store.recordLoginHistory({
           uid: account?.uid || null,
-          identifierMasked: maskIdentifierForLog(normalized.e164),
+          identifierMasked: maskedId,
           role: 'student',
           eventType: 'STUDENT_LOGIN_FAILED',
           method: 'password',
@@ -2051,7 +2037,7 @@ export function createServerApp(options?: {
       if (account.activation_status === 'pending_activation' || !account.password_hash) {
         return res.status(403).json({
           error:
-            'Your account is pending first-time activation. Please verify your Gmail OTP via First-Time Account Activation to create your personal password.',
+            'Your account is pending first-time activation. Please verify your email OTP or use an admin-issued single-use activation link to create your personal password.',
           code: 'ACCOUNT_PENDING_ACTIVATION',
           activationRequired: true,
         });
@@ -2072,7 +2058,7 @@ export function createServerApp(options?: {
         });
         store.recordLoginHistory({
           uid: account.uid,
-          identifierMasked: maskIdentifierForLog(normalized.e164),
+          identifierMasked: maskedId,
           role: account.role,
           eventType: 'STUDENT_LOGIN_FAILED',
           method: 'password',
@@ -2124,7 +2110,7 @@ export function createServerApp(options?: {
       });
       store.recordLoginHistory({
         uid: freshAccount.uid,
-        identifierMasked: maskIdentifierForLog(normalized.e164),
+        identifierMasked: maskedId,
         role: freshAccount.role,
         eventType: 'STUDENT_LOGIN_SUCCESS',
         method: 'password',
@@ -2147,29 +2133,40 @@ export function createServerApp(options?: {
   app.post('/api/auth/activate/request-otp', async (req, res) => {
     if (!checkRateLimit(req, res, 'activate_request_otp', 8, 15 * 60 * 1000)) return;
     try {
-      const { phoneNumber, countryCode = '+91', email } = req.body as {
+      const { phoneNumber, identifier, studentId, rollNo, countryCode = '+91', email } = req.body as {
         phoneNumber?: string;
+        identifier?: string;
+        studentId?: string;
+        rollNo?: string;
         countryCode?: string;
         email?: string;
       };
-      if (!phoneNumber?.trim()) {
-        return res.status(400).json({ error: 'Registered mobile number is required.' });
+      const rawId = String(identifier || phoneNumber || studentId || rollNo || email || '').trim();
+      if (!rawId) {
+        return res.status(400).json({ error: 'Registered mobile number, email address, or Student ID is required.' });
       }
       if (!isEmailOtpConfigured()) {
         return res.status(503).json({
-          error: 'Email OTP service (Resend) is not configured on this server. Contact the institute administrator.',
+          error:
+            'Email OTP service (Resend) is not configured on this server. Request a single-use activation link from the institute administrator.',
         });
       }
 
-      const normalized = normalizePhoneNumber(countryCode, phoneNumber);
-      const account = store.getAccountByPhone(normalized.e164);
+      const account = store.resolveAccountByLoginIdentifier(rawId, countryCode, normalizePhoneNumber);
+      let fallbackKey = rawId.toLowerCase();
+      try {
+        fallbackKey = normalizePhoneNumber(countryCode, rawId).e164;
+      } catch {
+        // Keep raw identifier key
+      }
+      const challengeKey = account?.phone_e164 || account?.email?.toLowerCase() || fallbackKey;
       const otpPurpose =
         account && (account.role === 'teacher' || account.role === 'branch_manager')
           ? 'teacher_activate'
           : 'student_activate';
 
       if (account) {
-        const cooldown = store.getLatestOtpCooldownRemaining(normalized.e164, otpPurpose);
+        const cooldown = store.getLatestOtpCooldownRemaining(challengeKey, otpPurpose);
         if (cooldown > 0) {
           res.setHeader('Retry-After', String(cooldown));
           return res.status(429).json({
@@ -2202,7 +2199,7 @@ export function createServerApp(options?: {
 
         store.invalidateAndInsertEmailOtp({
           challenge_id: challengeId,
-          phone_e164: normalized.e164,
+          phone_e164: challengeKey,
           target_uid: account.uid,
           email: account.email,
           ip_hash: ipHash,
@@ -2255,7 +2252,7 @@ export function createServerApp(options?: {
         expiresInSeconds: 300,
         cooldownSeconds: 60,
         message:
-          'If this mobile number matches a pre-registered account pending activation, a 6-digit OTP has been sent to its registered email address.',
+          'If this account matches a pre-registered profile pending activation, a 6-digit OTP has been sent to its registered email address.',
       });
     } catch (err) {
       return res.status(400).json({ error: err instanceof Error ? err.message : 'Unable to send activation OTP.' });
@@ -2265,24 +2262,36 @@ export function createServerApp(options?: {
   app.post('/api/auth/activate/verify-otp', async (req, res) => {
     if (!checkRateLimit(req, res, 'activate_verify_otp', 12, 15 * 60 * 1000)) return;
     try {
-      const { challengeId, phoneNumber, countryCode = '+91', otpCode } = req.body as {
+      const { challengeId, phoneNumber, identifier, studentId, rollNo, email, countryCode = '+91', otpCode } = req.body as {
         challengeId?: string;
         phoneNumber?: string;
+        identifier?: string;
+        studentId?: string;
+        rollNo?: string;
+        email?: string;
         countryCode?: string;
         otpCode?: string;
       };
-      if (!challengeId?.trim() || !phoneNumber?.trim() || !otpCode?.trim()) {
-        return res.status(400).json({ error: 'Challenge ID, mobile number, and 6-digit OTP code are required.' });
+      const rawId = String(identifier || phoneNumber || studentId || rollNo || email || '').trim();
+      if (!challengeId?.trim() || !rawId || !otpCode?.trim()) {
+        return res.status(400).json({ error: 'Challenge ID, account identifier, and 6-digit OTP code are required.' });
       }
       if (!/^\d{6}$/.test(otpCode.trim())) {
         return res.status(400).json({ error: 'Enter a valid 6-digit verification code.' });
       }
-      const normalized = normalizePhoneNumber(countryCode, phoneNumber);
+      const account = store.resolveAccountByLoginIdentifier(rawId, countryCode, normalizePhoneNumber);
+      let fallbackKey = rawId.toLowerCase();
+      try {
+        fallbackKey = normalizePhoneNumber(countryCode, rawId).e164;
+      } catch {
+        // Keep raw identifier key
+      }
+      const resolvedKey = account?.phone_e164 || account?.email?.toLowerCase() || fallbackKey;
       const verificationToken = generateResetToken();
 
       const result = store.verifyEmailOtpChallenge({
         challengeId: challengeId.trim(),
-        phoneE164: normalized.e164,
+        phoneE164: resolvedKey,
         allowedPurposes: ['student_activate', 'teacher_activate'],
         verifyOtpFn: (id, storedHash) => verifyOtpHash(id, otpCode.trim(), storedHash),
         verificationToken,
@@ -2307,18 +2316,33 @@ export function createServerApp(options?: {
     if (!ensureHttpsForPasswordAuth(req, res)) return;
     if (!checkRateLimit(req, res, 'activate_complete', 10, 15 * 60 * 1000)) return;
     try {
-      const { verificationToken, phoneNumber, countryCode = '+91', password, confirmPassword, rememberMe } =
-        req.body as {
-          verificationToken?: string;
-          phoneNumber?: string;
-          countryCode?: string;
-          password?: string;
-          confirmPassword?: string;
-          rememberMe?: boolean;
-        };
+      const {
+        verificationToken,
+        phoneNumber,
+        identifier,
+        studentId,
+        rollNo,
+        email,
+        countryCode = '+91',
+        password,
+        confirmPassword,
+        rememberMe,
+      } = req.body as {
+        verificationToken?: string;
+        phoneNumber?: string;
+        identifier?: string;
+        studentId?: string;
+        rollNo?: string;
+        email?: string;
+        countryCode?: string;
+        password?: string;
+        confirmPassword?: string;
+        rememberMe?: boolean;
+      };
 
-      if (!verificationToken?.trim() || !phoneNumber?.trim() || !password) {
-        return res.status(400).json({ error: 'Verification token, mobile number, and new password are required.' });
+      const rawId = String(identifier || phoneNumber || studentId || rollNo || email || '').trim();
+      if (!verificationToken?.trim() || !rawId || !password) {
+        return res.status(400).json({ error: 'Verification token, account identifier, and new password are required.' });
       }
       if (confirmPassword !== undefined && password !== confirmPassword) {
         return res.status(400).json({ error: 'Password and Confirm Password must match.' });
@@ -2328,8 +2352,16 @@ export function createServerApp(options?: {
         return res.status(400).json({ error: strength.message });
       }
 
-      const normalized = normalizePhoneNumber(countryCode, phoneNumber);
-      const consumed = store.consumeVerificationToken(verificationToken.trim(), normalized.e164, [
+      const resolvedAcc = store.resolveAccountByLoginIdentifier(rawId, countryCode, normalizePhoneNumber);
+      let fallbackKey = rawId.toLowerCase();
+      try {
+        fallbackKey = normalizePhoneNumber(countryCode, rawId).e164;
+      } catch {
+        // Keep raw identifier key
+      }
+      const resolvedKey = resolvedAcc?.phone_e164 || resolvedAcc?.email?.toLowerCase() || fallbackKey;
+
+      const consumed = store.consumeVerificationToken(verificationToken.trim(), resolvedKey, [
         'student_activate',
         'teacher_activate',
       ]);
@@ -2339,7 +2371,7 @@ export function createServerApp(options?: {
 
       const account =
         (consumed.target_uid ? store.getAccountByUid(consumed.target_uid) : null) ||
-        store.getAccountByPhone(normalized.e164);
+        resolvedAcc;
       if (
         !account ||
         account.activation_status !== 'pending_activation' ||
@@ -2436,15 +2468,17 @@ export function createServerApp(options?: {
   app.post('/api/auth/forgot-password/request-otp', async (req, res) => {
     if (!checkRateLimit(req, res, 'forgot_pwd_request_otp', 8, 15 * 60 * 1000)) return;
     try {
-      const { phoneNumber, countryCode = '+91', email, identifier } = req.body as {
+      const { phoneNumber, countryCode = '+91', email, identifier, studentId, rollNo } = req.body as {
         phoneNumber?: string;
         countryCode?: string;
         email?: string;
         identifier?: string;
+        studentId?: string;
+        rollNo?: string;
       };
-      const rawId = String(phoneNumber || identifier || email || '').trim();
+      const rawId = String(phoneNumber || identifier || studentId || rollNo || email || '').trim();
       if (!rawId) {
-        return res.status(400).json({ error: 'Enter your registered mobile number or email address.' });
+        return res.status(400).json({ error: 'Enter your registered mobile number, email address, or Student ID.' });
       }
       if (!isEmailOtpConfigured()) {
         return res.status(503).json({
@@ -2452,15 +2486,14 @@ export function createServerApp(options?: {
         });
       }
 
-      let account: AuthAccountRow | null = null;
-      if (rawId.includes('@')) {
-        account = store.getAccountByEmail(rawId.toLowerCase());
-      } else {
-        const normalized = normalizePhoneNumber(countryCode, rawId);
-        account = store.getAccountByPhone(normalized.e164);
+      const account = store.resolveAccountByLoginIdentifier(rawId, countryCode, normalizePhoneNumber);
+      let fallbackKey = rawId.toLowerCase();
+      try {
+        fallbackKey = normalizePhoneNumber(countryCode, rawId).e164;
+      } catch {
+        // Keep raw identifier key
       }
-
-      const challengeKey = account?.phone_e164 || (rawId.includes('@') ? rawId.toLowerCase() : rawId);
+      const challengeKey = account?.phone_e164 || account?.email?.toLowerCase() || fallbackKey;
       if (account) {
         const cooldown = store.getLatestOtpCooldownRemaining(challengeKey, 'forgot_password');
         if (cooldown > 0) {
@@ -2558,30 +2591,32 @@ export function createServerApp(options?: {
   app.post('/api/auth/forgot-password/verify-otp', async (req, res) => {
     if (!checkRateLimit(req, res, 'forgot_pwd_verify_otp', 12, 15 * 60 * 1000)) return;
     try {
-      const { challengeId, phoneNumber, countryCode = '+91', email, identifier, otpCode } = req.body as {
+      const { challengeId, phoneNumber, countryCode = '+91', email, identifier, studentId, rollNo, otpCode } = req.body as {
         challengeId?: string;
         phoneNumber?: string;
         countryCode?: string;
         email?: string;
         identifier?: string;
+        studentId?: string;
+        rollNo?: string;
         otpCode?: string;
       };
-      const rawId = String(phoneNumber || identifier || email || '').trim();
+      const rawId = String(phoneNumber || identifier || studentId || rollNo || email || '').trim();
       if (!challengeId?.trim() || !rawId || !otpCode?.trim()) {
-        return res.status(400).json({ error: 'Challenge ID, mobile number or email, and 6-digit OTP code are required.' });
+        return res.status(400).json({ error: 'Challenge ID, account identifier, and 6-digit OTP code are required.' });
       }
       if (!/^\d{6}$/.test(otpCode.trim())) {
         return res.status(400).json({ error: 'Enter a valid 6-digit verification code.' });
       }
 
-      let resolvedKey = rawId.toLowerCase();
-      if (!rawId.includes('@')) {
-        const normalized = normalizePhoneNumber(countryCode, rawId);
-        resolvedKey = normalized.e164;
-      } else {
-        const accByEmail = store.getAccountByEmail(rawId.toLowerCase());
-        if (accByEmail?.phone_e164) resolvedKey = accByEmail.phone_e164;
+      const accResolved = store.resolveAccountByLoginIdentifier(rawId, countryCode, normalizePhoneNumber);
+      let fallbackKey = rawId.toLowerCase();
+      try {
+        fallbackKey = normalizePhoneNumber(countryCode, rawId).e164;
+      } catch {
+        // Keep raw identifier key
       }
+      const resolvedKey = accResolved?.phone_e164 || accResolved?.email?.toLowerCase() || fallbackKey;
 
       const resetToken = generateResetToken();
       const result = store.verifyEmailOtpChallenge({
@@ -2608,18 +2643,20 @@ export function createServerApp(options?: {
     if (!ensureHttpsForPasswordAuth(req, res)) return;
     if (!checkRateLimit(req, res, 'forgot_pwd_reset', 10, 15 * 60 * 1000)) return;
     try {
-      const { resetToken, phoneNumber, countryCode = '+91', email, identifier, newPassword, confirmPassword } =
+      const { resetToken, phoneNumber, countryCode = '+91', email, identifier, studentId, rollNo, newPassword, confirmPassword } =
         req.body as {
           resetToken?: string;
           phoneNumber?: string;
           countryCode?: string;
           email?: string;
           identifier?: string;
+          studentId?: string;
+          rollNo?: string;
           newPassword?: string;
           confirmPassword?: string;
         };
 
-      const rawId = String(phoneNumber || identifier || email || '').trim();
+      const rawId = String(phoneNumber || identifier || studentId || rollNo || email || '').trim();
       if (!resetToken?.trim() || !rawId || !newPassword) {
         return res.status(400).json({ error: 'Reset token, account identifier, and new password are required.' });
       }
@@ -2631,14 +2668,14 @@ export function createServerApp(options?: {
         return res.status(400).json({ error: strength.message });
       }
 
-      let resolvedKey = rawId.toLowerCase();
-      if (!rawId.includes('@')) {
-        const normalized = normalizePhoneNumber(countryCode, rawId);
-        resolvedKey = normalized.e164;
-      } else {
-        const accByEmail = store.getAccountByEmail(rawId.toLowerCase());
-        if (accByEmail?.phone_e164) resolvedKey = accByEmail.phone_e164;
+      const accResolved = store.resolveAccountByLoginIdentifier(rawId, countryCode, normalizePhoneNumber);
+      let fallbackKey = rawId.toLowerCase();
+      try {
+        fallbackKey = normalizePhoneNumber(countryCode, rawId).e164;
+      } catch {
+        // Keep raw identifier key
       }
+      const resolvedKey = accResolved?.phone_e164 || accResolved?.email?.toLowerCase() || fallbackKey;
 
       const consumed = store.consumeVerificationToken(resetToken.trim(), resolvedKey, 'forgot_password');
       if (!consumed) {
@@ -2830,22 +2867,7 @@ export function createServerApp(options?: {
         return res.status(400).json({ error: 'Enter your registered mobile number, email address, or Student ID.' });
       }
 
-      let target: AuthAccountRow | null = null;
-      if (raw.includes('@')) {
-        target = store.getAccountByEmail(raw.toLowerCase());
-      } else if (/^ERI-/i.test(raw)) {
-        target =
-          (store.db
-            .prepare('SELECT * FROM auth_accounts WHERE LOWER(student_id) = LOWER(?)')
-            .get(raw) as unknown as AuthAccountRow) || null;
-      } else {
-        try {
-          const normalized = normalizePhoneNumber(countryCode, raw);
-          target = store.getAccountByPhone(normalized.e164);
-        } catch {
-          target = null;
-        }
-      }
+      const target = store.resolveAccountByLoginIdentifier(raw, countryCode, normalizePhoneNumber);
 
       if (
         target &&
@@ -2951,10 +2973,23 @@ export function createServerApp(options?: {
         store.db
           .prepare(
             `UPDATE auth_accounts
-             SET password_hash = ?, password_updated_at = ?, must_change_password = 0, failed_login_attempts = 0, last_failed_login_at = NULL, locked_until = NULL, token_version = token_version + 1, updated_at = ?
+             SET password_hash = ?, activation_status = 'active', activated_at = COALESCE(activated_at, ?),
+                 phone_verified = 1, password_updated_at = ?, must_change_password = 0,
+                 failed_login_attempts = 0, last_failed_login_at = NULL, locked_until = NULL,
+                 token_version = token_version + 1, updated_at = ?
              WHERE uid = ?`
           )
-          .run(newHash, now, now, account.uid);
+          .run(newHash, now, now, now, account.uid);
+        if (account.student_id) {
+          store.db
+            .prepare(
+              `UPDATE students
+               SET activation_status = 'active', activated_at = COALESCE(activated_at, ?),
+                   phone_verified = 1, updated_at = ?
+               WHERE student_id = ?`
+            )
+            .run(now, now, account.student_id);
+        }
         store.completePasswordResetRequest(resetReq.request_id);
         store.db.exec('COMMIT');
       } catch (txErr) {
@@ -4219,6 +4254,8 @@ export function createServerApp(options?: {
       const phoneRaw = body.phoneNumber ? String(body.phoneNumber).trim() : '';
       const countryCode = String(body.countryCode || '+91');
       const requestedAdmNo = body.admissionNumber ? String(body.admissionNumber).trim().toUpperCase().slice(0, 48) : '';
+      const requestedStudentId = body.studentId ? String(body.studentId).trim().toUpperCase().slice(0, 48) : '';
+      const requestedRollNo = body.rollNo ? String(body.rollNo).trim().toUpperCase().slice(0, 48) : '';
       const requestedBranch = toSafeBranch(body.branchId ? String(body.branchId) : req.authCtx!.branchId);
       const branchId = req.authCtx!.role === 'branch_manager' ? req.authCtx!.branchId : requestedBranch;
       const classId = String(body.classId || 'Class 10').trim().slice(0, 40);
@@ -4256,6 +4293,11 @@ export function createServerApp(options?: {
           error: 'Admission number must be 4–48 characters (letters, digits, hyphens, or underscores).',
         });
       }
+      if (requestedStudentId && !/^[A-Z0-9_-]{4,48}$/.test(requestedStudentId)) {
+        return res.status(400).json({
+          error: 'Student ID must be 4–48 characters (letters, digits, hyphens, or underscores).',
+        });
+      }
 
       const norm = normalizePhoneNumber(countryCode, phoneRaw);
       const normalizedPhone = { e164: norm.e164, countryCode: norm.countryCode };
@@ -4268,6 +4310,9 @@ export function createServerApp(options?: {
       }
       if (requestedAdmNo && store.isAdmissionNumberTaken(requestedAdmNo)) {
         return res.status(409).json({ error: 'This admission number is already assigned to another student.' });
+      }
+      if (requestedStudentId && store.isStudentIdTaken(requestedStudentId)) {
+        return res.status(409).json({ error: 'This Student ID is already assigned to another student.' });
       }
 
       let batchCapacityWarning: string | null = null;
@@ -4296,8 +4341,9 @@ export function createServerApp(options?: {
       const feeStatus: 'Paid' | 'Partial' | 'Unpaid' =
         dueFee === 0 ? 'Paid' : clampedPaid > 0 ? 'Partial' : 'Unpaid';
 
-      const studentId = store.generateStudentId();
+      const studentId = requestedStudentId || store.generateStudentId();
       const admissionNumber = requestedAdmNo || store.generateAdmissionNumber();
+      const rollNo = requestedRollNo || admissionNumber;
       const uid = store.generateId('stu_u');
       const applicationId = store.generateId('app');
       const now = store.nowIso();
@@ -4359,7 +4405,7 @@ export function createServerApp(options?: {
             studentId,
             admissionNumber,
             uid,
-            admissionNumber,
+            rollNo,
             fullName.slice(0, 120),
             normalizedPhone.e164,
             normalizedPhone.countryCode,
@@ -4549,6 +4595,7 @@ export function createServerApp(options?: {
       country,
       board,
       subjects,
+      rollNo,
       archived,
     } = req.body as {
       branchId?: string;
@@ -4570,6 +4617,7 @@ export function createServerApp(options?: {
       country?: string;
       board?: string;
       subjects?: string[];
+      rollNo?: string;
       archived?: boolean;
     };
 
@@ -4624,6 +4672,7 @@ export function createServerApp(options?: {
              country = COALESCE(?, country),
              board = COALESCE(?, board),
              subjects_json = COALESCE(?, subjects_json),
+             roll_no = COALESCE(?, roll_no),
              admission_status = ?,
              account_status = ?,
              archived = ?,
@@ -4649,6 +4698,7 @@ export function createServerApp(options?: {
         country ? country.slice(0, 80) : null,
         board ? board.slice(0, 60) : null,
         subjectsJson,
+        rollNo ? rollNo.trim().toUpperCase().slice(0, 48) : null,
         nextAdmissionStatus,
         nextAccountStatus,
         nextArchived,
@@ -4843,6 +4893,68 @@ export function createServerApp(options?: {
     });
 
     return res.json({ deleted: true, archived: !hardDelete, studentId: id });
+  });
+
+  app.post('/api/admin/students/:id/activation-token', requireAdminOrManager, (req: AuthedRequest, res) => {
+    const { id } = req.params;
+    const stu = store.db
+      .prepare('SELECT student_id, uid, branch_id, full_name, archived FROM students WHERE student_id = ?')
+      .get(id) as
+      | { student_id: string; uid: string | null; branch_id: ServerBranchId; full_name: string; archived?: number }
+      | undefined;
+    if (!stu) {
+      return res.status(404).json({ error: 'Student record not found.' });
+    }
+    const scope = req.authCtx!.role === 'branch_manager' ? req.authCtx!.branchId : req.authCtx!.branchScope;
+    if (scope !== 'all' && scope !== 'none' && stu.branch_id !== scope) {
+      return res.status(403).json({ error: 'Cross-branch student activation token access denied.' });
+    }
+    const account = stu.uid ? store.getAccountByUid(stu.uid) : null;
+    if (!account || isAnyAdminRole(account.role)) {
+      return res.status(403).json({ error: 'Student login account is not eligible for activation token issuance.' });
+    }
+    if (
+      Number(stu.archived || 0) === 1 ||
+      account.account_status === 'suspended' ||
+      account.admission_status === 'Inactive' ||
+      account.admission_status === 'Rejected'
+    ) {
+      return res.status(403).json({
+        error: 'Cannot issue an activation or setup link for a suspended, inactive, archived, or rejected student.',
+      });
+    }
+
+    const rawToken = generateResetToken();
+    const tokenHash = sha256Hex(rawToken);
+    const expiresAt = Date.now() + 30 * 60 * 1000;
+    const resetReq = store.createPasswordResetRequest({
+      targetUid: account.uid,
+      requestedRole: account.role,
+      identifierSubmitted: stu.student_id,
+      verificationNote: 'Admin-issued single-use first-time activation / setup token',
+      status: 'token_issued',
+      tokenHash,
+      tokenExpiresAt: expiresAt,
+      approvedByUid: req.authCtx!.uid,
+    });
+
+    store.writeAuditLog({
+      actorUid: req.authCtx!.uid,
+      actorRole: req.authCtx!.role,
+      action: 'STUDENT_ACTIVATION_TOKEN_ISSUED',
+      targetPath: `students/${id}`,
+      branchId: stu.branch_id,
+      details: `Issued single-use 30-min activation/setup token for ${stu.full_name} (${id}).`,
+    });
+
+    return res.json({
+      issued: true,
+      requestId: resetReq.request_id,
+      studentId: id,
+      resetToken: rawToken,
+      activationPath: `/#/login?resetToken=${encodeURIComponent(rawToken)}`,
+      expiresAt,
+    });
   });
 
   // =========================================================================

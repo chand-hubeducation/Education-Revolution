@@ -438,8 +438,12 @@ export async function loginTeacherWithPassword(params: {
 }
 
 export async function loginIndianStudent(params: {
-  phoneNumber: string;
-  countryCode: string;
+  phoneNumber?: string;
+  identifier?: string;
+  email?: string;
+  studentId?: string;
+  rollNo?: string;
+  countryCode?: string;
   password: string;
   rememberMe?: boolean;
 }): Promise<{ token: string; csrfToken?: string; user: UserAccountProfile }> {
@@ -452,7 +456,10 @@ export async function loginIndianStudent(params: {
 }
 
 export async function requestAccountActivationOtp(params: {
-  phoneNumber: string;
+  phoneNumber?: string;
+  identifier?: string;
+  studentId?: string;
+  rollNo?: string;
   countryCode?: string;
   email?: string;
 }): Promise<{
@@ -471,7 +478,11 @@ export async function requestAccountActivationOtp(params: {
 
 export async function verifyAccountActivationOtp(params: {
   challengeId: string;
-  phoneNumber: string;
+  phoneNumber?: string;
+  identifier?: string;
+  studentId?: string;
+  rollNo?: string;
+  email?: string;
   countryCode?: string;
   otpCode: string;
 }): Promise<{
@@ -488,7 +499,11 @@ export async function verifyAccountActivationOtp(params: {
 
 export async function completeAccountActivation(params: {
   verificationToken: string;
-  phoneNumber: string;
+  phoneNumber?: string;
+  identifier?: string;
+  studentId?: string;
+  rollNo?: string;
+  email?: string;
   countryCode?: string;
   password: string;
   confirmPassword: string;
@@ -848,6 +863,8 @@ export async function createAdminStudentApi(payload: {
   admissionDate?: string;
   assignedTeacherUid?: string | null;
   admissionNumber?: string;
+  studentId?: string;
+  rollNo?: string;
   email: string;
   phoneNumber: string;
   countryCode?: string;
@@ -905,6 +922,7 @@ export async function updateAdminStudent(
     country?: string;
     board?: string;
     subjects?: string[];
+    rollNo?: string;
     archived?: boolean;
   }
 ): Promise<{
@@ -929,6 +947,20 @@ export async function deleteAdminStudentApi(
   const q = hardDelete ? '?hard=true' : '';
   return apiJson(`/api/admin/students/${encodeURIComponent(studentId)}${q}`, {
     method: 'DELETE',
+    authRequired: true,
+  });
+}
+
+export async function issueStudentActivationTokenApi(studentId: string): Promise<{
+  issued: boolean;
+  requestId: string;
+  studentId: string;
+  resetToken: string;
+  activationPath: string;
+  expiresAt: number;
+}> {
+  return apiJson(`/api/admin/students/${encodeURIComponent(studentId)}/activation-token`, {
+    method: 'POST',
     authRequired: true,
   });
 }

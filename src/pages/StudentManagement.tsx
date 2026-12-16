@@ -14,6 +14,7 @@ import {
   deleteBatchApi,
   dispatchWhatsAppMessage,
   fetchAdminTeachers,
+  issueStudentActivationTokenApi,
   rejectAdminAdmission,
   transferStudentBranchApi,
   updateAdminEnquiryApi,
@@ -96,6 +97,8 @@ export const StudentManagement: React.FC = () => {
   const [newAdmissionDate, setNewAdmissionDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [newAssignedTeacherUid, setNewAssignedTeacherUid] = useState('');
   const [newAdmissionNumber, setNewAdmissionNumber] = useState('');
+  const [newStudentId, setNewStudentId] = useState('');
+  const [newRollNo, setNewRollNo] = useState('');
   const [newPhone, setNewPhone] = useState('');
   const [newEmail, setNewEmail] = useState('');
   const [newBranchId, setNewBranchId] = useState<BranchId>(defaultBranchId);
@@ -122,10 +125,20 @@ export const StudentManagement: React.FC = () => {
     batchCapacityWarning?: string | null;
   } | null>(null);
 
+  const [activationTokenBusy, setActivationTokenBusy] = useState(false);
+  const [issuedActivationData, setIssuedActivationData] = useState<{
+    studentId: string;
+    fullName: string;
+    resetToken: string;
+    activationPath: string;
+    expiresAt: number;
+  } | null>(null);
+
   // Admin student edit form
   const [editBranch, setEditBranch] = useState<BranchId>('sobhan');
   const [editClass, setEditClass] = useState('Class 12');
   const [editBatch, setEditBatch] = useState('Bio-A');
+  const [editRollNo, setEditRollNo] = useState('');
   const [editSession, setEditSession] = useState('2026-27');
   const [editBoard, setEditBoard] = useState('CBSE');
   const [editGuardian, setEditGuardian] = useState('');
@@ -241,6 +254,7 @@ export const StudentManagement: React.FC = () => {
     );
     setEditClass(selectedStudent.classLevel || 'Class 12');
     setEditBatch(selectedStudent.batch || 'Bio-A');
+    setEditRollNo(selectedStudent.rollNo || '');
     setEditSession(selectedStudent.academicSession || '2026-27');
     setEditBoard(selectedStudent.board || 'CBSE');
     setEditGuardian(selectedStudent.guardian || '');
@@ -286,6 +300,8 @@ export const StudentManagement: React.FC = () => {
         address: newAddress.trim() || undefined,
         admissionDate: newAdmissionDate.trim() || undefined,
         assignedTeacherUid: newAssignedTeacherUid || null,
+        studentId: newStudentId.trim() || undefined,
+        rollNo: newRollNo.trim() || undefined,
         admissionNumber: newAdmissionNumber.trim() || undefined,
         phoneNumber: newPhone.trim(),
         email: newEmail.trim(),
@@ -321,17 +337,38 @@ export const StudentManagement: React.FC = () => {
       setNewGender('');
       setNewAddress('');
       setNewAssignedTeacherUid('');
+      setNewStudentId('');
+      setNewRollNo('');
       setNewAdmissionNumber('');
       setNewPhone('');
       setNewEmail('');
       setNewDiscountAmount('0');
       setNewDiscountReason('');
       setNewPaidAmount('0');
-      showToast(`Pre-registered ${res.studentId} (Pending Gmail OTP Activation).`);
+      showToast(`Pre-registered ${res.studentId} (Pending Activation).`);
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Unable to create student.');
     } finally {
       setAddBusy(false);
+    }
+  };
+
+  const handleIssueActivationToken = async (studentId: string, fullName: string) => {
+    setActivationTokenBusy(true);
+    try {
+      const res = await issueStudentActivationTokenApi(studentId);
+      setIssuedActivationData({
+        studentId: res.studentId,
+        fullName,
+        resetToken: res.resetToken,
+        activationPath: res.activationPath,
+        expiresAt: res.expiresAt,
+      });
+      showToast(`Generated single-use activation link for ${fullName} (${res.studentId}).`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Unable to generate activation link.');
+    } finally {
+      setActivationTokenBusy(false);
     }
   };
 
@@ -353,6 +390,7 @@ export const StudentManagement: React.FC = () => {
         branchId: editBranch,
         classId: editClass,
         batchId: editBatch,
+        rollNo: editRollNo.trim() || undefined,
         academicSession: editSession,
         board: editBoard,
         guardianName: editGuardian.trim() || undefined,
@@ -1066,6 +1104,15 @@ export const StudentManagement: React.FC = () => {
                         className="w-full min-h-[40px] px-2.5 rounded-lg border border-light-outline-variant bg-light-surface"
                       />
                     </div>
+                    <div className="col-span-2">
+                      <label className="block font-semibold mb-1">Roll Number / Student Code</label>
+                      <input
+                        type="text"
+                        value={editRollNo}
+                        onChange={(e) => setEditRollNo(e.target.value)}
+                        className="w-full min-h-[38px] px-2.5 rounded-lg border border-light-outline-variant bg-light-surface font-mono"
+                      />
+                    </div>
                   </div>
                   <div className="grid grid-cols-2 gap-2">
                     <div>
@@ -1165,6 +1212,19 @@ export const StudentManagement: React.FC = () => {
                       {selectedStudent.accountStatus === 'suspended' ? 'Reactivate' : 'Deactivate'}
                     </button>
                   </div>
+                  {selectedStudent.accountStatus !== 'suspended' && (
+                    <button
+                      type="button"
+                      disabled={activationTokenBusy}
+                      onClick={() => void handleIssueActivationToken(selectedStudent.id, selectedStudent.name)}
+                      className="w-full min-h-[38px] rounded-lg border border-light-primary/60 text-light-primary font-label font-semibold hover:bg-light-primary-container/25 inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
+                    >
+                      <span className="material-symbols-outlined text-base">key</span>
+                      <span>
+                        {activationTokenBusy ? 'Generating Link...' : 'Generate One-Time Activation Link'}
+                      </span>
+                    </button>
+                  )}
                   {isSuperAdmin && (
                     <button
                       type="button"
@@ -1854,6 +1914,26 @@ export const StudentManagement: React.FC = () => {
                     className="w-full min-h-[40px] px-3 rounded-lg border border-light-outline-variant font-mono"
                   />
                 </div>
+                <div>
+                  <label className="block font-semibold mb-1">Custom Student ID (Auto if blank)</label>
+                  <input
+                    type="text"
+                    value={newStudentId}
+                    onChange={(e) => setNewStudentId(e.target.value)}
+                    placeholder="ERI-2026-0142"
+                    className="w-full min-h-[40px] px-3 rounded-lg border border-light-outline-variant font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold mb-1">Roll Number (Optional)</label>
+                  <input
+                    type="text"
+                    value={newRollNo}
+                    onChange={(e) => setNewRollNo(e.target.value)}
+                    placeholder="Defaults to Admission / Student ID"
+                    className="w-full min-h-[40px] px-3 rounded-lg border border-light-outline-variant font-mono"
+                  />
+                </div>
                 <div className="sm:col-span-2">
                   <label className="block font-semibold mb-1">Full Residential Address</label>
                   <input
@@ -2098,7 +2178,15 @@ export const StudentManagement: React.FC = () => {
                 Capacity Notice: {credentialReveal.batchCapacityWarning}
               </div>
             )}
-            <div className="flex justify-end gap-2">
+            <div className="flex flex-wrap justify-end gap-2">
+              <button
+                type="button"
+                disabled={activationTokenBusy}
+                onClick={() => void handleIssueActivationToken(credentialReveal.studentId, credentialReveal.fullName)}
+                className="px-3.5 min-h-[40px] rounded-lg border border-light-secondary text-light-secondary text-xs font-semibold cursor-pointer disabled:opacity-60"
+              >
+                {activationTokenBusy ? 'Generating...' : 'Generate One-Time Activation Link'}
+              </button>
               <button
                 type="button"
                 onClick={async () => {
@@ -2115,7 +2203,7 @@ export const StudentManagement: React.FC = () => {
                 }}
                 className="px-4 min-h-[40px] rounded-lg border border-light-outline-variant text-xs font-semibold cursor-pointer"
               >
-                Copy Activation Instructions
+                Copy Instructions
               </button>
               <button
                 type="button"
@@ -2123,6 +2211,64 @@ export const StudentManagement: React.FC = () => {
                 className="px-4 min-h-[40px] rounded-lg bg-light-primary text-light-on-primary text-xs font-semibold cursor-pointer"
               >
                 Done
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 2B. One-Time Student Activation / Password Setup Link Modal */}
+      {issuedActivationData && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+          <div className="w-full max-w-md rounded-2xl bg-light-surface-container-lowest p-6 space-y-4 shadow-xl text-xs">
+            <h3 className="font-display text-lg text-light-primary">
+              One-Time Activation Link — {issuedActivationData.fullName}
+            </h3>
+            <p className="text-light-on-surface-variant">
+              Share this single-use link or token directly with the student ({issuedActivationData.studentId}). It expires
+              in 30 minutes and lets them set their own private password without any administrator seeing it.
+            </p>
+            <div className="rounded-xl bg-light-surface p-3 border border-light-outline-variant space-y-2">
+              <div>
+                <span className="text-[10px] uppercase text-light-on-surface-variant block">Single-Use Activation URL</span>
+                <p className="font-mono text-[11px] text-light-primary break-all select-all">
+                  {typeof window !== 'undefined'
+                    ? `${window.location.origin}${issuedActivationData.activationPath}`
+                    : issuedActivationData.activationPath}
+                </p>
+              </div>
+              <div>
+                <span className="text-[10px] uppercase text-light-on-surface-variant block">Raw Single-Use Token</span>
+                <p className="font-mono text-[11px] font-bold text-light-secondary break-all select-all">
+                  {issuedActivationData.resetToken}
+                </p>
+              </div>
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={async () => {
+                  const fullUrl =
+                    typeof window !== 'undefined'
+                      ? `${window.location.origin}${issuedActivationData.activationPath}`
+                      : issuedActivationData.activationPath;
+                  try {
+                    await navigator.clipboard.writeText(fullUrl);
+                    showToast('Copied one-time activation link.');
+                  } catch {
+                    showToast('Copy failed — copy the link manually.');
+                  }
+                }}
+                className="px-4 min-h-[38px] rounded-lg border border-light-outline-variant font-semibold cursor-pointer"
+              >
+                Copy Link
+              </button>
+              <button
+                type="button"
+                onClick={() => setIssuedActivationData(null)}
+                className="px-4 min-h-[38px] rounded-lg bg-light-primary text-light-on-primary font-semibold cursor-pointer"
+              >
+                Close
               </button>
             </div>
           </div>

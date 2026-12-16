@@ -2883,6 +2883,246 @@ describe('Cloudflare ERP Stage 5 — Portals Own-Scope, Timetable Conflicts, Bra
   });
 });
 
+describe('Phase 3 — Cloudflare Worker D1 Student Auth, Unified Identifiers, Activation Tokens & Isolation', () => {
+  it('supports student login via mobile/email/studentId/rollNo, custom IDs, single-use activation links, dashboard isolation, and RBAC on D1', async () => {
+    const db = createInMemoryD1();
+    const capturedEmails: Array<{ to: string[]; subject: string; html: string; otpCode: string | null }> = [];
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url === 'https://api.resend.com/emails') {
+        const body = JSON.parse(String(init?.body || '{}')) as { to?: string[]; subject?: string; text?: string; html?: string };
+        const match = (body.text || '').match(/Verification Code:\s*(\d{6})/);
+        capturedEmails.push({
+          to: body.to || [],
+          subject: body.subject || '',
+          html: body.html || body.text || '',
+          otpCode: match ? match[1] : null,
+        });
+        return new Response(JSON.stringify({ id: `cf_p3_${capturedEmails.length}` }), { status: 200 });
+      }
+      return origFetch(input, init);
+    }) as typeof fetch;
+
+    const env: CloudflareEnv = {
+      DB: db,
+      SESSION_SECRET: 'cf_phase3_super_secret_key_2026',
+      ADMIN_BOOTSTRAP_KEY: 'cf_phase3_bootstrap_key_2026',
+      RESEND_API_KEY: 're_cf_phase3_key',
+      NOTIFY_FROM_EMAIL: 'noreply@eri.edu.in',
+    };
+
+    try {
+      const setupRes = await callCf(env, 'POST', '/api/auth/admin/setup', {
+        body: {
+          phoneNumber: '7319785754',
+          countryCode: '+91',
+          fullName: 'Super Admin CF P3',
+          password: 'CfSuperP3#Password',
+          confirmPassword: 'CfSuperP3#Password',
+          bootstrapKey: 'cf_phase3_bootstrap_key_2026',
+        },
+      });
+      assert.equal(setupRes.status, 201);
+      const { token: superToken, user: superUser } = (await setupRes.json()) as { token: string; user: { role: string } };
+      assert.equal(superUser.role, 'super_admin');
+
+      const stuACreate = await callCf(env, 'POST', '/api/admin/students', {
+        headers: { Authorization: `Bearer ${superToken}` },
+        body: {
+          studentId: 'ERI-CF-P301',
+          rollNo: 'CF-ROLL-01',
+          fullName: 'CF Student One',
+          phoneNumber: '9835209301',
+          countryCode: '+91',
+          email: 'cfstu1@eri.edu.in',
+          branchId: 'sobhan',
+          classId: 'Class 12',
+          batchId: 'Bio-A',
+          board: 'CBSE',
+          subjects: ['Biology', 'Physics'],
+          feeAmount: 4500,
+          paidAmount: 1500,
+        },
+      });
+      assert.equal(stuACreate.status, 201);
+
+      // Duplicate studentId rejected 409
+      const dupRes = await callCf(env, 'POST', '/api/admin/students', {
+        headers: { Authorization: `Bearer ${superToken}` },
+        body: {
+          studentId: 'ERI-CF-P301',
+          fullName: 'Duplicate CF',
+          phoneNumber: '9835209399',
+          email: 'dup@eri.edu.in',
+          branchId: 'sobhan',
+        },
+      });
+      assert.equal(dupRes.status, 409);
+
+      // Student B & C share ambiguous rollNo 'CF-DUP-ROLL'
+      const stuBCreate = await callCf(env, 'POST', '/api/admin/students', {
+        headers: { Authorization: `Bearer ${superToken}` },
+        body: {
+          studentId: 'ERI-CF-P302',
+          rollNo: 'CF-DUP-ROLL',
+          fullName: 'CF Student Two',
+          phoneNumber: '9835209302',
+          email: 'cfstu2@eri.edu.in',
+          branchId: 'allalpatti',
+          classId: 'Class 10',
+          batchId: 'Found-A',
+          feeAmount: 2000,
+          paidAmount: 1000,
+        },
+      });
+      assert.equal(stuBCreate.status, 201);
+      const stuBCreated = (await stuBCreate.json()) as { studentId: string; receiptNo?: string | null };
+
+      assert.equal(
+        (
+          await callCf(env, 'POST', '/api/admin/students', {
+            headers: { Authorization: `Bearer ${superToken}` },
+            body: {
+              studentId: 'ERI-CF-P303',
+              rollNo: 'CF-DUP-ROLL',
+              fullName: 'CF Student Three',
+              phoneNumber: '9835209303',
+              email: 'cfstu3@eri.edu.in',
+              branchId: 'allalpatti',
+            },
+          })
+        ).status,
+        201
+      );
+
+      // Single-use activation token for Student A
+      const issueRes = await callCf(env, 'POST', '/api/admin/students/ERI-CF-P301/activation-token', {
+        headers: { Authorization: `Bearer ${superToken}` },
+      });
+      assert.equal(issueRes.status, 200);
+      const { resetToken } = (await issueRes.json()) as { resetToken: string };
+
+      const completeRes = await callCf(env, 'POST', '/api/auth/password-reset/complete', {
+        body: {
+          resetToken,
+          newPassword: 'CfStudentOne#Password1',
+          confirmPassword: 'CfStudentOne#Password1',
+        },
+      });
+      assert.equal(completeRes.status, 200);
+      // Reuse blocked
+      assert.equal(
+        (
+          await callCf(env, 'POST', '/api/auth/password-reset/complete', {
+            body: { resetToken, newPassword: 'CfStudentOne#Password2', confirmPassword: 'CfStudentOne#Password2' },
+          })
+        ).status,
+        400
+      );
+
+      // Unified logins -> same uid & studentId
+      const lMobile = await callCf(env, 'POST', '/api/auth/student/login', {
+        body: { identifier: '9835209301', countryCode: '+91', password: 'CfStudentOne#Password1' },
+      });
+      const lEmail = await callCf(env, 'POST', '/api/auth/student/login', {
+        body: { identifier: 'cfstu1@eri.edu.in', password: 'CfStudentOne#Password1' },
+      });
+      const lSid = await callCf(env, 'POST', '/api/auth/login', {
+        body: { identifier: 'ERI-CF-P301', password: 'CfStudentOne#Password1', roleHint: 'student' },
+      });
+      const lRoll = await callCf(env, 'POST', '/api/auth/student/login', {
+        body: { identifier: 'CF-ROLL-01', password: 'CfStudentOne#Password1' },
+      });
+      assert.equal(lMobile.status, 200);
+      assert.equal(lEmail.status, 200);
+      assert.equal(lSid.status, 200);
+      assert.equal(lRoll.status, 200);
+
+      const dMob = (await lMobile.json()) as { token: string; user: { uid: string; studentId: string } };
+      const dEmail = (await lEmail.json()) as { user: { uid: string } };
+      const dSid = (await lSid.json()) as { user: { uid: string } };
+      const dRoll = (await lRoll.json()) as { user: { uid: string; studentId: string } };
+      assert.equal(dEmail.user.uid, dMob.user.uid);
+      assert.equal(dSid.user.uid, dMob.user.uid);
+      assert.equal(dRoll.user.uid, dMob.user.uid);
+      assert.equal(dRoll.user.studentId, 'ERI-CF-P301');
+
+      // Activate B via Email OTP, confirm ambiguous shared roll fails
+      await activateCfAccountViaEmailOtp(env, () => capturedEmails, {
+        phoneNumber: '9835209302',
+        email: 'cfstu2@eri.edu.in',
+        password: 'CfStudentTwo#Password1',
+      });
+      assert.equal(
+        (
+          await callCf(env, 'POST', '/api/auth/student/login', {
+            body: { identifier: 'CF-DUP-ROLL', password: 'CfStudentTwo#Password1' },
+          })
+        ).status,
+        401
+      );
+
+      // Student Dashboard returns real DB videos/notes/subjects scoped cleanly
+      await callCf(env, 'POST', '/api/materials', {
+        headers: { Authorization: `Bearer ${superToken}` },
+        body: { title: 'CF Sobhan Bio Notes', subject: 'Biology', classLevel: 'Class 12', branchId: 'sobhan', board: 'CBSE' },
+      });
+      await callCf(env, 'POST', '/api/materials', {
+        headers: { Authorization: `Bearer ${superToken}` },
+        body: { title: 'CF Allalpatti Notes', subject: 'Science', classLevel: 'Class 10', branchId: 'allalpatti', board: 'CBSE' },
+      });
+      await callCf(env, 'POST', '/api/videos', {
+        headers: { Authorization: `Bearer ${superToken}` },
+        body: { title: 'CF Sobhan Bio Video', subject: 'Biology', classLevel: 'Class 12', branchId: 'sobhan', board: 'CBSE' },
+      });
+
+      const dashRes = await callCf(env, 'GET', '/api/student/dashboard', {
+        headers: { Authorization: `Bearer ${dMob.token}` },
+      });
+      assert.equal(dashRes.status, 200);
+      const dashJson = (await dashRes.json()) as {
+        profile: { studentId: string; rollNo: string; subjects: string[] };
+        videoLectures: Array<{ title: string }>;
+        studyNotes: Array<{ title: string }>;
+      };
+      assert.equal(dashJson.profile.studentId, 'ERI-CF-P301');
+      assert.equal(dashJson.profile.rollNo, 'CF-ROLL-01');
+      assert.deepEqual(dashJson.profile.subjects, ['Biology', 'Physics']);
+      assert.ok(dashJson.videoLectures.some((v) => v.title === 'CF Sobhan Bio Video'));
+      assert.ok(dashJson.studyNotes.some((n) => n.title === 'CF Sobhan Bio Notes'));
+      assert.ok(!dashJson.studyNotes.some((n) => n.title === 'CF Allalpatti Notes'));
+
+      // Cross-student & privileged RBAC blocked 403
+      for (const pathCheck of [
+        '/api/admin/students',
+        '/api/admin/analytics',
+        '/api/teacher/students',
+        '/api/student/dashboard?studentId=ERI-CF-P302',
+        '/api/fees/ledger?studentId=ERI-CF-P302',
+      ]) {
+        assert.equal(
+          (await callCf(env, 'GET', pathCheck, { headers: { Authorization: `Bearer ${dMob.token}` } })).status,
+          403
+        );
+      }
+      if (stuBCreated.receiptNo) {
+        assert.equal(
+          (
+            await callCf(env, 'GET', `/api/fees/receipts/${encodeURIComponent(stuBCreated.receiptNo)}`, {
+              headers: { Authorization: `Bearer ${dMob.token}` },
+            })
+          ).status,
+          403
+        );
+      }
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+  });
+});
+
+
 
 
 

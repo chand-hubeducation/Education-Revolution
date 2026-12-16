@@ -1521,35 +1521,14 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
 
       const rawId = String(phoneNumber || identifier || email || '').trim();
       if (!rawId || !password) {
-        return jsonResponse({ error: 'Registered mobile number and password are required.' }, 400);
+        return jsonResponse({ error: 'Registered mobile number, email address, or Student ID and password are required.' }, 400);
       }
 
       const ipAddress = getClientIp(req);
       const userAgent = getUserAgent(req);
       const maskedId = maskIdentifierForLog(rawId);
 
-      let account: AuthAccountRow | null = null;
-      if (rawId.includes('@')) {
-        account = await dbStore.getAccountByEmail(rawId.toLowerCase());
-      } else {
-        try {
-          const normalized = normalizePhoneNumber(countryCode, rawId);
-          account = await dbStore.getAccountByPhone(normalized.e164);
-        } catch {
-          await dbStore.recordLoginHistory({
-            uid: null,
-            identifierMasked: maskedId,
-            role: roleHint || null,
-            eventType: 'LOGIN_FAILED',
-            method: 'password',
-            success: false,
-            ipAddress,
-            userAgent,
-            details: 'Invalid identifier format.',
-          });
-          return jsonResponse({ error: 'Invalid credentials.' }, 401);
-        }
-      }
+      const account = await dbStore.resolveAccountByLoginIdentifier(rawId, countryCode, normalizePhoneNumber);
 
       if (account && account.locked_until && account.locked_until > Date.now()) {
         const retryAfterSec = Math.max(1, Math.ceil((account.locked_until - Date.now()) / 1000));
@@ -2068,18 +2047,27 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
       const limited = await rateLimitOrRespond(req, env, 'student_login', 15, 15 * 60 * 1000);
       if (limited) return limited;
       const dbStore = await requireDb();
-      const { phoneNumber, countryCode = '+91', password, rememberMe } = await readJsonBody<{
-        phoneNumber?: string;
-        countryCode?: string;
-        password?: string;
-        rememberMe?: boolean;
-      }>(req);
+      const { phoneNumber, identifier, email, studentId, rollNo, countryCode = '+91', password, rememberMe } =
+        await readJsonBody<{
+          phoneNumber?: string;
+          identifier?: string;
+          email?: string;
+          studentId?: string;
+          rollNo?: string;
+          countryCode?: string;
+          password?: string;
+          rememberMe?: boolean;
+        }>(req);
 
-      if (!phoneNumber || !password) {
-        return jsonResponse({ error: 'Registered mobile number and password are required.' }, 400);
+      const rawId = String(identifier || phoneNumber || email || studentId || rollNo || '').trim();
+      if (!rawId || !password) {
+        return jsonResponse(
+          { error: 'Registered mobile number, email address, or Student ID/Roll Number and password are required.' },
+          400
+        );
       }
-      const normalized = normalizePhoneNumber(countryCode, phoneNumber);
-      const account = await dbStore.getAccountByPhone(normalized.e164);
+      const maskedId = maskIdentifierForLog(rawId);
+      const account = await dbStore.resolveAccountByLoginIdentifier(rawId, countryCode, normalizePhoneNumber);
 
       if (account && account.locked_until && account.locked_until > Date.now()) {
         const retryAfterSec = Math.max(1, Math.ceil((account.locked_until - Date.now()) / 1000));
@@ -2096,7 +2084,7 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
       if (!account || (account.role !== 'student' && account.role !== 'international_student')) {
         await dbStore.recordLoginHistory({
           uid: account?.uid || null,
-          identifierMasked: maskIdentifierForLog(normalized.e164),
+          identifierMasked: maskedId,
           role: 'student',
           eventType: 'STUDENT_LOGIN_FAILED',
           method: 'password',
@@ -2111,7 +2099,7 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
         return jsonResponse(
           {
             error:
-              'Your account is pending first-time activation. Please verify your Gmail OTP via First-Time Account Activation to create your personal password.',
+              'Your account is pending first-time activation. Please verify your email OTP or use an admin-issued single-use activation link to create your personal password.',
             code: 'ACCOUNT_PENDING_ACTIVATION',
             activationRequired: true,
           },
@@ -2134,7 +2122,7 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
         });
         await dbStore.recordLoginHistory({
           uid: account.uid,
-          identifierMasked: maskIdentifierForLog(normalized.e164),
+          identifierMasked: maskedId,
           role: account.role,
           eventType: 'STUDENT_LOGIN_FAILED',
           method: 'password',
@@ -2188,7 +2176,7 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
       });
       await dbStore.recordLoginHistory({
         uid: freshAccount.uid,
-        identifierMasked: maskIdentifierForLog(normalized.e164),
+        identifierMasked: maskedId,
         role: freshAccount.role,
         eventType: 'STUDENT_LOGIN_SUCCESS',
         method: 'password',
@@ -2208,31 +2196,44 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
       const limited = await rateLimitOrRespond(req, env, 'activate_request_otp', 8, 15 * 60 * 1000);
       if (limited) return limited;
       const dbStore = await requireDb();
-      const { phoneNumber, countryCode = '+91', email } = await readJsonBody<{
+      const { phoneNumber, identifier, studentId, rollNo, countryCode = '+91', email } = await readJsonBody<{
         phoneNumber?: string;
+        identifier?: string;
+        studentId?: string;
+        rollNo?: string;
         countryCode?: string;
         email?: string;
       }>(req);
 
-      if (!phoneNumber?.trim()) {
-        return jsonResponse({ error: 'Registered mobile number is required.' }, 400);
+      const rawId = String(identifier || phoneNumber || studentId || rollNo || email || '').trim();
+      if (!rawId) {
+        return jsonResponse({ error: 'Registered mobile number, email address, or Student ID is required.' }, 400);
       }
       if (!isEmailOtpConfigured(env)) {
         return jsonResponse(
-          { error: 'Email OTP service (Resend) is not configured on this server. Contact the institute administrator.' },
+          {
+            error:
+              'Email OTP service (Resend) is not configured on this server. Request a single-use activation link from the institute administrator.',
+          },
           503
         );
       }
 
-      const normalized = normalizePhoneNumber(countryCode, phoneNumber);
-      const account = await dbStore.getAccountByPhone(normalized.e164);
+      const account = await dbStore.resolveAccountByLoginIdentifier(rawId, countryCode, normalizePhoneNumber);
+      let fallbackKey = rawId.toLowerCase();
+      try {
+        fallbackKey = normalizePhoneNumber(countryCode, rawId).e164;
+      } catch {
+        // Keep raw identifier key
+      }
+      const challengeKey = account?.phone_e164 || account?.email?.toLowerCase() || fallbackKey;
       const otpPurpose =
         account && (account.role === 'teacher' || account.role === 'branch_manager')
           ? 'teacher_activate'
           : 'student_activate';
 
       if (account) {
-        const cooldown = await dbStore.getLatestOtpCooldownRemaining(normalized.e164, otpPurpose);
+        const cooldown = await dbStore.getLatestOtpCooldownRemaining(challengeKey, otpPurpose);
         if (cooldown > 0) {
           return jsonResponse(
             {
@@ -2267,7 +2268,7 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
 
         await dbStore.invalidateAndInsertEmailOtp({
           challenge_id: challengeId,
-          phone_e164: normalized.e164,
+          phone_e164: challengeKey,
           target_uid: account.uid,
           email: account.email,
           ip_hash: ipHash,
@@ -2321,7 +2322,7 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
         expiresInSeconds: 300,
         cooldownSeconds: 60,
         message:
-          'If this mobile number matches a pre-registered account pending activation, a 6-digit OTP has been sent to its registered email address.',
+          'If this account matches a pre-registered profile pending activation, a 6-digit OTP has been sent to its registered email address.',
       });
     }
 
@@ -2329,26 +2330,39 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
       const limited = await rateLimitOrRespond(req, env, 'activate_verify_otp', 12, 15 * 60 * 1000);
       if (limited) return limited;
       const dbStore = await requireDb();
-      const { challengeId, phoneNumber, countryCode = '+91', otpCode } = await readJsonBody<{
-        challengeId?: string;
-        phoneNumber?: string;
-        countryCode?: string;
-        otpCode?: string;
-      }>(req);
+      const { challengeId, phoneNumber, identifier, studentId, rollNo, email, countryCode = '+91', otpCode } =
+        await readJsonBody<{
+          challengeId?: string;
+          phoneNumber?: string;
+          identifier?: string;
+          studentId?: string;
+          rollNo?: string;
+          email?: string;
+          countryCode?: string;
+          otpCode?: string;
+        }>(req);
 
-      if (!challengeId?.trim() || !phoneNumber?.trim() || !otpCode?.trim()) {
-        return jsonResponse({ error: 'Challenge ID, mobile number, and 6-digit OTP code are required.' }, 400);
+      const rawId = String(identifier || phoneNumber || studentId || rollNo || email || '').trim();
+      if (!challengeId?.trim() || !rawId || !otpCode?.trim()) {
+        return jsonResponse({ error: 'Challenge ID, account identifier, and 6-digit OTP code are required.' }, 400);
       }
       if (!/^\d{6}$/.test(otpCode.trim())) {
         return jsonResponse({ error: 'Enter a valid 6-digit verification code.' }, 400);
       }
 
-      const normalized = normalizePhoneNumber(countryCode, phoneNumber);
+      const accResolved = await dbStore.resolveAccountByLoginIdentifier(rawId, countryCode, normalizePhoneNumber);
+      let fallbackKey = rawId.toLowerCase();
+      try {
+        fallbackKey = normalizePhoneNumber(countryCode, rawId).e164;
+      } catch {
+        // Keep raw identifier key
+      }
+      const resolvedKey = accResolved?.phone_e164 || accResolved?.email?.toLowerCase() || fallbackKey;
       const verificationToken = generateResetToken();
 
       const result = await dbStore.verifyEmailOtpChallenge({
         challengeId: challengeId.trim(),
-        phoneE164: normalized.e164,
+        phoneE164: resolvedKey,
         allowedPurposes: ['student_activate', 'teacher_activate'],
         verifyOtpFn: (id, storedHash) => verifyOtpHash(env, id, otpCode.trim(), storedHash),
         verificationToken,
@@ -2372,18 +2386,33 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
       const limited = await rateLimitOrRespond(req, env, 'activate_complete', 10, 15 * 60 * 1000);
       if (limited) return limited;
       const dbStore = await requireDb();
-      const { verificationToken, phoneNumber, countryCode = '+91', password, confirmPassword, rememberMe } =
-        await readJsonBody<{
-          verificationToken?: string;
-          phoneNumber?: string;
-          countryCode?: string;
-          password?: string;
-          confirmPassword?: string;
-          rememberMe?: boolean;
-        }>(req);
+      const {
+        verificationToken,
+        phoneNumber,
+        identifier,
+        studentId,
+        rollNo,
+        email,
+        countryCode = '+91',
+        password,
+        confirmPassword,
+        rememberMe,
+      } = await readJsonBody<{
+        verificationToken?: string;
+        phoneNumber?: string;
+        identifier?: string;
+        studentId?: string;
+        rollNo?: string;
+        email?: string;
+        countryCode?: string;
+        password?: string;
+        confirmPassword?: string;
+        rememberMe?: boolean;
+      }>(req);
 
-      if (!verificationToken?.trim() || !phoneNumber?.trim() || !password) {
-        return jsonResponse({ error: 'Verification token, mobile number, and new password are required.' }, 400);
+      const rawId = String(identifier || phoneNumber || studentId || rollNo || email || '').trim();
+      if (!verificationToken?.trim() || !rawId || !password) {
+        return jsonResponse({ error: 'Verification token, account identifier, and new password are required.' }, 400);
       }
       if (confirmPassword !== undefined && password !== confirmPassword) {
         return jsonResponse({ error: 'Password and Confirm Password must match.' }, 400);
@@ -2393,8 +2422,16 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
         return jsonResponse({ error: strength.message }, 400);
       }
 
-      const normalized = normalizePhoneNumber(countryCode, phoneNumber);
-      const consumed = await dbStore.consumeVerificationToken(verificationToken.trim(), normalized.e164, [
+      const accResolved = await dbStore.resolveAccountByLoginIdentifier(rawId, countryCode, normalizePhoneNumber);
+      let fallbackKey = rawId.toLowerCase();
+      try {
+        fallbackKey = normalizePhoneNumber(countryCode, rawId).e164;
+      } catch {
+        // Keep raw identifier key
+      }
+      const resolvedKey = accResolved?.phone_e164 || accResolved?.email?.toLowerCase() || fallbackKey;
+
+      const consumed = await dbStore.consumeVerificationToken(verificationToken.trim(), resolvedKey, [
         'student_activate',
         'teacher_activate',
       ]);
@@ -2404,7 +2441,7 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
 
       const account =
         (consumed.target_uid ? await dbStore.getAccountByUid(consumed.target_uid) : null) ||
-        (await dbStore.getAccountByPhone(normalized.e164));
+        accResolved;
       if (
         !account ||
         account.activation_status !== 'pending_activation' ||
@@ -2506,16 +2543,18 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
       const limited = await rateLimitOrRespond(req, env, 'forgot_pwd_request_otp', 8, 15 * 60 * 1000);
       if (limited) return limited;
       const dbStore = await requireDb();
-      const { phoneNumber, countryCode = '+91', email, identifier } = await readJsonBody<{
+      const { phoneNumber, countryCode = '+91', email, identifier, studentId, rollNo } = await readJsonBody<{
         phoneNumber?: string;
         countryCode?: string;
         email?: string;
         identifier?: string;
+        studentId?: string;
+        rollNo?: string;
       }>(req);
 
-      const rawId = String(phoneNumber || identifier || email || '').trim();
+      const rawId = String(phoneNumber || identifier || studentId || rollNo || email || '').trim();
       if (!rawId) {
-        return jsonResponse({ error: 'Enter your registered mobile number or email address.' }, 400);
+        return jsonResponse({ error: 'Enter your registered mobile number, email address, or Student ID.' }, 400);
       }
       if (!isEmailOtpConfigured(env)) {
         return jsonResponse(
@@ -2524,15 +2563,14 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
         );
       }
 
-      let account: AuthAccountRow | null = null;
-      if (rawId.includes('@')) {
-        account = await dbStore.getAccountByEmail(rawId.toLowerCase());
-      } else {
-        const normalized = normalizePhoneNumber(countryCode, rawId);
-        account = await dbStore.getAccountByPhone(normalized.e164);
+      const account = await dbStore.resolveAccountByLoginIdentifier(rawId, countryCode, normalizePhoneNumber);
+      let fallbackKey = rawId.toLowerCase();
+      try {
+        fallbackKey = normalizePhoneNumber(countryCode, rawId).e164;
+      } catch {
+        // Keep raw identifier key
       }
-
-      const challengeKey = account?.phone_e164 || (rawId.includes('@') ? rawId.toLowerCase() : rawId);
+      const challengeKey = account?.phone_e164 || account?.email?.toLowerCase() || fallbackKey;
       if (account) {
         const cooldown = await dbStore.getLatestOtpCooldownRemaining(challengeKey, 'forgot_password');
         if (cooldown > 0) {
@@ -2632,31 +2670,34 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
       const limited = await rateLimitOrRespond(req, env, 'forgot_pwd_verify_otp', 12, 15 * 60 * 1000);
       if (limited) return limited;
       const dbStore = await requireDb();
-      const { challengeId, phoneNumber, countryCode = '+91', email, identifier, otpCode } = await readJsonBody<{
-        challengeId?: string;
-        phoneNumber?: string;
-        countryCode?: string;
-        email?: string;
-        identifier?: string;
-        otpCode?: string;
-      }>(req);
+      const { challengeId, phoneNumber, countryCode = '+91', email, identifier, studentId, rollNo, otpCode } =
+        await readJsonBody<{
+          challengeId?: string;
+          phoneNumber?: string;
+          countryCode?: string;
+          email?: string;
+          identifier?: string;
+          studentId?: string;
+          rollNo?: string;
+          otpCode?: string;
+        }>(req);
 
-      const rawId = String(phoneNumber || identifier || email || '').trim();
+      const rawId = String(phoneNumber || identifier || studentId || rollNo || email || '').trim();
       if (!challengeId?.trim() || !rawId || !otpCode?.trim()) {
-        return jsonResponse({ error: 'Challenge ID, mobile number or email, and 6-digit OTP code are required.' }, 400);
+        return jsonResponse({ error: 'Challenge ID, account identifier, and 6-digit OTP code are required.' }, 400);
       }
       if (!/^\d{6}$/.test(otpCode.trim())) {
         return jsonResponse({ error: 'Enter a valid 6-digit verification code.' }, 400);
       }
 
-      let resolvedKey = rawId.toLowerCase();
-      if (!rawId.includes('@')) {
-        const normalized = normalizePhoneNumber(countryCode, rawId);
-        resolvedKey = normalized.e164;
-      } else {
-        const accByEmail = await dbStore.getAccountByEmail(rawId.toLowerCase());
-        if (accByEmail?.phone_e164) resolvedKey = accByEmail.phone_e164;
+      const accResolved = await dbStore.resolveAccountByLoginIdentifier(rawId, countryCode, normalizePhoneNumber);
+      let fallbackKey = rawId.toLowerCase();
+      try {
+        fallbackKey = normalizePhoneNumber(countryCode, rawId).e164;
+      } catch {
+        // Keep raw identifier key
       }
+      const resolvedKey = accResolved?.phone_e164 || accResolved?.email?.toLowerCase() || fallbackKey;
 
       const resetToken = generateResetToken();
       const result = await dbStore.verifyEmailOtpChallenge({
@@ -2682,18 +2723,20 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
       const limited = await rateLimitOrRespond(req, env, 'forgot_pwd_reset', 10, 15 * 60 * 1000);
       if (limited) return limited;
       const dbStore = await requireDb();
-      const { resetToken, phoneNumber, countryCode = '+91', email, identifier, newPassword, confirmPassword } =
+      const { resetToken, phoneNumber, countryCode = '+91', email, identifier, studentId, rollNo, newPassword, confirmPassword } =
         await readJsonBody<{
           resetToken?: string;
           phoneNumber?: string;
           countryCode?: string;
           email?: string;
           identifier?: string;
+          studentId?: string;
+          rollNo?: string;
           newPassword?: string;
           confirmPassword?: string;
         }>(req);
 
-      const rawId = String(phoneNumber || identifier || email || '').trim();
+      const rawId = String(phoneNumber || identifier || studentId || rollNo || email || '').trim();
       if (!resetToken?.trim() || !rawId || !newPassword) {
         return jsonResponse({ error: 'Reset token, account identifier, and new password are required.' }, 400);
       }
@@ -2705,14 +2748,14 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
         return jsonResponse({ error: strength.message }, 400);
       }
 
-      let resolvedKey = rawId.toLowerCase();
-      if (!rawId.includes('@')) {
-        const normalized = normalizePhoneNumber(countryCode, rawId);
-        resolvedKey = normalized.e164;
-      } else {
-        const accByEmail = await dbStore.getAccountByEmail(rawId.toLowerCase());
-        if (accByEmail?.phone_e164) resolvedKey = accByEmail.phone_e164;
+      const accResolved = await dbStore.resolveAccountByLoginIdentifier(rawId, countryCode, normalizePhoneNumber);
+      let fallbackKey = rawId.toLowerCase();
+      try {
+        fallbackKey = normalizePhoneNumber(countryCode, rawId).e164;
+      } catch {
+        // Keep raw identifier key
       }
+      const resolvedKey = accResolved?.phone_e164 || accResolved?.email?.toLowerCase() || fallbackKey;
 
       const consumed = await dbStore.consumeVerificationToken(resetToken.trim(), resolvedKey, 'forgot_password');
       if (!consumed) {
@@ -2924,22 +2967,7 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
         return jsonResponse({ error: 'Enter your registered mobile number, email address, or Student ID.' }, 400);
       }
 
-      let target: AuthAccountRow | null = null;
-      if (raw.includes('@')) {
-        target = await dbStore.getAccountByEmail(raw.toLowerCase());
-      } else if (/^ERI-/i.test(raw)) {
-        target = await dbStore.db
-          .prepare('SELECT * FROM auth_accounts WHERE LOWER(student_id) = LOWER(?)')
-          .bind(raw)
-          .first<AuthAccountRow>();
-      } else {
-        try {
-          const normalized = normalizePhoneNumber(countryCode, raw);
-          target = await dbStore.getAccountByPhone(normalized.e164);
-        } catch {
-          target = null;
-        }
-      }
+      const target = await dbStore.resolveAccountByLoginIdentifier(raw, countryCode, normalizePhoneNumber);
 
       if (
         target &&
@@ -3042,14 +3070,17 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
       const newHash = await hashPasswordPbkdf2(newPassword);
       const now = dbStore.nowIso();
 
-      await dbStore.db.batch([
+      const batchStmts = [
         dbStore.db
           .prepare(
             `UPDATE auth_accounts
-             SET password_hash = ?, password_updated_at = ?, failed_login_attempts = 0, last_failed_login_at = NULL, locked_until = NULL, token_version = token_version + 1, updated_at = ?
+             SET password_hash = ?, activation_status = 'active', activated_at = COALESCE(activated_at, ?),
+                 phone_verified = 1, password_updated_at = ?, must_change_password = 0,
+                 failed_login_attempts = 0, last_failed_login_at = NULL, locked_until = NULL,
+                 token_version = token_version + 1, updated_at = ?
              WHERE uid = ?`
           )
-          .bind(newHash, now, now, account.uid),
+          .bind(newHash, now, now, now, account.uid),
         dbStore.db
           .prepare(
             `UPDATE password_reset_requests
@@ -3057,7 +3088,20 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
              WHERE request_id = ?`
           )
           .bind(now, now, resetReq.request_id),
-      ]);
+      ];
+      if (account.student_id) {
+        batchStmts.push(
+          dbStore.db
+            .prepare(
+              `UPDATE students
+               SET activation_status = 'active', activated_at = COALESCE(activated_at, ?),
+                   phone_verified = 1, updated_at = ?
+               WHERE student_id = ?`
+            )
+            .bind(now, now, account.student_id)
+        );
+      }
+      await dbStore.db.batch(batchStmts);
 
       await dbStore.writeAuditLog({
         actorUid: account.uid,
@@ -4362,6 +4406,8 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
       const phoneRaw = body.phoneNumber ? String(body.phoneNumber).trim() : '';
       const countryCode = String(body.countryCode || '+91');
       const requestedAdmNo = body.admissionNumber ? String(body.admissionNumber).trim().toUpperCase().slice(0, 48) : '';
+      const requestedStudentId = body.studentId ? String(body.studentId).trim().toUpperCase().slice(0, 48) : '';
+      const requestedRollNo = body.rollNo ? String(body.rollNo).trim().toUpperCase().slice(0, 48) : '';
       const requestedBranch = toSafeBranch(body.branchId ? String(body.branchId) : auth.ctx.branchId);
       const branchId = auth.ctx.role === 'branch_manager' ? auth.ctx.branchId : requestedBranch;
       const classId = String(body.classId || 'Class 10').trim().slice(0, 40);
@@ -4403,6 +4449,12 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
           400
         );
       }
+      if (requestedStudentId && !/^[A-Z0-9_-]{4,48}$/.test(requestedStudentId)) {
+        return jsonResponse(
+          { error: 'Student ID must be 4–48 characters (letters, digits, hyphens, or underscores).' },
+          400
+        );
+      }
 
       const norm = normalizePhoneNumber(countryCode, phoneRaw);
       const normalizedPhone = { e164: norm.e164, countryCode: norm.countryCode };
@@ -4415,6 +4467,9 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
       }
       if (requestedAdmNo && (await dbStore.isAdmissionNumberTaken(requestedAdmNo))) {
         return jsonResponse({ error: 'This admission number is already assigned to another student.' }, 409);
+      }
+      if (requestedStudentId && (await dbStore.isStudentIdTaken(requestedStudentId))) {
+        return jsonResponse({ error: 'This Student ID is already assigned to another student.' }, 409);
       }
 
       let batchCapacityWarning: string | null = null;
@@ -4446,8 +4501,9 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
       const feeStatus: 'Paid' | 'Partial' | 'Unpaid' =
         dueFee === 0 ? 'Paid' : clampedPaid > 0 ? 'Partial' : 'Unpaid';
 
-      const studentId = await dbStore.generateStudentId();
+      const studentId = requestedStudentId || (await dbStore.generateStudentId());
       const admissionNumber = requestedAdmNo || (await dbStore.generateAdmissionNumber());
+      const rollNo = requestedRollNo || admissionNumber;
       const uid = dbStore.generateId('stu_u');
       const applicationId = dbStore.generateId('app');
       const now = dbStore.nowIso();
@@ -4509,7 +4565,7 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
             studentId,
             admissionNumber,
             uid,
-            admissionNumber,
+            rollNo,
             fullName.slice(0, 120),
             normalizedPhone.e164,
             normalizedPhone.countryCode,
@@ -4697,6 +4753,7 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
         country,
         board,
         subjects,
+        rollNo,
         archived,
       } = await readJsonBody<{
         branchId?: string;
@@ -4718,6 +4775,7 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
         country?: string;
         board?: string;
         subjects?: string[];
+        rollNo?: string;
         archived?: boolean;
       }>(req);
 
@@ -4775,6 +4833,7 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
                  country = COALESCE(?, country),
                  board = COALESCE(?, board),
                  subjects_json = COALESCE(?, subjects_json),
+                 roll_no = COALESCE(?, roll_no),
                  admission_status = ?,
                  account_status = ?,
                  archived = ?,
@@ -4800,6 +4859,7 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
             country ? country.slice(0, 80) : null,
             board ? board.slice(0, 60) : null,
             subjectsJson,
+            rollNo ? rollNo.trim().toUpperCase().slice(0, 48) : null,
             nextAdmissionStatus,
             nextAccountStatus,
             nextArchived,
@@ -4874,6 +4934,72 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
         accountStatus: nextAccountStatus,
         archived: Boolean(nextArchived),
         batchCapacityWarning,
+      });
+    }
+
+    const stuActivationMatch = path.match(/^\/api\/admin\/students\/([^/]+)\/activation-token$/);
+    if (method === 'POST' && stuActivationMatch) {
+      const auth = await requireAdminOrManager();
+      if (auth instanceof Response) return auth;
+      const dbStore = await requireDb();
+      const id = decodeURIComponent(stuActivationMatch[1]);
+      const stu = await dbStore.db
+        .prepare('SELECT student_id, uid, branch_id, full_name, archived FROM students WHERE student_id = ?')
+        .bind(id)
+        .first<{ student_id: string; uid: string | null; branch_id: ServerBranchId; full_name: string; archived?: number }>();
+      if (!stu) {
+        return jsonResponse({ error: 'Student record not found.' }, 404);
+      }
+      const scope = auth.ctx.role === 'branch_manager' ? auth.ctx.branchId : auth.ctx.branchScope;
+      if (scope !== 'all' && scope !== 'none' && stu.branch_id !== scope) {
+        return jsonResponse({ error: 'Cross-branch student activation token access denied.' }, 403);
+      }
+      const account = stu.uid ? await dbStore.getAccountByUid(stu.uid) : null;
+      if (!account || isAnyAdminRole(account.role)) {
+        return jsonResponse({ error: 'Student login account is not eligible for activation token issuance.' }, 403);
+      }
+      if (
+        Number(stu.archived || 0) === 1 ||
+        account.account_status === 'suspended' ||
+        account.admission_status === 'Inactive' ||
+        account.admission_status === 'Rejected'
+      ) {
+        return jsonResponse(
+          { error: 'Cannot issue an activation or setup link for a suspended, inactive, archived, or rejected student.' },
+          403
+        );
+      }
+
+      const rawToken = generateResetToken();
+      const tokenHash = await sha256Hex(rawToken);
+      const expiresAt = Date.now() + 30 * 60 * 1000;
+      const resetReq = await dbStore.createPasswordResetRequest({
+        targetUid: account.uid,
+        requestedRole: account.role,
+        identifierSubmitted: stu.student_id,
+        verificationNote: 'Admin-issued single-use first-time activation / setup token',
+        status: 'token_issued',
+        tokenHash,
+        tokenExpiresAt: expiresAt,
+        approvedByUid: auth.ctx.uid,
+      });
+
+      await dbStore.writeAuditLog({
+        actorUid: auth.ctx.uid,
+        actorRole: auth.ctx.role,
+        action: 'STUDENT_ACTIVATION_TOKEN_ISSUED',
+        targetPath: `students/${id}`,
+        branchId: stu.branch_id,
+        details: `Issued single-use 30-min activation/setup token for ${stu.full_name} (${id}).`,
+      });
+
+      return jsonResponse({
+        issued: true,
+        requestId: resetReq.request_id,
+        studentId: id,
+        resetToken: rawToken,
+        activationPath: `/#/login?resetToken=${encodeURIComponent(rawToken)}`,
+        expiresAt,
       });
     }
 

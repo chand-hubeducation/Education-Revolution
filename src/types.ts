@@ -1229,6 +1229,36 @@ export interface StudentDashboardPayload {
     author: string;
     pinned: boolean;
   }>;
+  videoLectures?: Array<{
+    videoId: string;
+    title: string;
+    subject: string;
+    classLevel: string;
+    board: string;
+    duration: string;
+    teacherName: string;
+    batchId: string;
+    videoUrl: string;
+    thumbnailUrl?: string;
+    publishedAt: string;
+  }>;
+  studyNotes?: Array<{
+    materialId: string;
+    title: string;
+    subject: string;
+    classLevel: string;
+    board: string;
+    materialType: string;
+    chapter: string;
+    pages: number;
+    batchId: string;
+    fileUrl: string;
+    publishedAt: string;
+  }>;
+  notifications?: {
+    unreadCount: number;
+    items: InAppNotificationRecord[];
+  };
   resourceCounts: {
     materialsCount: number;
     videosCount: number;
