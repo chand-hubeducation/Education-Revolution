@@ -63,7 +63,7 @@ export interface PagesEventContext<E = CloudflareEnv> {
   next?: () => Promise<Response>;
 }
 
-export type ServerRole = 'admin' | 'branch_manager' | 'teacher' | 'student' | 'international_student';
+export type ServerRole = 'super_admin' | 'admin' | 'branch_manager' | 'teacher' | 'student' | 'international_student';
 export type ServerBranchId = 'sobhan' | 'allalpatti' | 'online-global';
 export type ServerBranchScope = 'all' | ServerBranchId | 'none';
 export type AdmissionStatusValue =
@@ -214,3 +214,18 @@ export interface IntegrationHealthServiceCheck {
   detail?: string;
   latencyMs?: number;
 }
+
+export interface LoginHistoryRow {
+  event_id: string;
+  uid: string | null;
+  identifier_masked: string | null;
+  role: string | null;
+  event_type: string;
+  method: string;
+  success: number;
+  ip_address: string | null;
+  user_agent: string | null;
+  details: string | null;
+  created_at: string;
+}
+

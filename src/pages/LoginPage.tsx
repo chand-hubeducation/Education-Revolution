@@ -12,6 +12,7 @@ import { auth } from '../services/firebase';
 import {
   completeAccountActivation,
   completePasswordResetApi,
+  emergencyRecoverAdminApi,
   fetchAdminStatus,
   loginAdminWithMobile,
   loginIndianStudent,
@@ -27,6 +28,7 @@ import {
   verifyAccountActivationOtp,
   verifyForgotPasswordOtp,
 } from '../services/apiService';
+import { parseRouteFromUrl } from '../utils/routing';
 import { CurriculumType } from '../types';
 
 type RoleTab = 'student' | 'teacher' | 'admin';
@@ -61,12 +63,15 @@ const INTL_COUNTRIES: Array<{ name: string; code: string }> = [
   { name: 'Australia', code: '+61' },
 ];
 
-function extractResetTokenFromHash(): string {
-  const hash = typeof window !== 'undefined' ? window.location.hash : '';
-  const qIndex = hash.indexOf('?');
-  if (qIndex === -1) return '';
-  const params = new URLSearchParams(hash.slice(qIndex + 1));
-  return params.get('resetToken')?.trim() || '';
+function extractResetTokenFromLocation(): string {
+  if (typeof window === 'undefined') return '';
+  return parseRouteFromUrl(window.location.pathname, window.location.hash, window.location.search).resetToken || '';
+}
+
+function extractInitialRoleTab(): RoleTab {
+  if (typeof window === 'undefined') return 'student';
+  const parsed = parseRouteFromUrl(window.location.pathname, window.location.hash, window.location.search);
+  return parsed.loginPortalHint || 'student';
 }
 
 function getApiErrorCode(err: unknown): string {
@@ -112,7 +117,7 @@ export const LoginPage: React.FC = () => {
     setStudentCurriculum,
   } = useApp();
 
-  const [roleTab, setRoleTab] = useState<RoleTab>('student');
+  const [roleTab, setRoleTab] = useState<RoleTab>(extractInitialRoleTab);
   const [busy, setBusy] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [infoNotice, setInfoNotice] = useState<string | null>(null);
@@ -173,9 +178,9 @@ export const LoginPage: React.FC = () => {
   const [recoveryNote, setRecoveryNote] = useState('');
   const [recoverySubmittedMsg, setRecoverySubmittedMsg] = useState<string | null>(null);
 
-  const [resetTokenInput, setResetTokenInput] = useState<string>(extractResetTokenFromHash);
+  const [resetTokenInput, setResetTokenInput] = useState<string>(extractResetTokenFromLocation);
   const [showTokenCompletePanel, setShowTokenCompletePanel] = useState<boolean>(() =>
-    Boolean(extractResetTokenFromHash())
+    Boolean(extractResetTokenFromLocation())
   );
   const [tokenNewPassword, setTokenNewPassword] = useState('');
   const [tokenConfirmPassword, setTokenConfirmPassword] = useState('');
@@ -223,6 +228,12 @@ export const LoginPage: React.FC = () => {
   const [adminSetupCooldown, setAdminSetupCooldown] = useState(0);
   const [adminBootstrapKey, setAdminBootstrapKey] = useState('');
   const [adminUseKeyMode, setAdminUseKeyMode] = useState(false);
+  const [adminRecoveryMethod, setAdminRecoveryMethod] = useState<'email_otp' | 'emergency_key'>('email_otp');
+  const [emergencyIdentifier, setEmergencyIdentifier] = useState('educationrevolution90@gmail.com');
+  const [emergencyBootstrapKey, setEmergencyBootstrapKey] = useState('');
+  const [emergencyNewPassword, setEmergencyNewPassword] = useState('');
+  const [emergencyConfirmPassword, setEmergencyConfirmPassword] = useState('');
+  const [showEmergencyPassword, setShowEmergencyPassword] = useState(false);
 
   useEffect(() => {
     if (activateCooldown <= 0) return;
@@ -265,17 +276,24 @@ export const LoginPage: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    const syncTokenFromHash = () => {
-      const tok = extractResetTokenFromHash();
-      if (tok) {
-        setResetTokenInput(tok);
+    const syncFromLocation = () => {
+      const parsed = parseRouteFromUrl(window.location.pathname, window.location.hash, window.location.search);
+      if (parsed.loginPortalHint) {
+        setRoleTab(parsed.loginPortalHint);
+      }
+      if (parsed.resetToken) {
+        setResetTokenInput(parsed.resetToken);
         setShowTokenCompletePanel(true);
         setAuthError(null);
         setInfoNotice('One-time password setup link detected. Choose your new strong password below.');
       }
     };
-    window.addEventListener('hashchange', syncTokenFromHash);
-    return () => window.removeEventListener('hashchange', syncTokenFromHash);
+    window.addEventListener('popstate', syncFromLocation);
+    window.addEventListener('hashchange', syncFromLocation);
+    return () => {
+      window.removeEventListener('popstate', syncFromLocation);
+      window.removeEventListener('hashchange', syncFromLocation);
+    };
   }, []);
 
   const clearFeedback = () => {
@@ -328,7 +346,15 @@ export const LoginPage: React.FC = () => {
       });
       completeSignIn(profile, `Signed in as ${profile.displayName} (${profile.role.replace('_', ' ')})`);
     } catch (err) {
-      setAuthError(formatAuthError(err));
+      const code = getApiErrorCode(err);
+      if (code === 'ADMIN_SETUP_REQUIRED') {
+        setRoleTab('admin');
+        setInfoNotice(
+          'Google identity verified for educationrevolution90@gmail.com. Complete initial Super Admin password setup below.'
+        );
+      } else {
+        setAuthError(formatAuthError(err));
+      }
     } finally {
       setBusy(false);
     }
@@ -623,8 +649,9 @@ export const LoginPage: React.FC = () => {
       setTokenConfirmPassword('');
       setResetTokenInput('');
       setShowTokenCompletePanel(false);
-      window.location.hash = '#/login';
+      navigate('login', { replace: true });
       if (res.role === 'teacher') setRoleTab('teacher');
+      else if (res.role === 'super_admin' || res.role === 'admin' || res.role === 'branch_manager') setRoleTab('admin');
       else setRoleTab('student');
       setInfoNotice(res.message);
       showToast(res.message);
@@ -844,7 +871,12 @@ export const LoginPage: React.FC = () => {
             password: adminPassword,
             rememberMe,
           });
-      const roleLabel = res.user.role === 'branch_manager' ? 'Branch Manager' : 'Super Admin';
+      const roleLabel =
+        res.user.role === 'branch_manager'
+          ? 'Branch Manager'
+          : res.user.role === 'super_admin'
+          ? 'Super Admin'
+          : 'Administrator';
       completeSignIn(res.user, `Signed in as ${res.user.displayName} (${roleLabel})`);
     } catch (err) {
       const code = getApiErrorCode(err);
@@ -858,10 +890,53 @@ export const LoginPage: React.FC = () => {
     }
   };
 
+  const handleAdminEmergencyRecover = async (e: React.FormEvent) => {
+    e.preventDefault();
+    clearFeedback();
+    if (!emergencyIdentifier.trim() || !emergencyBootstrapKey.trim()) {
+      setAuthError('Enter your registered Super Admin email/mobile and server ADMIN_BOOTSTRAP_KEY.');
+      return;
+    }
+    const strength = evaluatePasswordStrength(emergencyNewPassword);
+    if (!strength.valid) {
+      setAuthError(
+        'New Super Admin password must be 8+ characters with uppercase, lowercase, a number, and a special character.'
+      );
+      return;
+    }
+    if (emergencyNewPassword !== emergencyConfirmPassword) {
+      setAuthError('New password and Confirm Password do not match.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const res = await emergencyRecoverAdminApi({
+        identifier: emergencyIdentifier.trim(),
+        countryCode: '+91',
+        bootstrapKey: emergencyBootstrapKey.trim(),
+        newPassword: emergencyNewPassword,
+        confirmPassword: emergencyConfirmPassword,
+      });
+      setEmergencyBootstrapKey('');
+      setEmergencyNewPassword('');
+      setEmergencyConfirmPassword('');
+      setAdminPassword('');
+      setAdminMode('signin');
+      setAdminRecoveryMethod('email_otp');
+      setInfoNotice(res.message || 'Super Admin password recovered. Sign in with your new password.');
+      showToast('Emergency recovery complete! All prior Super Admin sessions revoked.');
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : 'Emergency Super Admin recovery failed.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const activatePwStrength = evaluatePasswordStrength(activatePassword);
   const forgotPwStrength = evaluatePasswordStrength(forgotNewPassword);
   const intlPwStrength = evaluatePasswordStrength(intlPassword);
   const adminPwStrength = evaluatePasswordStrength(adminPassword);
+  const emergencyPwStrength = evaluatePasswordStrength(emergencyNewPassword);
   const tokenPwStrength = evaluatePasswordStrength(tokenNewPassword);
 
   return (
@@ -1072,7 +1147,7 @@ export const LoginPage: React.FC = () => {
                   onClick={() => {
                     setShowTokenCompletePanel(false);
                     setResetTokenInput('');
-                    window.location.hash = '#/login';
+                    navigate('login', { replace: true });
                   }}
                   className="text-light-outline hover:text-light-primary cursor-pointer"
                   aria-label="Close password setup panel"
@@ -2523,7 +2598,7 @@ export const LoginPage: React.FC = () => {
                     }}
                     className="text-[11px] font-label font-semibold text-light-secondary hover:underline shrink-0 cursor-pointer"
                   >
-                    {adminMode === 'signin' ? 'Forgot Password (Gmail OTP)' : 'Back to Sign In'}
+                    {adminMode === 'signin' ? 'Forgot Password / Recovery' : 'Back to Sign In'}
                   </button>
                 )}
               </div>
@@ -2721,107 +2796,228 @@ export const LoginPage: React.FC = () => {
                 </form>
               ) : (
                 <div className="space-y-3 text-xs">
-                  <div className="rounded-lg bg-light-surface-container-low border border-light-outline-variant/60 p-3 space-y-1">
-                    <p className="font-title font-bold text-light-primary">
-                      Administrator Recovery via Registered Gmail OTP
-                    </p>
-                    <p className="text-[11px] text-light-on-surface-variant">
-                      SMS OTP recovery is disabled. Request a 6-digit recovery code sent strictly to your verified
-                      administrator Gmail address (<span className="font-mono">educationrevolution90@gmail.com</span> or
-                      Branch Manager email).
-                    </p>
+                  <div className="grid grid-cols-2 gap-1.5 p-1 rounded-lg bg-light-surface-container">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAdminRecoveryMethod('email_otp');
+                        setForgotStep(1);
+                        clearFeedback();
+                      }}
+                      className={`min-h-[36px] rounded-md font-label font-semibold cursor-pointer ${
+                        adminRecoveryMethod === 'email_otp'
+                          ? 'bg-light-primary text-light-on-primary'
+                          : 'text-light-on-surface-variant'
+                      }`}
+                    >
+                      Gmail OTP Recovery
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAdminRecoveryMethod('emergency_key');
+                        clearFeedback();
+                      }}
+                      className={`min-h-[36px] rounded-md font-label font-semibold cursor-pointer ${
+                        adminRecoveryMethod === 'emergency_key'
+                          ? 'bg-light-primary text-light-on-primary'
+                          : 'text-light-on-surface-variant'
+                      }`}
+                    >
+                      Emergency Bootstrap Key
+                    </button>
                   </div>
 
-                  {forgotStep === 1 && (
-                    <form onSubmit={handleRequestForgotOtp} className="space-y-3">
-                      <input
-                        type="text"
-                        value={forgotIdentifier}
-                        onChange={(e) => setForgotIdentifier(e.target.value)}
-                        placeholder="7319785754 or educationrevolution90@gmail.com"
-                        className="w-full min-h-[44px] px-3 rounded-lg border border-light-outline-variant bg-light-surface text-sm font-mono"
-                      />
-                      <button
-                        type="submit"
-                        disabled={busy}
-                        className="w-full min-h-[44px] rounded-lg bg-light-primary text-light-on-primary font-label font-bold hover:bg-light-secondary cursor-pointer"
-                      >
-                        {busy ? 'Sending Gmail OTP...' : 'Send 6-Digit Admin Recovery OTP →'}
-                      </button>
-                    </form>
-                  )}
-
-                  {forgotStep === 2 && (
-                    <form onSubmit={handleVerifyForgotOtp} className="space-y-3">
-                      <div className="rounded-lg bg-light-surface-container-low border border-light-outline-variant/60 p-2.5 flex items-center justify-between">
-                        <span>
-                          Sent to{' '}
-                          <strong className="font-mono text-light-primary">
-                            {forgotMaskedEmail || 'registered email'}
-                          </strong>
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => setForgotStep(1)}
-                          className="text-light-secondary font-semibold hover:underline cursor-pointer"
-                        >
-                          Back
-                        </button>
+                  {adminRecoveryMethod === 'email_otp' ? (
+                    <>
+                      <div className="rounded-lg bg-light-surface-container-low border border-light-outline-variant/60 p-3 space-y-1">
+                        <p className="font-title font-bold text-light-primary">
+                          Administrator Recovery via Registered Gmail OTP
+                        </p>
+                        <p className="text-[11px] text-light-on-surface-variant">
+                          Paid SMS OTP is disabled. Request a 6-digit recovery code sent strictly to your verified
+                          administrator Gmail address (<span className="font-mono">educationrevolution90@gmail.com</span>{' '}
+                          or staff email).
+                        </p>
                       </div>
-                      <input
-                        type="text"
-                        inputMode="numeric"
-                        maxLength={6}
-                        value={forgotOtp}
-                        onChange={(e) => setForgotOtp(e.target.value.replace(/\D/g, ''))}
-                        placeholder="Enter 6-digit OTP"
-                        className="w-full min-h-[46px] px-3 rounded-lg border border-light-outline-variant bg-light-surface font-mono text-lg tracking-[0.35em] text-center"
-                      />
-                      <div className="flex justify-end">
-                        <button
-                          type="button"
-                          disabled={busy || forgotCooldown > 0}
-                          onClick={(e) => void handleRequestForgotOtp(e)}
-                          className="font-semibold text-light-secondary hover:underline disabled:opacity-50 cursor-pointer"
-                        >
-                          {forgotCooldown > 0 ? `Resend OTP in ${forgotCooldown}s` : 'Resend OTP'}
-                        </button>
+
+                      {forgotStep === 1 && (
+                        <form onSubmit={handleRequestForgotOtp} className="space-y-3">
+                          <input
+                            type="text"
+                            value={forgotIdentifier}
+                            onChange={(e) => setForgotIdentifier(e.target.value)}
+                            placeholder="7319785754 or educationrevolution90@gmail.com"
+                            className="w-full min-h-[44px] px-3 rounded-lg border border-light-outline-variant bg-light-surface text-sm font-mono"
+                          />
+                          <button
+                            type="submit"
+                            disabled={busy}
+                            className="w-full min-h-[44px] rounded-lg bg-light-primary text-light-on-primary font-label font-bold hover:bg-light-secondary cursor-pointer"
+                          >
+                            {busy ? 'Sending Gmail OTP...' : 'Send 6-Digit Admin Recovery OTP →'}
+                          </button>
+                        </form>
+                      )}
+
+                      {forgotStep === 2 && (
+                        <form onSubmit={handleVerifyForgotOtp} className="space-y-3">
+                          <div className="rounded-lg bg-light-surface-container-low border border-light-outline-variant/60 p-2.5 flex items-center justify-between">
+                            <span>
+                              Sent to{' '}
+                              <strong className="font-mono text-light-primary">
+                                {forgotMaskedEmail || 'registered email'}
+                              </strong>
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setForgotStep(1)}
+                              className="text-light-secondary font-semibold hover:underline cursor-pointer"
+                            >
+                              Back
+                            </button>
+                          </div>
+                          <input
+                            type="text"
+                            inputMode="numeric"
+                            maxLength={6}
+                            value={forgotOtp}
+                            onChange={(e) => setForgotOtp(e.target.value.replace(/\D/g, ''))}
+                            placeholder="Enter 6-digit OTP"
+                            className="w-full min-h-[46px] px-3 rounded-lg border border-light-outline-variant bg-light-surface font-mono text-lg tracking-[0.35em] text-center"
+                          />
+                          <div className="flex justify-end">
+                            <button
+                              type="button"
+                              disabled={busy || forgotCooldown > 0}
+                              onClick={(e) => void handleRequestForgotOtp(e)}
+                              className="font-semibold text-light-secondary hover:underline disabled:opacity-50 cursor-pointer"
+                            >
+                              {forgotCooldown > 0 ? `Resend OTP in ${forgotCooldown}s` : 'Resend OTP'}
+                            </button>
+                          </div>
+                          <button
+                            type="submit"
+                            disabled={busy}
+                            className="w-full min-h-[44px] rounded-lg bg-light-primary text-light-on-primary font-label font-bold hover:bg-light-secondary cursor-pointer"
+                          >
+                            {busy ? 'Verifying...' : 'Verify Admin OTP →'}
+                          </button>
+                        </form>
+                      )}
+
+                      {forgotStep === 3 && (
+                        <form onSubmit={handleCompleteForgotReset} className="space-y-3">
+                          <input
+                            type={showForgotPassword ? 'text' : 'password'}
+                            value={forgotNewPassword}
+                            onChange={(e) => setForgotNewPassword(e.target.value)}
+                            placeholder="New Super Admin password (8+ chars)"
+                            className="w-full min-h-[44px] px-3 rounded-lg border border-light-outline-variant bg-light-surface text-sm"
+                          />
+                          <p className="text-[11px] text-light-on-surface-variant">
+                            Strength: <strong>{forgotPwStrength.label}</strong>
+                          </p>
+                          <input
+                            type="password"
+                            value={forgotConfirmPassword}
+                            onChange={(e) => setForgotConfirmPassword(e.target.value)}
+                            placeholder="Confirm new password"
+                            className="w-full min-h-[44px] px-3 rounded-lg border border-light-outline-variant bg-light-surface text-sm"
+                          />
+                          <button
+                            type="submit"
+                            disabled={busy}
+                            className="w-full min-h-[44px] rounded-lg bg-light-primary text-light-on-primary font-label font-bold hover:bg-light-secondary cursor-pointer"
+                          >
+                            {busy ? 'Updating...' : 'Reset Administrator Password'}
+                          </button>
+                        </form>
+                      )}
+                    </>
+                  ) : (
+                    <form onSubmit={handleAdminEmergencyRecover} className="space-y-3">
+                      <div className="rounded-lg bg-warning-container/50 border border-warning/40 p-3 space-y-1">
+                        <p className="font-title font-bold text-light-primary">
+                          Emergency Super Admin Recovery (Server Bootstrap Key)
+                        </p>
+                        <p className="text-[11px] text-light-on-surface-variant">
+                          Fallback when email OTP is unavailable: verify with your registered Super Admin identity and
+                          server <code className="font-mono">ADMIN_BOOTSTRAP_KEY</code>. Resets password, clears lockouts,
+                          and revokes all prior sessions.
+                        </p>
+                      </div>
+                      <div>
+                        <label className="block font-label font-semibold text-light-primary mb-1">
+                          Super Admin Email or Mobile
+                        </label>
+                        <input
+                          type="text"
+                          value={emergencyIdentifier}
+                          onChange={(e) => setEmergencyIdentifier(e.target.value)}
+                          placeholder="educationrevolution90@gmail.com or 7319785754"
+                          className="w-full min-h-[42px] px-3 rounded-lg border border-light-outline-variant bg-light-surface font-mono text-xs"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-label font-semibold text-light-primary mb-1">
+                          Server ADMIN_BOOTSTRAP_KEY *
+                        </label>
+                        <input
+                          type="password"
+                          required
+                          value={emergencyBootstrapKey}
+                          onChange={(e) => setEmergencyBootstrapKey(e.target.value)}
+                          placeholder="Enter server bootstrap key"
+                          className="w-full min-h-[42px] px-3 rounded-lg border border-light-outline-variant bg-light-surface font-mono text-xs"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-label font-semibold text-light-primary mb-1">
+                          New Super Admin Password (8+ chars, upper, lower, digit &amp; symbol)
+                        </label>
+                        <div className="relative">
+                          <input
+                            type={showEmergencyPassword ? 'text' : 'password'}
+                            required
+                            value={emergencyNewPassword}
+                            onChange={(e) => setEmergencyNewPassword(e.target.value)}
+                            placeholder="Enter strong new password"
+                            className="w-full min-h-[44px] px-3 pr-11 rounded-lg border border-light-outline-variant bg-light-surface text-sm"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowEmergencyPassword((v) => !v)}
+                            className="absolute right-2 top-1/2 -translate-y-1/2 min-w-[36px] min-h-[36px] flex items-center justify-center text-light-outline cursor-pointer"
+                          >
+                            <span className="material-symbols-outlined text-lg">
+                              {showEmergencyPassword ? 'visibility_off' : 'visibility'}
+                            </span>
+                          </button>
+                        </div>
+                        <p className="text-[11px] text-light-on-surface-variant mt-1">
+                          Strength: <strong>{emergencyPwStrength.label}</strong>
+                        </p>
+                      </div>
+                      <div>
+                        <label className="block font-label font-semibold text-light-primary mb-1">
+                          Confirm New Password
+                        </label>
+                        <input
+                          type="password"
+                          required
+                          value={emergencyConfirmPassword}
+                          onChange={(e) => setEmergencyConfirmPassword(e.target.value)}
+                          placeholder="Confirm new password"
+                          className="w-full min-h-[44px] px-3 rounded-lg border border-light-outline-variant bg-light-surface text-sm"
+                        />
                       </div>
                       <button
                         type="submit"
                         disabled={busy}
-                        className="w-full min-h-[44px] rounded-lg bg-light-primary text-light-on-primary font-label font-bold hover:bg-light-secondary cursor-pointer"
+                        className="w-full min-h-[44px] rounded-lg bg-light-primary text-light-on-primary font-label font-bold hover:bg-light-secondary disabled:opacity-60 cursor-pointer"
                       >
-                        {busy ? 'Verifying...' : 'Verify Admin OTP →'}
-                      </button>
-                    </form>
-                  )}
-
-                  {forgotStep === 3 && (
-                    <form onSubmit={handleCompleteForgotReset} className="space-y-3">
-                      <input
-                        type={showForgotPassword ? 'text' : 'password'}
-                        value={forgotNewPassword}
-                        onChange={(e) => setForgotNewPassword(e.target.value)}
-                        placeholder="New Super Admin password (8+ chars)"
-                        className="w-full min-h-[44px] px-3 rounded-lg border border-light-outline-variant bg-light-surface text-sm"
-                      />
-                      <p className="text-[11px] text-light-on-surface-variant">
-                        Strength: <strong>{forgotPwStrength.label}</strong>
-                      </p>
-                      <input
-                        type="password"
-                        value={forgotConfirmPassword}
-                        onChange={(e) => setForgotConfirmPassword(e.target.value)}
-                        placeholder="Confirm new password"
-                        className="w-full min-h-[44px] px-3 rounded-lg border border-light-outline-variant bg-light-surface text-sm"
-                      />
-                      <button
-                        type="submit"
-                        disabled={busy}
-                        className="w-full min-h-[44px] rounded-lg bg-light-primary text-light-on-primary font-label font-bold hover:bg-light-secondary cursor-pointer"
-                      >
-                        {busy ? 'Updating...' : 'Reset Administrator Password'}
+                        {busy ? 'Recovering Super Admin...' : 'Recover Super Admin & Revoke Old Sessions'}
                       </button>
                     </form>
                   )}

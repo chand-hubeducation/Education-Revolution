@@ -3,6 +3,7 @@ import { AdminLayout } from '../components/AdminLayout';
 import { AdminIntegrationHealth } from '../components/AdminIntegrationHealth';
 import { AdminNotificationCenter } from '../components/AdminNotificationCenter';
 import { AdminPasswordRecoveryPanel } from '../components/AdminPasswordRecoveryPanel';
+import { AdminSecurityPanel } from '../components/AdminSecurityPanel';
 import { AdminSiteManager } from '../components/AdminSiteManager';
 import { ChangePasswordCard } from '../components/ChangePasswordCard';
 import { useApp } from '../context/AppContext';
@@ -23,7 +24,13 @@ import {
   fetchAdminAnalyticsApi,
   fetchAnalyticsOverviewApi,
 } from '../services/apiService';
-import { formatAuthError, loginWithGoogle } from '../services/authService';
+import {
+  formatAuthError,
+  isAdminOrManagerRole,
+  isAnyAdminRole,
+  isSuperAdminRole,
+  loginWithGoogle,
+} from '../services/authService';
 import { downloadCsvFile } from '../utils/csvExport';
 
 const FEATURE_CARDS: { key: FeatureKey; label: string; icon: string; desc: string }[] = [
@@ -58,9 +65,11 @@ export const AdminDashboard: React.FC = () => {
     seedDatabase,
     showToast,
   } = useApp();
-  const isSuperAdmin = currentUser?.role === 'admin';
+  const isSuperAdmin = isSuperAdminRole(currentUser?.role);
+  const isAnyAdmin = isAnyAdminRole(currentUser?.role);
+  const isGlobalScope = isAnyAdmin && (isSuperAdmin || currentUser?.branchScope === 'all');
   const [branchFilter, setBranchFilter] = useState<BranchId | 'all'>(
-    isSuperAdmin ? 'all' : currentUser?.branchId || 'sobhan'
+    isGlobalScope ? 'all' : currentUser?.branchId || 'sobhan'
   );
   const [analytics, setAnalytics] = useState<AdminAnalyticsPayload | null>(null);
   const [analyticsLoading, setAnalyticsLoading] = useState(false);
@@ -82,13 +91,13 @@ export const AdminDashboard: React.FC = () => {
   const [savingFlag, setSavingFlag] = useState(false);
 
   useEffect(() => {
-    if (!currentUser || (currentUser.role !== 'admin' && currentUser.role !== 'branch_manager')) return;
+    if (!isAdminOrManagerRole(currentUser?.role)) return;
     let active = true;
     setOverviewLoading(true);
     fetchAnalyticsOverviewApi({
       from: rangeFrom,
       to: rangeTo,
-      branchId: isSuperAdmin ? branchFilter : currentUser.branchId,
+      branchId: isGlobalScope ? branchFilter : currentUser?.branchId,
     })
       .then((res) => {
         if (active) setOverview(res);
@@ -100,14 +109,14 @@ export const AdminDashboard: React.FC = () => {
     return () => {
       active = false;
     };
-  }, [currentUser?.uid, currentUser?.role, currentUser?.branchId, isSuperAdmin, branchFilter, rangeFrom, rangeTo]);
+  }, [currentUser?.uid, currentUser?.role, currentUser?.branchId, isGlobalScope, branchFilter, rangeFrom, rangeTo]);
 
   useEffect(() => {
-    if (!currentUser || (currentUser.role !== 'admin' && currentUser.role !== 'branch_manager')) return;
+    if (!isAdminOrManagerRole(currentUser?.role)) return;
     let active = true;
     setAnalyticsLoading(true);
     fetchAdminAnalyticsApi({
-      branchId: isSuperAdmin ? branchFilter : currentUser.branchId,
+      branchId: isGlobalScope ? branchFilter : currentUser?.branchId,
       range: analyticsPreset,
       from: analyticsPreset === 'custom' ? rangeFrom : undefined,
       to: analyticsPreset === 'custom' ? rangeTo : undefined,
@@ -126,7 +135,7 @@ export const AdminDashboard: React.FC = () => {
     currentUser?.uid,
     currentUser?.role,
     currentUser?.branchId,
-    isSuperAdmin,
+    isGlobalScope,
     branchFilter,
     analyticsPreset,
     rangeFrom,
@@ -352,7 +361,7 @@ export const AdminDashboard: React.FC = () => {
           </span>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {isSuperAdmin && (
+          {isGlobalScope && (
             <select
               aria-label="Filter dashboard analytics by branch"
               value={branchFilter}
@@ -722,6 +731,9 @@ export const AdminDashboard: React.FC = () => {
 
       {/* Super Admin Self-Service Password Management */}
       <ChangePasswordCard />
+
+      {/* Super Admin Security Monitoring & Session Control */}
+      {isSuperAdmin && <AdminSecurityPanel />}
 
       {/* Admin-Only Integration Health & Provider Diagnostics */}
       {isSuperAdmin && <AdminIntegrationHealth />}

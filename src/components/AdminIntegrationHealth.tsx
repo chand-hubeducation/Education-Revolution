@@ -6,6 +6,7 @@ import {
   sendAdminTestEmail,
 } from '../services/apiService';
 import { IntegrationHealthReport, IntegrationHealthServiceCheck } from '../types';
+import { isSuperAdminRole } from '../services/authService';
 
 function badgeClass(status: IntegrationHealthServiceCheck['operational']): string {
   if (status === 'operational') return 'bg-success-container text-on-success-container';
@@ -30,7 +31,7 @@ export const AdminIntegrationHealth: React.FC = () => {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
-    if (currentUser?.role !== 'admin') return;
+    if (!isSuperAdminRole(currentUser?.role)) return;
     let active = true;
     setLoading(true);
     fetchAdminIntegrationHealth(false)
@@ -53,7 +54,7 @@ export const AdminIntegrationHealth: React.FC = () => {
     };
   }, [currentUser?.uid, currentUser?.role]);
 
-  if (currentUser?.role !== 'admin') return null;
+  if (!isSuperAdminRole(currentUser?.role)) return null;
 
   const handleRunLiveProbe = async () => {
     setProbing(true);

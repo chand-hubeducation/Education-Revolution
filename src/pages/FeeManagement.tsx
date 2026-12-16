@@ -3,6 +3,7 @@ import { AdminLayout } from '../components/AdminLayout';
 import { useApp } from '../context/AppContext';
 import { IMAGES } from '../data/instituteCatalog';
 import { SafeImage } from '../components/SafeImage';
+import { isAnyAdminRole } from '../services/authService';
 import {
   createFeeLedgerEntryApi,
   createFeePlanApi,
@@ -32,7 +33,7 @@ export const FeeManagement: React.FC = () => {
     showToast,
   } = useApp();
 
-  const isSuperAdmin = currentUser?.role === 'admin';
+  const isSuperAdmin = isAnyAdminRole(currentUser?.role);
   const razorpayEnabled = Boolean(integrationStatus?.razorpayConfigured);
 
   const [activeTab, setActiveTab] = useState<FeeTab>('ledger');

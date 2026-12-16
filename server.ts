@@ -16,8 +16,11 @@ import {
   getDefaultPermissionsForRole,
   hashOtpCode,
   hashPassword,
+  isAdminOrManagerRole,
+  isAnyAdminRole,
   isEmailNotificationConfigured,
   isEmailOtpConfigured,
+  isSuperAdminRole,
   maskEmailAddress,
   maskPhoneNumber,
   mintLiveKitToken,
@@ -33,6 +36,7 @@ import {
   sha256Hex,
   signSessionToken,
   SlidingWindowRateLimiter,
+  timingSafeEqualStr,
   validatePasswordStrength,
   verifyOtpHash,
   verifyPassword,
@@ -165,6 +169,26 @@ function toSafeBranch(raw: string | undefined): ServerBranchId {
   if (val.includes('allalpatti')) return 'allalpatti';
   if (val.includes('online') || val.includes('global') || val.includes('igcse')) return 'online-global';
   return 'sobhan';
+}
+
+function maskIdentifierForLog(raw: string | undefined | null): string | null {
+  const val = String(raw || '').trim();
+  if (!val) return null;
+  if (val.includes('@')) return maskEmailAddress(val);
+  const digits = val.replace(/\D/g, '');
+  if (digits.length >= 6) return maskPhoneNumber(val);
+  return `${val.slice(0, 2)}***`;
+}
+
+function getExpressClientIp(req: Request): string {
+  const xf = req.headers['x-forwarded-for'];
+  const firstXf = Array.isArray(xf) ? xf[0] : xf?.split(',')[0];
+  return (firstXf || req.ip || req.socket.remoteAddress || 'unknown').trim().slice(0, 128);
+}
+
+function getExpressUserAgent(req: Request): string | null {
+  const ua = req.headers['user-agent'];
+  return ua ? String(ua).slice(0, 240) : null;
 }
 
 function parseStringJsonArray(raw: string | null | undefined, max = 30): string[] {
@@ -423,8 +447,12 @@ function saveUploadedPosterImage(dataUrl: string): string {
   return `/uploads/${filename}`;
 }
 
-export function createServerApp(options?: { dbPath?: string }) {
+export function createServerApp(options?: {
+  dbPath?: string;
+  verifyFirebaseToken?: (idToken: string) => Promise<DecodedIdToken>;
+}) {
   const app = express();
+  const verifyFirebaseToken = options?.verifyFirebaseToken || ((idToken: string) => adminAuth.verifyIdToken(idToken));
   const store = new EriServerStore(options?.dbPath);
   const limiter = new SlidingWindowRateLimiter();
   const uploadDir = path.resolve(process.cwd(), 'public', 'uploads');
@@ -525,7 +553,7 @@ export function createServerApp(options?: { dbPath?: string }) {
 
     // 2. Verify Firebase ID Token (Google / Email Link providers; phone OTP disabled)
     try {
-      const decoded = await adminAuth.verifyIdToken(token);
+      const decoded = await verifyFirebaseToken(token);
       if (!decoded.email_verified) {
         return { ok: false, status: 403, error: 'Verified email authentication required.' };
       }
@@ -541,20 +569,24 @@ export function createServerApp(options?: { dbPath?: string }) {
       const isBootstrapAdmin =
         Boolean(decoded.email_verified) && decoded.email?.toLowerCase() === BOOTSTRAP_ADMIN_EMAIL;
 
-      const resolvedRole: ServerRole = isBootstrapAdmin
-        ? 'admin'
-        : existingAcc?.role || 'student';
+      const resolvedRole: ServerRole =
+        isBootstrapAdmin && (!existingAcc || isAnyAdminRole(existingAcc.role))
+          ? 'super_admin'
+          : existingAcc?.role || 'student';
       const resolvedBranchId: ServerBranchId = existingAcc?.branch_id || 'sobhan';
-      const resolvedBranchScope: ServerBranchScope = isBootstrapAdmin
-        ? 'all'
-        : existingAcc?.branch_scope || 'none';
+      const resolvedBranchScope: ServerBranchScope =
+        resolvedRole === 'super_admin'
+          ? 'all'
+          : resolvedRole === 'admin'
+          ? existingAcc?.branch_scope || 'all'
+          : existingAcc?.branch_scope || 'none';
 
       return {
         ok: true,
         status: 200,
         decoded,
         ctx: {
-          uid: decoded.uid,
+          uid: existingAcc?.uid || decoded.uid,
           studentId: existingAcc?.student_id || null,
           email: decoded.email,
           emailVerified: Boolean(decoded.email_verified),
@@ -594,10 +626,19 @@ export function createServerApp(options?: { dbPath?: string }) {
     return next();
   }
 
+  async function requireSuperAdmin(req: AuthedRequest, res: Response, next: NextFunction) {
+    await requireAuth(req, res, () => {
+      if (!isSuperAdminRole(req.authCtx?.role)) {
+        return res.status(403).json({ error: 'Super Administrator privileges required.' });
+      }
+      return next();
+    });
+  }
+
   async function requireAdmin(req: AuthedRequest, res: Response, next: NextFunction) {
     await requireAuth(req, res, () => {
-      if (req.authCtx?.role !== 'admin') {
-        return res.status(403).json({ error: 'Super Administrator privileges required.' });
+      if (!isAnyAdminRole(req.authCtx?.role)) {
+        return res.status(403).json({ error: 'Administrator privileges required.' });
       }
       return next();
     });
@@ -605,7 +646,7 @@ export function createServerApp(options?: { dbPath?: string }) {
 
   async function requireAdminOrManager(req: AuthedRequest, res: Response, next: NextFunction) {
     await requireAuth(req, res, () => {
-      if (req.authCtx?.role !== 'admin' && req.authCtx?.role !== 'branch_manager') {
+      if (!isAdminOrManagerRole(req.authCtx?.role)) {
         return res.status(403).json({ error: 'Administrator or Branch Manager privileges required.' });
       }
       return next();
@@ -614,7 +655,7 @@ export function createServerApp(options?: { dbPath?: string }) {
 
   async function requireStaffOrAdmin(req: AuthedRequest, res: Response, next: NextFunction) {
     await requireAuth(req, res, () => {
-      if (req.authCtx?.role !== 'admin' && req.authCtx?.role !== 'branch_manager' && req.authCtx?.role !== 'teacher') {
+      if (!isAdminOrManagerRole(req.authCtx?.role) && req.authCtx?.role !== 'teacher') {
         return res.status(403).json({ error: 'Staff or Administrator privileges required.' });
       }
       return next();
@@ -623,7 +664,7 @@ export function createServerApp(options?: { dbPath?: string }) {
 
   function hasPermission(ctx: AuthenticatedContext | undefined, permission: string): boolean {
     if (!ctx) return false;
-    if (ctx.role === 'admin' || ctx.permissions.includes('*')) return true;
+    if (isAnyAdminRole(ctx.role) || ctx.permissions.includes('*')) return true;
     return ctx.permissions.includes(permission);
   }
 
@@ -662,7 +703,7 @@ export function createServerApp(options?: { dbPath?: string }) {
     });
   });
 
-  app.get('/api/admin/integrations/health', requireAdmin, async (req: AuthedRequest, res) => {
+  app.get('/api/admin/integrations/health', requireSuperAdmin, async (req: AuthedRequest, res) => {
     const probeLive = req.query.live === 'true';
     const report = await runExpressIntegrationsHealthCheck({
       probeLive,
@@ -688,7 +729,7 @@ export function createServerApp(options?: { dbPath?: string }) {
     return res.json(report);
   });
 
-  app.post('/api/admin/integrations/health/probe', requireAdmin, async (req: AuthedRequest, res) => {
+  app.post('/api/admin/integrations/health/probe', requireSuperAdmin, async (req: AuthedRequest, res) => {
     const report = await runExpressIntegrationsHealthCheck({
       probeLive: true,
       firebaseProjectId: firebaseConfig.projectId,
@@ -721,7 +762,7 @@ export function createServerApp(options?: { dbPath?: string }) {
     return res.json(report);
   });
 
-  app.post('/api/admin/email/test', requireAdmin, async (req: AuthedRequest, res) => {
+  app.post('/api/admin/email/test', requireSuperAdmin, async (req: AuthedRequest, res) => {
     const recipient = process.env.ADMIN_ALERT_EMAIL?.trim();
     if (!isEmailNotificationConfigured() || !recipient) {
       return res.status(503).json({
@@ -799,13 +840,210 @@ export function createServerApp(options?: { dbPath?: string }) {
 
   app.post('/api/auth/logout', async (req: AuthedRequest, res) => {
     const resolved = await resolveRequestAuth(req);
-    if (resolved.ok && resolved.ctx && req.body?.revokeAll === true) {
+    const revokeAll = req.body?.revokeAll === true;
+    if (resolved.ok && resolved.ctx && revokeAll) {
       store.db
         .prepare('UPDATE auth_accounts SET token_version = token_version + 1, updated_at = ? WHERE uid = ?')
         .run(store.nowIso(), resolved.ctx.uid);
+      store.recordLoginHistory({
+        uid: resolved.ctx.uid,
+        identifierMasked: maskIdentifierForLog(resolved.ctx.email || resolved.ctx.phoneNumber || resolved.ctx.uid),
+        role: resolved.ctx.role,
+        eventType: 'SESSION_REVOKED_ALL',
+        method: 'session',
+        success: true,
+        ipAddress: getExpressClientIp(req),
+        userAgent: getExpressUserAgent(req),
+        details: 'Revoked all active sessions via logout.',
+      });
+      store.writeAuditLog({
+        actorUid: resolved.ctx.uid,
+        actorRole: resolved.ctx.role,
+        action: 'SESSION_REVOKED_ALL',
+        targetPath: `users/${resolved.ctx.uid}`,
+        branchId: resolved.ctx.branchId,
+        details: 'Revoked all active sessions across devices.',
+      });
     }
     clearSessionCookie(res, req);
-    return res.json({ loggedOut: true });
+    return res.json({ loggedOut: true, sessionsRevoked: Boolean(resolved.ok && resolved.ctx && revokeAll) });
+  });
+
+  app.post('/api/auth/logout-all', requireAuth, (req: AuthedRequest, res) => {
+    const ctx = req.authCtx!;
+    store.db
+      .prepare('UPDATE auth_accounts SET token_version = token_version + 1, updated_at = ? WHERE uid = ?')
+      .run(store.nowIso(), ctx.uid);
+    store.recordLoginHistory({
+      uid: ctx.uid,
+      identifierMasked: maskIdentifierForLog(ctx.email || ctx.phoneNumber || ctx.uid),
+      role: ctx.role,
+      eventType: 'SESSION_REVOKED_ALL',
+      method: 'session',
+      success: true,
+      ipAddress: getExpressClientIp(req),
+      userAgent: getExpressUserAgent(req),
+      details: 'Logged out all devices and invalidated prior session tokens.',
+    });
+    store.writeAuditLog({
+      actorUid: ctx.uid,
+      actorRole: ctx.role,
+      action: 'SESSION_REVOKED_ALL',
+      targetPath: `users/${ctx.uid}`,
+      branchId: ctx.branchId,
+      details: 'Logged out all devices and bumped token_version.',
+    });
+    clearSessionCookie(res, req);
+    return res.json({ loggedOut: true, sessionsRevoked: true });
+  });
+
+  app.post('/api/auth/firebase-exchange', async (req: AuthedRequest, res) => {
+    if (!checkRateLimit(req, res, 'firebase_exchange', 20, 15 * 60 * 1000)) return;
+    const ipAddress = getExpressClientIp(req);
+    const userAgent = getExpressUserAgent(req);
+    try {
+      const authHeader = req.headers.authorization || '';
+      const bodyToken = typeof req.body?.idToken === 'string' ? req.body.idToken.trim() : '';
+      const bearerToken = authHeader.startsWith('Bearer ') ? authHeader.slice('Bearer '.length).trim() : '';
+      const rawIdToken = bodyToken || bearerToken;
+      if (!rawIdToken) {
+        return res.status(400).json({ error: 'Firebase ID token is required.' });
+      }
+
+      let decoded: DecodedIdToken;
+      try {
+        decoded = await verifyFirebaseToken(rawIdToken);
+      } catch (err) {
+        store.recordLoginHistory({
+          uid: null,
+          identifierMasked: null,
+          role: null,
+          eventType: 'FIREBASE_EXCHANGE_FAILED',
+          method: 'firebase_google',
+          success: false,
+          ipAddress,
+          userAgent,
+          details: 'Invalid or expired Firebase ID token.',
+        });
+        return res.status(401).json({
+          error: err instanceof Error ? err.message : 'Invalid or expired Firebase ID token.',
+        });
+      }
+
+      if (!decoded.email_verified || !decoded.email) {
+        store.recordLoginHistory({
+          uid: decoded.uid,
+          identifierMasked: maskIdentifierForLog(decoded.email),
+          role: null,
+          eventType: 'FIREBASE_EXCHANGE_FAILED',
+          method: 'firebase_google',
+          success: false,
+          ipAddress,
+          userAgent,
+          details: 'Verified email required for Firebase session exchange.',
+        });
+        return res.status(403).json({ error: 'Verified email authentication required.' });
+      }
+
+      const cleanEmail = decoded.email.toLowerCase();
+      const existingAcc = store.getAccountByUid(decoded.uid) || store.getAccountByEmail(cleanEmail);
+      const isBootstrapAdmin = cleanEmail === BOOTSTRAP_ADMIN_EMAIL;
+
+      if (!existingAcc) {
+        store.recordLoginHistory({
+          uid: decoded.uid,
+          identifierMasked: maskIdentifierForLog(cleanEmail),
+          role: isBootstrapAdmin ? 'super_admin' : 'student',
+          eventType: 'FIREBASE_EXCHANGE_DENIED',
+          method: 'firebase_google',
+          success: false,
+          ipAddress,
+          userAgent,
+          details: isBootstrapAdmin
+            ? 'Super Admin Google identity verified but account setup is not initialized yet.'
+            : 'No active ERI account matches verified Google email.',
+        });
+        return res.status(403).json({
+          error: isBootstrapAdmin
+            ? 'Super Admin account setup has not been completed yet.'
+            : 'No active ERI account is registered for this email address. Public student self-registration is disabled.',
+          code: isBootstrapAdmin ? 'ADMIN_SETUP_REQUIRED' : 'ACCOUNT_NOT_REGISTERED',
+        });
+      }
+
+      if (
+        existingAcc.account_status === 'suspended' ||
+        existingAcc.admission_status === 'Inactive' ||
+        existingAcc.admission_status === 'Rejected'
+      ) {
+        store.recordLoginHistory({
+          uid: existingAcc.uid,
+          identifierMasked: maskIdentifierForLog(cleanEmail),
+          role: existingAcc.role,
+          eventType: 'FIREBASE_EXCHANGE_BLOCKED',
+          method: 'firebase_google',
+          success: false,
+          ipAddress,
+          userAgent,
+          details: `Blocked Firebase login for ${existingAcc.account_status}/${existingAcc.admission_status} account.`,
+        });
+        return res.status(403).json({ error: 'This account is suspended or inactive. Contact institute administration.' });
+      }
+
+      const resolvedRole: ServerRole =
+        isBootstrapAdmin && isAnyAdminRole(existingAcc.role) ? 'super_admin' : existingAcc.role;
+      const effectiveScope: ServerBranchScope =
+        resolvedRole === 'super_admin'
+          ? 'all'
+          : resolvedRole === 'admin'
+          ? existingAcc.branch_scope
+          : resolvedRole === 'branch_manager'
+          ? existingAcc.branch_id
+          : resolvedRole === 'teacher'
+          ? existingAcc.branch_scope
+          : 'none';
+
+      store.clearFailedLogins(existingAcc.uid);
+      const token = signSessionToken({
+        uid: existingAcc.uid,
+        role: resolvedRole,
+        branchId: existingAcc.branch_id,
+        branchScope: effectiveScope,
+        tokenVersion: existingAcc.token_version,
+      });
+      const csrfToken = setSessionCookie(res, req, token);
+
+      store.recordLoginHistory({
+        uid: existingAcc.uid,
+        identifierMasked: maskIdentifierForLog(cleanEmail),
+        role: resolvedRole,
+        eventType: 'FIREBASE_EXCHANGE_SUCCESS',
+        method: 'firebase_google',
+        success: true,
+        ipAddress,
+        userAgent,
+        details: 'Exchanged verified Firebase ID token for signed ERI session cookie.',
+      });
+      store.writeAuditLog({
+        actorUid: existingAcc.uid,
+        actorRole: resolvedRole,
+        action: 'FIREBASE_SESSION_EXCHANGED',
+        targetPath: `users/${existingAcc.uid}`,
+        branchId: existingAcc.branch_id,
+        details: `Verified Google/Firebase session synced for ${maskEmailAddress(cleanEmail)}.`,
+      });
+
+      const userPayload = sanitizeAccount(existingAcc);
+      userPayload.role = resolvedRole;
+      return res.json({
+        exchanged: true,
+        token,
+        csrfToken,
+        user: userPayload,
+      });
+    } catch (err) {
+      return res.status(400).json({ error: err instanceof Error ? err.message : 'Unable to sync Firebase session.' });
+    }
   });
 
   // =========================================================================
@@ -899,7 +1137,7 @@ export function createServerApp(options?: { dbPath?: string }) {
 
       store.writeAuditLog({
         actorUid: 'admin_super_7319785754',
-        actorRole: 'admin',
+        actorRole: 'super_admin',
         action: 'SUPER_ADMIN_SETUP_OTP_SENT',
         targetPath: 'admins/admin_super_7319785754',
         branchId: 'all',
@@ -1024,9 +1262,9 @@ export function createServerApp(options?: { dbPath?: string }) {
             phone_verified, email_verified, admission_status, account_status, activation_status, activated_at,
             token_version, password_updated_at, created_at, updated_at
           )
-          SELECT ?, NULL, ?, ?, '+91', ?, ?, 'admin', '["*"]', 'sobhan', 'all', 'cbse', ?, 1, 1, 'Admitted', 'active', 'active', ?, 1, ?, ?, ?
+          SELECT ?, NULL, ?, ?, '+91', ?, ?, 'super_admin', '["*"]', 'sobhan', 'all', 'cbse', ?, 1, 1, 'Admitted', 'active', 'active', ?, 1, ?, ?, ?
           WHERE NOT EXISTS (
-            SELECT 1 FROM auth_accounts WHERE role = 'admin' AND phone_e164 = ?
+            SELECT 1 FROM auth_accounts WHERE role IN ('super_admin', 'admin') AND phone_e164 = ?
           )`
         )
         .run(
@@ -1051,16 +1289,27 @@ export function createServerApp(options?: { dbPath?: string }) {
 
       store.writeAuditLog({
         actorUid: uid,
-        actorRole: 'admin',
+        actorRole: 'super_admin',
         action: 'SUPER_ADMIN_INITIAL_SETUP',
         targetPath: `admins/${uid}`,
         branchId: 'all',
         details: `Primary Super Admin (+91 ******5754) created PBKDF2-SHA256 credentials via ${bootstrapMethod}.`,
       });
+      store.recordLoginHistory({
+        uid,
+        identifierMasked: maskIdentifierForLog(BOOTSTRAP_ADMIN_EMAIL),
+        role: 'super_admin',
+        eventType: 'SUPER_ADMIN_INITIAL_SETUP',
+        method: bootstrapMethod,
+        success: true,
+        ipAddress: getExpressClientIp(req),
+        userAgent: getExpressUserAgent(req),
+        details: `Initial Super Admin credentials configured via ${bootstrapMethod}.`,
+      });
 
       const token = signSessionToken({
         uid,
-        role: 'admin',
+        role: 'super_admin',
         branchId: 'sobhan',
         branchScope: 'all',
         tokenVersion: 1,
@@ -1078,10 +1327,163 @@ export function createServerApp(options?: { dbPath?: string }) {
     }
   });
 
+  app.post('/api/auth/admin/emergency-recover', async (req, res) => {
+    if (!ensureHttpsForPasswordAuth(req, res)) return;
+    if (!checkRateLimit(req, res, 'admin_emergency_recover', 5, 15 * 60 * 1000)) return;
+    const ipAddress = getExpressClientIp(req);
+    const userAgent = getExpressUserAgent(req);
+    try {
+      const configuredKey = process.env.ADMIN_BOOTSTRAP_KEY?.trim() || '';
+      if (!configuredKey) {
+        return res.status(503).json({
+          error: 'Server emergency recovery key (ADMIN_BOOTSTRAP_KEY) is not configured.',
+        });
+      }
+      const { bootstrapKey, identifier, email, phoneNumber, countryCode = '+91', newPassword, confirmPassword } =
+        req.body as {
+          bootstrapKey?: string;
+          identifier?: string;
+          email?: string;
+          phoneNumber?: string;
+          countryCode?: string;
+          newPassword?: string;
+          confirmPassword?: string;
+        };
+
+      const rawId = String(identifier || email || phoneNumber || '').trim();
+      if (!rawId) {
+        return res.status(400).json({ error: 'Authorized Super Admin email or mobile number is required.' });
+      }
+      const maskedId = maskIdentifierForLog(rawId);
+
+      let identityMatches = false;
+      if (rawId.includes('@')) {
+        identityMatches = rawId.toLowerCase() === BOOTSTRAP_ADMIN_EMAIL;
+      } else {
+        try {
+          identityMatches = normalizePhoneNumber(countryCode, rawId).e164 === PRIMARY_ADMIN_E164;
+        } catch {
+          identityMatches = false;
+        }
+      }
+
+      if (!identityMatches) {
+        store.recordLoginHistory({
+          uid: null,
+          identifierMasked: maskedId,
+          role: 'super_admin',
+          eventType: 'EMERGENCY_RECOVERY_FAILED',
+          method: 'bootstrap_key',
+          success: false,
+          ipAddress,
+          userAgent,
+          details: 'Rejected emergency recovery for non-Super-Admin identity.',
+        });
+        return res.status(403).json({ error: 'Emergency recovery is restricted to the authorized Super Admin identity.' });
+      }
+
+      if (!bootstrapKey?.trim() || !timingSafeEqualStr(bootstrapKey.trim(), configuredKey)) {
+        store.recordLoginHistory({
+          uid: 'admin_super_7319785754',
+          identifierMasked: maskedId,
+          role: 'super_admin',
+          eventType: 'EMERGENCY_RECOVERY_FAILED',
+          method: 'bootstrap_key',
+          success: false,
+          ipAddress,
+          userAgent,
+          details: 'Invalid ADMIN_BOOTSTRAP_KEY provided.',
+        });
+        store.writeAuditLog({
+          actorUid: 'admin_super_7319785754',
+          actorRole: 'super_admin',
+          action: 'SUPER_ADMIN_EMERGENCY_RECOVERY_FAILED',
+          targetPath: 'admins/admin_super_7319785754',
+          branchId: 'all',
+          details: 'Invalid server emergency recovery key.',
+        });
+        return res.status(403).json({ error: 'Invalid server emergency recovery key.' });
+      }
+
+      const account =
+        store.getAccountByUid('admin_super_7319785754') ||
+        store.getAccountByEmail(BOOTSTRAP_ADMIN_EMAIL) ||
+        store.getAccountByPhone(PRIMARY_ADMIN_E164);
+
+      if (!account || !isAnyAdminRole(account.role)) {
+        return res.status(404).json({
+          error: 'Super Admin account has not been initialized yet. Use First-Time Super Admin Setup.',
+        });
+      }
+
+      if (!newPassword || newPassword !== confirmPassword) {
+        return res.status(400).json({ error: 'New password and confirmation must match.' });
+      }
+      const strength = validatePasswordStrength(newPassword);
+      if (!strength.valid) {
+        return res.status(400).json({ error: strength.message });
+      }
+
+      const newHash = await hashPassword(newPassword);
+      const now = store.nowIso();
+      store.db
+        .prepare(
+          `UPDATE auth_accounts
+           SET password_hash = ?, role = 'super_admin', permissions_json = '["*"]', branch_scope = 'all',
+               activation_status = 'active', account_status = 'active', must_change_password = 0,
+               failed_login_attempts = 0, last_failed_login_at = NULL, locked_until = NULL,
+               password_updated_at = ?, token_version = token_version + 1, updated_at = ?
+           WHERE uid = ?`
+        )
+        .run(newHash, now, now, account.uid);
+
+      clearSessionCookie(res, req);
+
+      store.recordLoginHistory({
+        uid: account.uid,
+        identifierMasked: maskIdentifierForLog(account.email || account.phone_e164),
+        role: 'super_admin',
+        eventType: 'EMERGENCY_RECOVERY_SUCCESS',
+        method: 'bootstrap_key',
+        success: true,
+        ipAddress,
+        userAgent,
+        details: 'Super Admin password reset via ADMIN_BOOTSTRAP_KEY; all prior sessions revoked.',
+      });
+      store.writeAuditLog({
+        actorUid: account.uid,
+        actorRole: 'super_admin',
+        action: 'SUPER_ADMIN_EMERGENCY_RECOVERY',
+        targetPath: `admins/${account.uid}`,
+        branchId: 'all',
+        details: 'Super Admin password reset via emergency recovery key; all active sessions invalidated.',
+      });
+
+      if (account.email) {
+        void sendPasswordChangedSecurityEmail({
+          toEmail: account.email,
+          recipientName: account.full_name,
+          purpose: 'password_reset',
+        });
+      }
+
+      return res.json({
+        recovered: true,
+        sessionsRevoked: true,
+        role: 'super_admin',
+        message: 'Super Admin password reset successfully and all prior sessions were logged out. You can now sign in.',
+      });
+    } catch (err) {
+      return res.status(400).json({ error: err instanceof Error ? err.message : 'Emergency recovery failed.' });
+    }
+  });
+
   // Unified Mobile + Password Login (No OTP on normal sign-in)
   app.post('/api/auth/login', async (req, res) => {
     if (!ensureHttpsForPasswordAuth(req, res)) return;
     if (!checkRateLimit(req, res, 'unified_login', 20, 15 * 60 * 1000)) return;
+    const ipAddress = getExpressClientIp(req);
+    const userAgent = getExpressUserAgent(req);
     try {
       const { phoneNumber, identifier, email, countryCode = '+91', password, roleHint, rememberMe } = req.body as {
         phoneNumber?: string;
@@ -1096,6 +1498,7 @@ export function createServerApp(options?: { dbPath?: string }) {
       if (!rawId || !password) {
         return res.status(400).json({ error: 'Registered mobile number and password are required.' });
       }
+      const maskedId = maskIdentifierForLog(rawId);
 
       let account: AuthAccountRow | null = null;
       if (rawId.includes('@')) {
@@ -1105,6 +1508,17 @@ export function createServerApp(options?: { dbPath?: string }) {
           const normalized = normalizePhoneNumber(countryCode, rawId);
           account = store.getAccountByPhone(normalized.e164);
         } catch {
+          store.recordLoginHistory({
+            uid: null,
+            identifierMasked: maskedId,
+            role: roleHint || null,
+            eventType: 'LOGIN_FAILED',
+            method: 'password',
+            success: false,
+            ipAddress,
+            userAgent,
+            details: 'Invalid identifier format.',
+          });
           return res.status(401).json({ error: 'Invalid credentials.' });
         }
       }
@@ -1112,6 +1526,17 @@ export function createServerApp(options?: { dbPath?: string }) {
       if (account && account.locked_until && account.locked_until > Date.now()) {
         const retryAfterSec = Math.max(1, Math.ceil((account.locked_until - Date.now()) / 1000));
         res.setHeader('Retry-After', String(retryAfterSec));
+        store.recordLoginHistory({
+          uid: account.uid,
+          identifierMasked: maskedId,
+          role: account.role,
+          eventType: 'LOGIN_LOCKED',
+          method: 'password',
+          success: false,
+          ipAddress,
+          userAgent,
+          details: `Account temporarily locked (${retryAfterSec}s remaining).`,
+        });
         return res.status(429).json({
           error: `Account temporarily locked due to multiple failed attempts. Try again in ${retryAfterSec} seconds.`,
           retryAfterSec,
@@ -1119,20 +1544,53 @@ export function createServerApp(options?: { dbPath?: string }) {
       }
 
       if (!account) {
+        store.recordLoginHistory({
+          uid: null,
+          identifierMasked: maskedId,
+          role: roleHint || null,
+          eventType: 'LOGIN_FAILED',
+          method: 'password',
+          success: false,
+          ipAddress,
+          userAgent,
+          details: 'Account not found.',
+        });
         return res.status(401).json({ error: 'Invalid credentials.' });
       }
       if (roleHint) {
         const roleOk =
-          roleHint === 'admin'
-            ? account.role === 'admin' || account.role === 'branch_manager'
+          roleHint === 'admin' || roleHint === 'super_admin'
+            ? isAdminOrManagerRole(account.role)
             : roleHint === 'student'
             ? account.role === 'student' || account.role === 'international_student'
             : account.role === roleHint;
         if (!roleOk) {
+          store.recordLoginHistory({
+            uid: account.uid,
+            identifierMasked: maskedId,
+            role: account.role,
+            eventType: 'LOGIN_FAILED',
+            method: 'password',
+            success: false,
+            ipAddress,
+            userAgent,
+            details: `Portal role mismatch (hint=${roleHint}).`,
+          });
           return res.status(401).json({ error: 'Invalid credentials.' });
         }
       }
       if (account.activation_status === 'pending_activation' || !account.password_hash) {
+        store.recordLoginHistory({
+          uid: account.uid,
+          identifierMasked: maskedId,
+          role: account.role,
+          eventType: 'LOGIN_PENDING_ACTIVATION',
+          method: 'password',
+          success: false,
+          ipAddress,
+          userAgent,
+          details: 'Account pending first-time activation.',
+        });
         return res.status(403).json({
           error:
             'Your account is pre-registered and pending first-time activation. Verify your registered Gmail OTP to create your personal password.',
@@ -1154,10 +1612,32 @@ export function createServerApp(options?: { dbPath?: string }) {
           branchId: account.branch_id,
           details: `Invalid password attempt (${nextAttempts}).`,
         });
+        store.recordLoginHistory({
+          uid: account.uid,
+          identifierMasked: maskedId,
+          role: account.role,
+          eventType: 'LOGIN_FAILED',
+          method: 'password',
+          success: false,
+          ipAddress,
+          userAgent,
+          details: `Invalid password attempt (${nextAttempts}).`,
+        });
         return res.status(401).json({ error: 'Invalid credentials.' });
       }
 
       if (account.account_status === 'suspended' || account.admission_status === 'Inactive') {
+        store.recordLoginHistory({
+          uid: account.uid,
+          identifierMasked: maskedId,
+          role: account.role,
+          eventType: 'LOGIN_SUSPENDED',
+          method: 'password',
+          success: false,
+          ipAddress,
+          userAgent,
+          details: 'Account is suspended or inactive.',
+        });
         return res.status(403).json({ error: 'This account is suspended or inactive. Contact institute administration.' });
       }
       if (account.admission_status === 'Rejected') {
@@ -1172,7 +1652,7 @@ export function createServerApp(options?: { dbPath?: string }) {
 
       const freshAccount = store.getAccountByUid(account.uid)!;
       const effectiveScope: ServerBranchScope =
-        freshAccount.role === 'admin'
+        isAnyAdminRole(freshAccount.role)
           ? freshAccount.branch_scope
           : freshAccount.role === 'branch_manager'
           ? freshAccount.branch_id
@@ -1198,6 +1678,17 @@ export function createServerApp(options?: { dbPath?: string }) {
         targetPath: `users/${freshAccount.uid}`,
         branchId: effectiveScope === 'none' ? freshAccount.branch_id : effectiveScope,
       });
+      store.recordLoginHistory({
+        uid: freshAccount.uid,
+        identifierMasked: maskedId,
+        role: freshAccount.role,
+        eventType: 'LOGIN_SUCCESS',
+        method: 'password',
+        success: true,
+        ipAddress,
+        userAgent,
+        details: 'Password authentication succeeded.',
+      });
 
       return res.json({ token, csrfToken, user: sanitizeAccount(freshAccount) });
     } catch (err) {
@@ -1208,6 +1699,8 @@ export function createServerApp(options?: { dbPath?: string }) {
   app.post('/api/auth/admin/login', async (req, res) => {
     if (!ensureHttpsForPasswordAuth(req, res)) return;
     if (!checkRateLimit(req, res, 'admin_login', 10, 15 * 60 * 1000)) return;
+    const ipAddress = getExpressClientIp(req);
+    const userAgent = getExpressUserAgent(req);
     try {
       const { phoneNumber, identifier, email, countryCode = '+91', password, rememberMe } = req.body as {
         phoneNumber?: string;
@@ -1221,6 +1714,7 @@ export function createServerApp(options?: { dbPath?: string }) {
       if (!rawId || !password) {
         return res.status(400).json({ error: 'Registered mobile number or email and password are required.' });
       }
+      const maskedId = maskIdentifierForLog(rawId);
       let account: AuthAccountRow | null = null;
       if (rawId.includes('@')) {
         account = store.getAccountByEmail(rawId.toLowerCase());
@@ -1232,13 +1726,35 @@ export function createServerApp(options?: { dbPath?: string }) {
       if (account && account.locked_until && account.locked_until > Date.now()) {
         const retryAfterSec = Math.max(1, Math.ceil((account.locked_until - Date.now()) / 1000));
         res.setHeader('Retry-After', String(retryAfterSec));
+        store.recordLoginHistory({
+          uid: account.uid,
+          identifierMasked: maskedId,
+          role: account.role,
+          eventType: 'ADMIN_LOGIN_LOCKED',
+          method: 'password',
+          success: false,
+          ipAddress,
+          userAgent,
+          details: `Admin account locked (${retryAfterSec}s remaining).`,
+        });
         return res.status(429).json({
           error: `Account temporarily locked due to multiple failed attempts. Try again in ${retryAfterSec} seconds.`,
           retryAfterSec,
         });
       }
 
-      if (!account || (account.role !== 'admin' && account.role !== 'branch_manager')) {
+      if (!account || !isAdminOrManagerRole(account.role)) {
+        store.recordLoginHistory({
+          uid: account?.uid || null,
+          identifierMasked: maskedId,
+          role: account?.role || 'admin',
+          eventType: 'ADMIN_LOGIN_FAILED',
+          method: 'password',
+          success: false,
+          ipAddress,
+          userAgent,
+          details: 'Invalid admin credentials or unauthorized role.',
+        });
         return res.status(401).json({ error: 'Invalid credentials.' });
       }
       if (account.activation_status === 'pending_activation' || !account.password_hash) {
@@ -1262,9 +1778,31 @@ export function createServerApp(options?: { dbPath?: string }) {
           branchId: account.branch_scope,
           details: `Invalid password attempt (${nextAttempts}).`,
         });
+        store.recordLoginHistory({
+          uid: account.uid,
+          identifierMasked: maskedId,
+          role: account.role,
+          eventType: 'ADMIN_LOGIN_FAILED',
+          method: 'password',
+          success: false,
+          ipAddress,
+          userAgent,
+          details: `Invalid admin password attempt (${nextAttempts}).`,
+        });
         return res.status(401).json({ error: 'Invalid credentials.' });
       }
       if (account.account_status === 'suspended') {
+        store.recordLoginHistory({
+          uid: account.uid,
+          identifierMasked: maskedId,
+          role: account.role,
+          eventType: 'ADMIN_LOGIN_SUSPENDED',
+          method: 'password',
+          success: false,
+          ipAddress,
+          userAgent,
+          details: 'Administrator account is suspended.',
+        });
         return res.status(403).json({ error: 'Administrator account is suspended.' });
       }
 
@@ -1276,7 +1814,7 @@ export function createServerApp(options?: { dbPath?: string }) {
 
       const freshAccount = store.getAccountByUid(account.uid)!;
       const effectiveScope: ServerBranchScope =
-        freshAccount.role === 'admin' ? freshAccount.branch_scope : freshAccount.branch_id;
+        isAnyAdminRole(freshAccount.role) ? freshAccount.branch_scope : freshAccount.branch_id;
       const ttlSeconds = rememberMe ? 7 * 24 * 3600 : undefined;
       const token = signSessionToken(
         {
@@ -1295,6 +1833,17 @@ export function createServerApp(options?: { dbPath?: string }) {
         action: 'ADMIN_LOGIN_SUCCESS',
         targetPath: `admins/${freshAccount.uid}`,
         branchId: effectiveScope,
+      });
+      store.recordLoginHistory({
+        uid: freshAccount.uid,
+        identifierMasked: maskedId,
+        role: freshAccount.role,
+        eventType: 'ADMIN_LOGIN_SUCCESS',
+        method: 'password',
+        success: true,
+        ipAddress,
+        userAgent,
+        details: `${freshAccount.role} signed in via Admin portal.`,
       });
 
       return res.json({ token, csrfToken, user: sanitizeAccount(freshAccount) });
@@ -1385,6 +1934,17 @@ export function createServerApp(options?: { dbPath?: string }) {
           branchId: account.branch_id,
           details: `Invalid password attempt (${nextAttempts}).`,
         });
+        store.recordLoginHistory({
+          uid: account.uid,
+          identifierMasked: maskIdentifierForLog(rawId),
+          role: 'teacher',
+          eventType: 'TEACHER_LOGIN_FAILED',
+          method: 'password',
+          success: false,
+          ipAddress: getExpressClientIp(req),
+          userAgent: getExpressUserAgent(req),
+          details: `Invalid password attempt (${nextAttempts}).`,
+        });
         return res.status(401).json({ error: 'Invalid faculty credentials.' });
       }
 
@@ -1417,6 +1977,17 @@ export function createServerApp(options?: { dbPath?: string }) {
         action: 'TEACHER_LOGIN_SUCCESS',
         targetPath: `teachers/${freshAccount.uid}`,
         branchId: freshAccount.branch_id,
+      });
+      store.recordLoginHistory({
+        uid: freshAccount.uid,
+        identifierMasked: maskIdentifierForLog(rawId),
+        role: 'teacher',
+        eventType: 'TEACHER_LOGIN_SUCCESS',
+        method: 'password',
+        success: true,
+        ipAddress: getExpressClientIp(req),
+        userAgent: getExpressUserAgent(req),
+        details: 'Faculty portal sign-in succeeded.',
       });
 
       return res.json({ token, csrfToken, user: sanitizeAccount(freshAccount) });
@@ -1464,6 +2035,17 @@ export function createServerApp(options?: { dbPath?: string }) {
       }
 
       if (!account || (account.role !== 'student' && account.role !== 'international_student')) {
+        store.recordLoginHistory({
+          uid: account?.uid || null,
+          identifierMasked: maskIdentifierForLog(normalized.e164),
+          role: 'student',
+          eventType: 'STUDENT_LOGIN_FAILED',
+          method: 'password',
+          success: false,
+          ipAddress: getExpressClientIp(req),
+          userAgent: getExpressUserAgent(req),
+          details: 'Invalid student credentials.',
+        });
         return res.status(401).json({ error: 'Invalid credentials.' });
       }
       if (account.activation_status === 'pending_activation' || !account.password_hash) {
@@ -1486,6 +2068,17 @@ export function createServerApp(options?: { dbPath?: string }) {
           action: 'STUDENT_LOGIN_FAILED',
           targetPath: `users/${account.uid}`,
           branchId: account.branch_id,
+          details: `Invalid password attempt (${nextAttempts}).`,
+        });
+        store.recordLoginHistory({
+          uid: account.uid,
+          identifierMasked: maskIdentifierForLog(normalized.e164),
+          role: account.role,
+          eventType: 'STUDENT_LOGIN_FAILED',
+          method: 'password',
+          success: false,
+          ipAddress: getExpressClientIp(req),
+          userAgent: getExpressUserAgent(req),
           details: `Invalid password attempt (${nextAttempts}).`,
         });
         return res.status(401).json({ error: 'Invalid credentials.' });
@@ -1528,6 +2121,17 @@ export function createServerApp(options?: { dbPath?: string }) {
         action: 'STUDENT_LOGIN_MOBILE',
         targetPath: `users/${freshAccount.uid}`,
         branchId: freshAccount.branch_id,
+      });
+      store.recordLoginHistory({
+        uid: freshAccount.uid,
+        identifierMasked: maskIdentifierForLog(normalized.e164),
+        role: freshAccount.role,
+        eventType: 'STUDENT_LOGIN_SUCCESS',
+        method: 'password',
+        success: true,
+        ipAddress: getExpressClientIp(req),
+        userAgent: getExpressUserAgent(req),
+        details: 'Student portal sign-in succeeded.',
       });
 
       return res.json({ token, csrfToken, user: sanitizeAccount(freshAccount) });
@@ -1798,7 +2402,7 @@ export function createServerApp(options?: { dbPath?: string }) {
 
       const freshAccount = store.getAccountByUid(account.uid)!;
       const effectiveScope: ServerBranchScope =
-        freshAccount.role === 'admin'
+        isAnyAdminRole(freshAccount.role)
           ? freshAccount.branch_scope
           : freshAccount.role === 'branch_manager'
           ? freshAccount.branch_id
@@ -1910,8 +2514,10 @@ export function createServerApp(options?: { dbPath?: string }) {
           otpCode,
           purpose: 'password_recovery',
           roleLabel:
-            account.role === 'admin'
+            account.role === 'super_admin'
               ? 'Super Admin'
+              : account.role === 'admin'
+              ? 'Administrator'
               : account.role === 'branch_manager'
               ? 'Branch Manager'
               : account.role === 'teacher'
@@ -2080,6 +2686,17 @@ export function createServerApp(options?: { dbPath?: string }) {
         branchId: account.branch_id,
         details: 'Password reset completed via Resend Email OTP; all prior sessions revoked.',
       });
+      store.recordLoginHistory({
+        uid: account.uid,
+        identifierMasked: maskIdentifierForLog(account.email || account.phone_e164),
+        role: account.role,
+        eventType: 'PASSWORD_RESET_OTP',
+        method: 'email_otp',
+        success: true,
+        ipAddress: getExpressClientIp(req),
+        userAgent: getExpressUserAgent(req),
+        details: 'Password reset via Email OTP; prior sessions revoked.',
+      });
 
       return res.json({
         reset: true,
@@ -2167,6 +2784,17 @@ export function createServerApp(options?: { dbPath?: string }) {
         branchId: account.branch_id,
         details: 'Password changed by owner; prior sessions revoked.',
       });
+      store.recordLoginHistory({
+        uid: account.uid,
+        identifierMasked: maskIdentifierForLog(account.email || account.phone_e164),
+        role: account.role,
+        eventType: 'PASSWORD_CHANGED',
+        method: 'password',
+        success: true,
+        ipAddress: getExpressClientIp(req),
+        userAgent: getExpressUserAgent(req),
+        details: 'Password changed by owner; prior sessions revoked.',
+      });
 
       if (account.email) {
         void sendPasswordChangedSecurityEmail({
@@ -2221,7 +2849,7 @@ export function createServerApp(options?: { dbPath?: string }) {
 
       if (
         target &&
-        target.role !== 'admin' &&
+        !isAnyAdminRole(target.role) &&
         target.account_status === 'active' &&
         target.admission_status !== 'Inactive' &&
         target.admission_status !== 'Rejected'
@@ -2307,7 +2935,7 @@ export function createServerApp(options?: { dbPath?: string }) {
       const account = store.getAccountByUid(resetReq.target_uid);
       if (
         !account ||
-        account.role === 'admin' ||
+        isAnyAdminRole(account.role) ||
         account.account_status === 'suspended' ||
         account.admission_status === 'Inactive' ||
         account.admission_status === 'Rejected'
@@ -4175,7 +4803,7 @@ export function createServerApp(options?: { dbPath?: string }) {
     if (scope !== 'all' && scope !== 'none' && stu.branch_id !== scope) {
       return res.status(403).json({ error: 'Cross-branch student deletion denied.' });
     }
-    if (hardDelete && req.authCtx!.role !== 'admin') {
+    if (hardDelete && !isAnyAdminRole(req.authCtx!.role)) {
       return res.status(403).json({ error: 'Permanent student deletion is restricted to Super Administrators.' });
     }
 
@@ -4230,7 +4858,7 @@ export function createServerApp(options?: { dbPath?: string }) {
     } else if (typeof req.query.branchId === 'string' && req.query.branchId !== 'all') {
       scope = toSafeBranch(req.query.branchId);
     }
-    const includeArchived = req.query.includeArchived === 'true' && (ctx?.role === 'admin' || ctx?.role === 'branch_manager');
+    const includeArchived = req.query.includeArchived === 'true' && isAdminOrManagerRole(ctx?.role);
     return res.json({ batches: store.listBatches(scope, includeArchived) });
   });
 
@@ -4387,7 +5015,7 @@ export function createServerApp(options?: { dbPath?: string }) {
     if (req.authCtx!.role === 'branch_manager' && existing.branch_id !== req.authCtx!.branchId) {
       return res.status(403).json({ error: 'Cross-branch batch deletion denied.' });
     }
-    if (hardDelete && req.authCtx!.role !== 'admin') {
+    if (hardDelete && !isAnyAdminRole(req.authCtx!.role)) {
       return res.status(403).json({ error: 'Permanent batch deletion requires Super Admin.' });
     }
     if (hardDelete) {
@@ -5086,7 +5714,7 @@ export function createServerApp(options?: { dbPath?: string }) {
       return res.status(404).json({ error: 'Password reset request not found.' });
     }
     const targetAcc = store.getAccountByUid(resetReq.target_uid);
-    if (!targetAcc || targetAcc.role === 'admin' || (req.authCtx!.role === 'branch_manager' && targetAcc.role === 'branch_manager')) {
+    if (!targetAcc || isAnyAdminRole(targetAcc.role) || (req.authCtx!.role === 'branch_manager' && targetAcc.role === 'branch_manager')) {
       return res.status(403).json({ error: 'Target account cannot be reset via branch recovery portal.' });
     }
     const scope = req.authCtx!.role === 'branch_manager' ? req.authCtx!.branchId : req.authCtx!.branchScope;
@@ -5195,7 +5823,7 @@ export function createServerApp(options?: { dbPath?: string }) {
       const branchId = req.authCtx!.role === 'branch_manager' ? req.authCtx!.branchId : requestedBranch;
       const branchScopeRaw = body.branchScope ? String(body.branchScope) : branchId;
       const requestedScope: ServerBranchScope =
-        branchScopeRaw === 'all' && req.authCtx!.role === 'admin' && req.authCtx!.branchScope === 'all' ? 'all' : branchId;
+        branchScopeRaw === 'all' && isAnyAdminRole(req.authCtx!.role) && req.authCtx!.branchScope === 'all' ? 'all' : branchId;
 
       if (!fullName) {
         return res.status(400).json({ error: 'Faculty full name is required.' });
@@ -5320,7 +5948,7 @@ export function createServerApp(options?: { dbPath?: string }) {
       return res.status(403).json({ error: 'Branch managers cannot move faculty across branches.' });
     }
     const nextScope: ServerBranchScope =
-      branchScope === 'all' && req.authCtx!.role === 'admin' && adminScope === 'all'
+      branchScope === 'all' && isAnyAdminRole(req.authCtx!.role) && adminScope === 'all'
         ? 'all'
         : req.authCtx!.role === 'branch_manager'
         ? req.authCtx!.branchId
@@ -5429,7 +6057,7 @@ export function createServerApp(options?: { dbPath?: string }) {
     return res.json({ flags: store.listFeatureFlags() });
   });
 
-  app.put('/api/admin/feature-flags', requireAdmin, (req: AuthedRequest, res) => {
+  app.put('/api/admin/feature-flags', requireSuperAdmin, (req: AuthedRequest, res) => {
     try {
       const body = (req.body || {}) as {
         featureKey?: string;
@@ -5487,7 +6115,7 @@ export function createServerApp(options?: { dbPath?: string }) {
     }
   });
 
-  app.get('/api/admin/staff', requireAdmin, (req: AuthedRequest, res) => {
+  app.get('/api/admin/staff', requireSuperAdmin, (req: AuthedRequest, res) => {
     const scope = req.authCtx!.branchScope === 'none' ? 'all' : req.authCtx!.branchScope;
     const rows = store.listStaff(scope);
     return res.json({
@@ -5495,7 +6123,7 @@ export function createServerApp(options?: { dbPath?: string }) {
     });
   });
 
-  app.post('/api/admin/staff', requireAdmin, async (req: AuthedRequest, res) => {
+  app.post('/api/admin/staff', requireSuperAdmin, async (req: AuthedRequest, res) => {
     try {
       const body = (req.body || {}) as Record<string, unknown>;
       if (
@@ -5510,12 +6138,25 @@ export function createServerApp(options?: { dbPath?: string }) {
         });
       }
       const roleRaw = String(body.role || 'branch_manager').trim();
-      const targetRole: ServerRole = roleRaw === 'teacher' ? 'teacher' : 'branch_manager';
+      if (roleRaw === 'super_admin') {
+        return res.status(403).json({
+          error: 'Public or delegated Super Admin creation is prohibited. Only one protected Super Admin identity is permitted.',
+        });
+      }
+      const targetRole: ServerRole =
+        roleRaw === 'admin' ? 'admin' : roleRaw === 'teacher' ? 'teacher' : 'branch_manager';
       const fullName = String(body.fullName || '').trim();
       const emailRaw = body.email ? String(body.email).trim().toLowerCase() : '';
       const phoneRaw = body.phoneNumber ? String(body.phoneNumber).trim() : '';
       const countryCode = String(body.countryCode || '+91');
-      const subject = String(body.subject || (targetRole === 'branch_manager' ? 'Branch Administration' : 'Science')).slice(0, 100);
+      const subject = String(
+        body.subject ||
+          (targetRole === 'admin'
+            ? 'Delegated Institute Admin'
+            : targetRole === 'branch_manager'
+            ? 'Branch Administration'
+            : 'Science')
+      ).slice(0, 100);
       const qualification = body.qualification ? String(body.qualification).trim().slice(0, 120) : null;
       const joiningDate = body.joiningDate ? String(body.joiningDate).trim().slice(0, 32) : null;
       const salary =
@@ -5529,6 +6170,8 @@ export function createServerApp(options?: { dbPath?: string }) {
         ? body.assignedBatches.map((x) => String(x).trim()).filter(Boolean).slice(0, 20)
         : [];
       const branchId = toSafeBranch(body.branchId ? String(body.branchId) : 'sobhan');
+      const effectiveScope: ServerBranchScope =
+        targetRole === 'admin' && body.branchScope === 'all' ? 'all' : branchId;
 
       if (!fullName) {
         return res.status(400).json({ error: 'Staff full name is required.' });
@@ -5559,7 +6202,9 @@ export function createServerApp(options?: { dbPath?: string }) {
         : [];
       const finalPerms = customPerms.length > 0 ? customPerms : defaultPerms;
 
-      const uid = store.generateId(targetRole === 'branch_manager' ? 'mgr_u' : 'tch_u');
+      const uid = store.generateId(
+        targetRole === 'admin' ? 'adm_u' : targetRole === 'branch_manager' ? 'mgr_u' : 'tch_u'
+      );
       const now = store.nowIso();
 
       store.db
@@ -5581,7 +6226,7 @@ export function createServerApp(options?: { dbPath?: string }) {
           targetRole,
           JSON.stringify(finalPerms),
           branchId,
-          branchId,
+          effectiveScope,
           subject,
           qualification,
           joiningDate,
@@ -5598,7 +6243,7 @@ export function createServerApp(options?: { dbPath?: string }) {
         action: 'STAFF_PREREGISTERED',
         targetPath: `staff/${uid}`,
         branchId,
-        details: `Pre-registered ${targetRole} scoped to ${branchId} (pending_activation).`,
+        details: `Pre-registered ${targetRole} scoped to ${effectiveScope} (pending_activation).`,
       });
 
       const createdAcc = store.getAccountByUid(uid)!;
@@ -5612,14 +6257,18 @@ export function createServerApp(options?: { dbPath?: string }) {
     }
   });
 
-  app.patch('/api/admin/staff/:uid', requireAdmin, (req: AuthedRequest, res) => {
+  app.patch('/api/admin/staff/:uid', requireSuperAdmin, (req: AuthedRequest, res) => {
     const { uid } = req.params;
     const existing = store.getAccountByUid(uid);
-    if (!existing || (existing.role !== 'branch_manager' && existing.role !== 'teacher')) {
+    if (existing?.role === 'super_admin') {
+      return res.status(403).json({ error: 'The protected Super Admin account cannot be modified or suspended here.' });
+    }
+    if (!existing || (existing.role !== 'admin' && existing.role !== 'branch_manager' && existing.role !== 'teacher')) {
       return res.status(404).json({ error: 'Staff account not found.' });
     }
     const {
       branchId,
+      branchScope,
       permissions,
       accountStatus,
       subject,
@@ -5630,6 +6279,7 @@ export function createServerApp(options?: { dbPath?: string }) {
       assignedBatches,
     } = req.body as {
       branchId?: string;
+      branchScope?: ServerBranchScope;
       permissions?: string[];
       accountStatus?: 'active' | 'suspended';
       subject?: string;
@@ -5640,6 +6290,14 @@ export function createServerApp(options?: { dbPath?: string }) {
       assignedBatches?: string[];
     };
     const nextBranch = branchId ? toSafeBranch(branchId) : existing.branch_id;
+    const nextScope: ServerBranchScope =
+      existing.role === 'admin' && branchScope === 'all'
+        ? 'all'
+        : branchScope && branchScope !== 'all'
+        ? toSafeBranch(branchScope)
+        : existing.role === 'admin' && existing.branch_scope === 'all' && !branchId
+        ? 'all'
+        : nextBranch;
     const nextStatus = accountStatus === 'suspended' ? 'suspended' : accountStatus === 'active' ? 'active' : existing.account_status;
     const allowedSet = new Set(getDefaultPermissionsForRole(existing.role));
     const nextPermsJson = Array.isArray(permissions)
@@ -5672,7 +6330,7 @@ export function createServerApp(options?: { dbPath?: string }) {
       )
       .run(
         nextBranch,
-        nextBranch,
+        nextScope,
         subject ? subject.slice(0, 100) : null,
         qualification ? qualification.slice(0, 120) : null,
         joiningDate ? joiningDate.slice(0, 32) : null,
@@ -5703,7 +6361,19 @@ export function createServerApp(options?: { dbPath?: string }) {
     });
   });
 
-  app.get('/api/admin/backup', requireAdmin, (req: AuthedRequest, res) => {
+  app.get('/api/admin/security/login-history', requireSuperAdmin, (req: AuthedRequest, res) => {
+    const limit = Number(req.query.limit || 100);
+    const role = typeof req.query.role === 'string' ? req.query.role.trim() : 'all';
+    const successParam = typeof req.query.success === 'string' ? req.query.success : 'all';
+    const success = successParam === 'true' || successParam === 'false' ? successParam : 'all';
+    const history = store.listLoginHistory({ limit, role, success });
+    return res.json({
+      history,
+      total: history.length,
+    });
+  });
+
+  app.get('/api/admin/backup', requireSuperAdmin, (req: AuthedRequest, res) => {
     const backup = store.exportSafeDatabaseBackup();
     store.writeAuditLog({
       actorUid: req.authCtx!.uid,
@@ -5724,7 +6394,7 @@ export function createServerApp(options?: { dbPath?: string }) {
 
   app.get('/api/admin/analytics', requireAdminOrManager, (req: AuthedRequest, res) => {
     const branchScope: ServerBranchScope =
-      req.authCtx!.role === 'admin' || req.authCtx!.branchScope === 'all' ? 'all' : req.authCtx!.branchId;
+      isAnyAdminRole(req.authCtx!.role) || req.authCtx!.branchScope === 'all' ? 'all' : req.authCtx!.branchId;
     const rawFilter = typeof req.query.branchId === 'string' ? req.query.branchId.trim() : 'all';
     const filterBranch =
       rawFilter === 'sobhan' || rawFilter === 'allalpatti' || rawFilter === 'online-global'
@@ -5760,7 +6430,7 @@ export function createServerApp(options?: { dbPath?: string }) {
 
   app.get('/api/student/dashboard', requireAuth, (req: AuthedRequest, res) => {
     const requestedStudentId = typeof req.query.studentId === 'string' ? req.query.studentId.trim() : '';
-    const isAdminOrManager = req.authCtx!.role === 'admin' || req.authCtx!.role === 'branch_manager';
+    const isAdminOrManager = isAdminOrManagerRole(req.authCtx!.role);
 
     if (requestedStudentId && !isAdminOrManager) {
       const ownDash = store.getStudentDashboard(req.authCtx!.uid, false);
@@ -5787,7 +6457,7 @@ export function createServerApp(options?: { dbPath?: string }) {
 
   app.get('/api/attendance', requireStaffOrAdmin, (req: AuthedRequest, res) => {
     const branchScope: ServerBranchScope =
-      req.authCtx!.role === 'admin' || req.authCtx!.branchScope === 'all' ? 'all' : req.authCtx!.branchId;
+      isAnyAdminRole(req.authCtx!.role) || req.authCtx!.branchScope === 'all' ? 'all' : req.authCtx!.branchId;
     const requestedBranch = typeof req.query.branchId === 'string' ? req.query.branchId.trim() : '';
     if (
       branchScope !== 'all' &&
@@ -5827,7 +6497,7 @@ export function createServerApp(options?: { dbPath?: string }) {
 
   app.get('/api/attendance/report', requireStaffOrAdmin, (req: AuthedRequest, res) => {
     const branchScope: ServerBranchScope =
-      req.authCtx!.role === 'admin' || req.authCtx!.branchScope === 'all' ? 'all' : req.authCtx!.branchId;
+      isAnyAdminRole(req.authCtx!.role) || req.authCtx!.branchScope === 'all' ? 'all' : req.authCtx!.branchId;
     const requestedBranch = typeof req.query.branchId === 'string' ? req.query.branchId.trim() : '';
     if (
       branchScope !== 'all' &&
@@ -5895,7 +6565,7 @@ export function createServerApp(options?: { dbPath?: string }) {
         return res.status(400).json({ error: 'batchId is required.' });
       }
       const staffScope: ServerBranchScope =
-        req.authCtx!.role === 'admin' || req.authCtx!.branchScope === 'all' ? 'all' : req.authCtx!.branchId;
+        isAnyAdminRole(req.authCtx!.role) || req.authCtx!.branchScope === 'all' ? 'all' : req.authCtx!.branchId;
       const requestedBranch = String(body.branchId || req.authCtx!.branchId).trim();
       if (
         requestedBranch !== 'sobhan' &&
@@ -5982,7 +6652,7 @@ export function createServerApp(options?: { dbPath?: string }) {
   // ADMIN PUBLIC SITE & CONTENT CMS ROUTES
   // =========================================================================
 
-  app.put('/api/admin/site-config/branches', requireAdmin, (req: AuthedRequest, res) => {
+  app.put('/api/admin/site-config/branches', requireSuperAdmin, (req: AuthedRequest, res) => {
     try {
       const { branches } = req.body as {
         branches?: Array<{
@@ -6072,7 +6742,7 @@ export function createServerApp(options?: { dbPath?: string }) {
     }
   });
 
-  app.put('/api/admin/site-config/contact', requireAdmin, (req: AuthedRequest, res) => {
+  app.put('/api/admin/site-config/contact', requireSuperAdmin, (req: AuthedRequest, res) => {
     const {
       phonePrimary = '+91 7319785754',
       whatsappNumber = '917319785754',
@@ -6127,7 +6797,7 @@ export function createServerApp(options?: { dbPath?: string }) {
     return res.json({ updated: true, contact: store.getPublicSiteData().contact });
   });
 
-  app.post('/api/admin/content/posters', requireAdmin, (req: AuthedRequest, res) => {
+  app.post('/api/admin/content/posters', requireSuperAdmin, (req: AuthedRequest, res) => {
     try {
       const {
         id,
@@ -6212,7 +6882,7 @@ export function createServerApp(options?: { dbPath?: string }) {
     }
   });
 
-  app.delete('/api/admin/content/posters/:id', requireAdmin, (req: AuthedRequest, res) => {
+  app.delete('/api/admin/content/posters/:id', requireSuperAdmin, (req: AuthedRequest, res) => {
     const { id } = req.params;
     const info = store.db.prepare('DELETE FROM site_posters WHERE id = ?').run(id);
     if (!info.changes) return res.status(404).json({ error: 'Poster not found.' });
@@ -6226,7 +6896,7 @@ export function createServerApp(options?: { dbPath?: string }) {
     return res.json({ deleted: true, posters: store.getPublicSiteData().posters });
   });
 
-  app.post('/api/admin/content/courses', requireAdmin, (req: AuthedRequest, res) => {
+  app.post('/api/admin/content/courses', requireSuperAdmin, (req: AuthedRequest, res) => {
     const {
       id,
       tag = 'Classes 4–10',
@@ -6304,7 +6974,7 @@ export function createServerApp(options?: { dbPath?: string }) {
     return res.status(201).json({ saved: true, id: courseId, courses: store.getPublicSiteData().courses });
   });
 
-  app.delete('/api/admin/content/courses/:id', requireAdmin, (req: AuthedRequest, res) => {
+  app.delete('/api/admin/content/courses/:id', requireSuperAdmin, (req: AuthedRequest, res) => {
     const { id } = req.params;
     const info = store.db.prepare('DELETE FROM site_courses WHERE id = ?').run(id);
     if (!info.changes) return res.status(404).json({ error: 'Course not found.' });
@@ -6318,7 +6988,7 @@ export function createServerApp(options?: { dbPath?: string }) {
     return res.json({ deleted: true, courses: store.getPublicSiteData().courses });
   });
 
-  app.post('/api/admin/content/teachers', requireAdmin, (req: AuthedRequest, res) => {
+  app.post('/api/admin/content/teachers', requireSuperAdmin, (req: AuthedRequest, res) => {
     try {
       const {
         id,
@@ -6387,14 +7057,14 @@ export function createServerApp(options?: { dbPath?: string }) {
     }
   });
 
-  app.delete('/api/admin/content/teachers/:id', requireAdmin, (req: AuthedRequest, res) => {
+  app.delete('/api/admin/content/teachers/:id', requireSuperAdmin, (req: AuthedRequest, res) => {
     const { id } = req.params;
     const info = store.db.prepare('DELETE FROM site_teachers WHERE id = ?').run(id);
     if (!info.changes) return res.status(404).json({ error: 'Teacher not found.' });
     return res.json({ deleted: true, teachers: store.getPublicSiteData().teachers });
   });
 
-  app.post('/api/admin/content/videos', requireAdmin, (req: AuthedRequest, res) => {
+  app.post('/api/admin/content/videos', requireSuperAdmin, (req: AuthedRequest, res) => {
     const {
       id,
       title,
@@ -6472,14 +7142,14 @@ export function createServerApp(options?: { dbPath?: string }) {
     return res.status(201).json({ saved: true, id: videoId, videos: store.getPublicSiteData().videos });
   });
 
-  app.delete('/api/admin/content/videos/:id', requireAdmin, (req: AuthedRequest, res) => {
+  app.delete('/api/admin/content/videos/:id', requireSuperAdmin, (req: AuthedRequest, res) => {
     const { id } = req.params;
     const info = store.db.prepare('DELETE FROM site_videos WHERE id = ?').run(id);
     if (!info.changes) return res.status(404).json({ error: 'Video not found.' });
     return res.json({ deleted: true, videos: store.getPublicSiteData().videos });
   });
 
-  app.post('/api/admin/content/announcements', requireAdmin, (req: AuthedRequest, res) => {
+  app.post('/api/admin/content/announcements', requireSuperAdmin, (req: AuthedRequest, res) => {
     const { id, title, category = 'Institute Notice', dateLabel = '2026–27 Session', body, ctaLabel = 'Enquire Now' } =
       req.body as Record<string, string | undefined>;
     if (!title?.trim() || !body?.trim()) {
@@ -6519,7 +7189,7 @@ export function createServerApp(options?: { dbPath?: string }) {
     return res.status(201).json({ saved: true, id: annId, announcements: store.getPublicSiteData().announcements });
   });
 
-  app.delete('/api/admin/content/announcements/:id', requireAdmin, (req: AuthedRequest, res) => {
+  app.delete('/api/admin/content/announcements/:id', requireSuperAdmin, (req: AuthedRequest, res) => {
     const { id } = req.params;
     const info = store.db.prepare('DELETE FROM site_announcements WHERE id = ?').run(id);
     if (!info.changes) return res.status(404).json({ error: 'Announcement not found.' });
@@ -6690,7 +7360,7 @@ Provide 3 concrete, explainable study recommendations linking weak topics to rev
       .replace(/[^a-zA-Z0-9_-]/g, '')
       .slice(0, 64);
     const roomName = rawRoom || 'eri-live-classroom';
-    const isHost = ctx.role === 'admin' || ctx.role === 'teacher';
+    const isHost = isAnyAdminRole(ctx.role) || ctx.role === 'teacher';
 
     try {
       const result = mintLiveKitToken({
@@ -6813,7 +7483,7 @@ Provide 3 concrete, explainable study recommendations linking weak topics to rev
     const orderRow = store.db
       .prepare('SELECT order_id, uid FROM payment_orders WHERE order_id = ?')
       .get(razorpay_order_id) as { order_id: string; uid: string } | undefined;
-    if (orderRow && orderRow.uid !== req.authCtx!.uid && req.authCtx!.role !== 'admin') {
+    if (orderRow && orderRow.uid !== req.authCtx!.uid && !isAnyAdminRole(req.authCtx!.role)) {
       return res.status(403).json({ error: 'Unauthorized to verify another user payment order.' });
     }
 
@@ -8222,7 +8892,7 @@ Provide 3 concrete, explainable study recommendations linking weak topics to rev
     if (!simulation) {
       return res.status(404).json({ error: 'Simulation not found.' });
     }
-    const isStaff = ctx.role === 'admin' || ctx.role === 'branch_manager' || ctx.role === 'teacher';
+    const isStaff = isAdminOrManagerRole(ctx.role) || ctx.role === 'teacher';
     if (!isStaff && (!simulation.enabled || !simulation.published)) {
       return res.status(403).json({ error: 'This simulation is currently disabled or unpublished.' });
     }
@@ -8410,7 +9080,7 @@ Provide 3 concrete, explainable study recommendations linking weak topics to rev
     let includeDrafts = false;
     if (req.query.includeDrafts === '1') {
       const resolved = await resolveRequestAuth(req);
-      if (resolved.ok && resolved.ctx && (resolved.ctx.role === 'admin' || resolved.ctx.role === 'branch_manager')) {
+      if (resolved.ok && resolved.ctx && isAdminOrManagerRole(resolved.ctx.role)) {
         includeDrafts = true;
       }
     }

@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { IMAGES } from '../data/instituteCatalog';
 import { SafeImage } from '../components/SafeImage';
+import { isAdminOrManagerRole } from '../services/authService';
 import {
   createStudyMaterialApi,
   deleteStudyMaterialApi,
@@ -15,8 +16,7 @@ export const StudyMaterialLibrary: React.FC = () => {
   const { navigate, currentUser, showToast } = useApp();
   const isStaff =
     currentUser?.role === 'teacher' ||
-    currentUser?.role === 'admin' ||
-    currentUser?.role === 'branch_manager';
+    isAdminOrManagerRole(currentUser?.role);
 
   const [materials, setMaterials] = useState<StudyMaterialV2Record[]>([]);
   const [loading, setLoading] = useState(false);

@@ -41,6 +41,10 @@ import {
 } from '../data/instituteCatalog';
 import { testFirestoreConnection } from '../services/firebase';
 import {
+  canAccessRoute,
+  isAdminOrManagerRole,
+  isAnyAdminRole,
+  isSuperAdminRole,
   loadOrProvisionUserProfile,
   logoutSession,
   subscribeToAuth,
@@ -64,6 +68,7 @@ import {
 import {
   createAdminStudentApi,
   createFeeLedgerEntryApi,
+  exchangeFirebaseSessionApi,
   fetchAdminAdmissions,
   fetchAdminAuditLogs,
   fetchAdminEnquiriesApi,
@@ -77,11 +82,12 @@ import {
   fetchIntegrationStatus,
   fetchPublicSiteData,
   fetchServerSession,
+  logoutAllDevicesApi,
   logoutServerSession,
   updateAdminFeatureFlagsApi,
   updateFeeLedgerEntryApi,
 } from '../services/apiService';
-import { canAccessRoute } from '../services/authService';
+import { LoginPortalHint, parseRouteFromUrl, routeToPath } from '../utils/routing';
 
 export interface ClassPricingTier {
   label: string;
@@ -93,12 +99,12 @@ export interface ClassPricingTier {
 
 interface AppContextValue {
   route: RouteId;
-  navigate: (to: RouteId) => void;
+  navigate: (to: RouteId, options?: { portal?: LoginPortalHint; resetToken?: string; replace?: boolean }) => void;
   intendedRoute: RouteId | null;
   setIntendedRoute: (to: RouteId | null) => void;
   loginInitialMode: 'signin' | 'register';
   setLoginInitialMode: (mode: 'signin' | 'register') => void;
-  openLogin: (mode?: 'signin' | 'register', targetAfterAuth?: RouteId | null) => void;
+  openLogin: (mode?: 'signin' | 'register', targetAfterAuth?: RouteId | null, portal?: LoginPortalHint) => void;
   requestProtectedNavigation: (target: RouteId) => boolean;
   publicSiteData: PublicSiteData | null;
   refreshPublicSiteData: () => Promise<void>;
@@ -120,6 +126,7 @@ interface AppContextValue {
   serverAuditLogs: AuditLogItem[];
   refreshAdminInbox: (options?: { includeArchivedStudents?: boolean; includeArchivedBatches?: boolean }) => Promise<void>;
   signOut: () => Promise<void>;
+  logoutAllDevices: () => Promise<void>;
   seedDatabase: () => Promise<SeedSyncResult>;
   activeBranch: string;
   setActiveBranch: (branch: string) => void;
@@ -174,33 +181,15 @@ interface AppContextValue {
   showToast: (msg: string) => void;
 }
 
-const VALID_ROUTES: RouteId[] = [
-  'home',
-  'login',
-  'student',
-  'international',
-  'teacher',
-  'teacher-analytics',
-  'admin',
-  'admin-students',
-  'admin-fees',
-  'exam',
-  'library',
-  'classroom',
-  'videos',
-  'science-lab',
-  'sim-player',
-];
-
-function parseHashRoute(): RouteId {
-  const raw = window.location.hash.replace(/^#\/?/, '').split('?')[0] as RouteId;
-  return VALID_ROUTES.includes(raw) ? raw : 'home';
+function getCurrentAppRoute(): RouteId {
+  if (typeof window === 'undefined') return 'home';
+  return parseRouteFromUrl(window.location.pathname, window.location.hash, window.location.search).route;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [route, setRoute] = useState<RouteId>(parseHashRoute);
+  const [route, setRoute] = useState<RouteId>(getCurrentAppRoute);
   const [intendedRoute, setIntendedRoute] = useState<RouteId | null>(null);
   const [loginInitialMode, setLoginInitialMode] = useState<'signin' | 'register'>('signin');
   const [publicSiteData, setPublicSiteData] = useState<PublicSiteData | null>(null);
@@ -275,9 +264,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [toast, setToast] = useState<string | null>(null);
 
   useEffect(() => {
-    const onHashChange = () => setRoute(parseHashRoute());
-    window.addEventListener('hashchange', onHashChange);
-    return () => window.removeEventListener('hashchange', onHashChange);
+    const syncRouteFromLocation = () => setRoute(getCurrentAppRoute());
+    window.addEventListener('popstate', syncRouteFromLocation);
+    window.addEventListener('hashchange', syncRouteFromLocation);
+    return () => {
+      window.removeEventListener('popstate', syncRouteFromLocation);
+      window.removeEventListener('hashchange', syncRouteFromLocation);
+    };
   }, []);
 
   const refreshAdminInbox = async (options?: {
@@ -504,7 +497,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             if (srv.user.timezone && srv.user.timezone !== 'IST') {
               setTimezone(srv.user.timezone);
             }
-            if (srv.user.role === 'admin' || srv.user.role === 'branch_manager' || srv.user.role === 'teacher') {
+            if (isAdminOrManagerRole(srv.user.role) || srv.user.role === 'teacher') {
               fetchIntegrationStatus()
                 .then((s) => {
                   if (active) setIntegrationStatus(s);
@@ -531,6 +524,45 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           if (!active) return;
           resolvedRole = srv.user.role;
           setCurrentUser({ ...srv.user, authSource: 'eri_session' });
+        } else if (fbUser.emailVerified) {
+          let syncedFromWorker = false;
+          try {
+            const idToken = await fbUser.getIdToken();
+            const exchanged = await exchangeFirebaseSessionApi({ idToken, rememberMe: true });
+            if (!active) return;
+            syncedFromWorker = true;
+            resolvedRole = exchanged.user.role;
+            setCurrentUser({
+              ...exchanged.user,
+              emailVerified: fbUser.emailVerified,
+              authSource: 'eri_session',
+            });
+            setStudentCurriculum(
+              exchanged.user.curriculum === 'igcse' || exchanged.user.curriculum === 'a_level' ? 'igcse' : 'cbse'
+            );
+            if (exchanged.user.timezone && exchanged.user.timezone !== 'IST') {
+              setTimezone(exchanged.user.timezone);
+            }
+          } catch (exchangeErr) {
+            const status = (exchangeErr as { status?: number })?.status;
+            if (status === 401 || status === 403) {
+              syncedFromWorker = true;
+              if (!active) return;
+              setCurrentUser(null);
+            }
+          }
+          if (!syncedFromWorker) {
+            const profile = await loadOrProvisionUserProfile(fbUser);
+            if (!active) return;
+            resolvedRole = profile.role;
+            setCurrentUser({ ...profile, authSource: 'firebase' });
+            setStudentCurriculum(
+              profile.curriculum === 'igcse' || profile.curriculum === 'a_level' ? 'igcse' : 'cbse'
+            );
+            if (profile.timezone !== 'IST') {
+              setTimezone(profile.timezone);
+            }
+          }
         } else {
           const profile = await loadOrProvisionUserProfile(fbUser);
           if (!active) return;
@@ -543,7 +575,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             setTimezone(profile.timezone);
           }
         }
-        if ((fbUser.emailVerified || fbUser.phoneNumber) && (resolvedRole === 'admin' || resolvedRole === 'teacher')) {
+        if ((fbUser.emailVerified || fbUser.phoneNumber) && (isAnyAdminRole(resolvedRole) || resolvedRole === 'teacher')) {
           fetchIntegrationStatus()
             .then((s) => {
               if (active) setIntegrationStatus(s);
@@ -567,7 +599,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // Poll / load admin notifications, admission applications & server students when admin or branch_manager is signed in
   useEffect(() => {
-    if (currentUser?.role !== 'admin' && currentUser?.role !== 'branch_manager') {
+    if (!isAdminOrManagerRole(currentUser?.role)) {
       setAdminNotifications([]);
       setAdmissionApplications([]);
       setServerAuditLogs([]);
@@ -579,7 +611,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setFeeSummary({ totalBase: 0, totalDiscount: 0, totalNet: 0, totalCollected: 0, totalDue: 0 });
       return;
     }
-    if (currentUser.role === 'branch_manager') {
+    if (
+      currentUser?.role === 'branch_manager' ||
+      (currentUser?.role === 'admin' && currentUser?.branchScope !== 'all')
+    ) {
       setActiveBranch(
         currentUser.branchId === 'allalpatti'
           ? 'Allalpatti Branch'
@@ -679,7 +714,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             }))
           );
         },
-        currentUser.role === 'admin' || currentUser.role === 'teacher'
+        isAnyAdminRole(currentUser.role) || currentUser.role === 'teacher'
           ? undefined
           : { field: 'published', value: true }
       )
@@ -741,7 +776,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           }
           setVideoProgress(map);
         },
-        currentUser.role === 'admin' ? undefined : { field: 'studentUid', value: firebaseUser.uid }
+        isAnyAdminRole(currentUser.role) ? undefined : { field: 'studentUid', value: firebaseUser.uid }
       )
     );
 
@@ -765,7 +800,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             }))
           );
         },
-        currentUser.role === 'admin' || currentUser.role === 'teacher' ? undefined : { field: 'status', value: 'approved' }
+        isAnyAdminRole(currentUser.role) || currentUser.role === 'teacher' ? undefined : { field: 'status', value: 'approved' }
       )
     );
 
@@ -787,7 +822,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             }))
           );
         },
-        currentUser.role === 'admin' || currentUser.role === 'teacher'
+        isAnyAdminRole(currentUser.role) || currentUser.role === 'teacher'
           ? undefined
           : { field: 'studentUid', value: firebaseUser.uid }
       )
@@ -810,14 +845,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               }))
             );
           },
-          currentUser.role === 'admin' || currentUser.role === 'branch_manager'
+          isAdminOrManagerRole(currentUser.role)
             ? undefined
             : { field: 'studentUid', value: firebaseUser.uid }
         )
       );
     }
 
-    if (currentUser.role === 'admin') {
+    if (isAnyAdminRole(currentUser.role)) {
       unsubs.push(
         subscribeCollectionSafe('campaigns', (docs) => {
           if (!docs.length) return;
@@ -841,16 +876,32 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
   }, [currentUser, firebaseUser]);
 
-  const navigate = (to: RouteId) => {
-    window.location.hash = `#/${to}`;
+  const navigate = (
+    to: RouteId,
+    options?: { portal?: LoginPortalHint; resetToken?: string; replace?: boolean }
+  ) => {
+    const nextPath = routeToPath(to, options);
+    try {
+      if (options?.replace) {
+        window.history.replaceState(null, '', nextPath);
+      } else {
+        window.history.pushState(null, '', nextPath);
+      }
+    } catch {
+      window.location.hash = `#/${to}`;
+    }
     setRoute(to);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const openLogin = (mode: 'signin' | 'register' = 'signin', targetAfterAuth: RouteId | null = null) => {
+  const openLogin = (
+    mode: 'signin' | 'register' = 'signin',
+    targetAfterAuth: RouteId | null = null,
+    portal?: LoginPortalHint
+  ) => {
     setLoginInitialMode(mode);
     setIntendedRoute(targetAfterAuth);
-    navigate('login');
+    navigate('login', { portal });
   };
 
   const requestProtectedNavigation = (target: RouteId): boolean => {
@@ -870,10 +921,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }, 3600);
   };
 
-  const signOut = async () => {
-    await Promise.allSettled([logoutServerSession(false), logoutSession()]);
+  const clearClientSessionState = () => {
     setCurrentUser(null);
     setFirebaseUser(null);
+    setIntegrationStatus(null);
     setAdminNotifications([]);
     setAdmissionApplications([]);
     setServerAuditLogs([]);
@@ -883,12 +934,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setFeePlans([]);
     setFeeLedger([]);
     setFeeSummary({ totalBase: 0, totalDiscount: 0, totalNet: 0, totalCollected: 0, totalDue: 0 });
-    navigate('login');
+  };
+
+  const signOut = async () => {
+    const wasAdmin = isAdminOrManagerRole(currentUser?.role);
+    await Promise.allSettled([logoutServerSession(false), logoutSession()]);
+    clearClientSessionState();
+    navigate('login', { portal: wasAdmin ? 'admin' : undefined });
     showToast('Signed out securely.');
   };
 
+  const logoutAllDevices = async () => {
+    const wasAdmin = isAdminOrManagerRole(currentUser?.role);
+    await Promise.allSettled([logoutAllDevicesApi(), logoutSession()]);
+    clearClientSessionState();
+    navigate('login', { portal: wasAdmin ? 'admin' : undefined });
+    showToast('All active sessions across all devices have been revoked.');
+  };
+
   const seedDatabase = async (): Promise<SeedSyncResult> => {
-    if (!currentUser || currentUser.role !== 'admin') {
+    if (!currentUser || !isSuperAdminRole(currentUser.role)) {
       const errMsg = 'Verified Super-Admin privileges are required to synchronize the baseline catalog.';
       showToast(errMsg);
       throw new Error(errMsg);
@@ -904,7 +969,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const setFeatureAccessMode = (key: FeatureKey, mode: AccessMode) => {
     setFeatureAccess((prev) => ({ ...prev, [key]: mode }));
-    if (currentUser?.role === 'admin') {
+    if (isSuperAdminRole(currentUser?.role)) {
       if (firebaseUser) {
         void saveFeatureConfigToFirestore(key, mode, firebaseUser.uid);
       }
@@ -924,7 +989,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const updatePricingTier = (tierKey: string, tier: ClassPricingTier) => {
     setPricingTiers((prev) => ({ ...prev, [tierKey]: tier }));
-    if (currentUser?.role === 'admin' && firebaseUser) {
+    if (isSuperAdminRole(currentUser?.role) && firebaseUser) {
       void savePricingPlanToFirestore(tierKey, tier, firebaseUser.uid);
     }
   };
@@ -1009,7 +1074,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       },
       ...prev,
     ]);
-    if (firebaseUser && currentUser && (currentUser.role === 'admin' || currentUser.role === 'teacher')) {
+    if (firebaseUser && currentUser && (isAnyAdminRole(currentUser.role) || currentUser.role === 'teacher')) {
       void saveAnnouncementToFirestore(ann, firebaseUser.uid);
     }
   };
@@ -1023,7 +1088,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const addCampaign = (c: Omit<ScheduledCampaign, 'id'>) => {
     setCampaigns((prev) => [{ ...c, id: `camp-${Date.now()}` }, ...prev]);
-    if (firebaseUser && currentUser && currentUser.role === 'admin') {
+    if (firebaseUser && currentUser && isAnyAdminRole(currentUser.role)) {
       void saveCampaignToFirestore(c, firebaseUser.uid);
     }
   };
@@ -1031,7 +1096,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const addSimulation = (sim: Omit<SimulationCatalogItem, 'id'>) => {
     const newSim: SimulationCatalogItem = { ...sim, id: `sim-${Date.now()}` };
     setSimulations((prev) => [newSim, ...prev]);
-    if (firebaseUser && currentUser && (currentUser.role === 'admin' || currentUser.role === 'teacher')) {
+    if (firebaseUser && currentUser && (isAnyAdminRole(currentUser.role) || currentUser.role === 'teacher')) {
       void saveSimulationToFirestore(newSim);
     }
   };
@@ -1041,7 +1106,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       prev.map((s) => {
         if (s.id !== id) return s;
         const updated = { ...s, enabled: !s.enabled };
-        if (firebaseUser && currentUser && (currentUser.role === 'admin' || currentUser.role === 'teacher')) {
+        if (firebaseUser && currentUser && (isAnyAdminRole(currentUser.role) || currentUser.role === 'teacher')) {
           void saveSimulationToFirestore(updated);
         }
         return updated;
@@ -1054,7 +1119,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       prev.map((s) => {
         if (s.id !== id) return s;
         const updated = { ...s, published: !s.published };
-        if (firebaseUser && currentUser && (currentUser.role === 'admin' || currentUser.role === 'teacher')) {
+        if (firebaseUser && currentUser && (isAnyAdminRole(currentUser.role) || currentUser.role === 'teacher')) {
           void saveSimulationToFirestore(updated);
         }
         return updated;
@@ -1088,7 +1153,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       },
       ...prev,
     ]);
-    if (firebaseUser && currentUser && (currentUser.role === 'admin' || currentUser.role === 'teacher')) {
+    if (firebaseUser && currentUser && (isAnyAdminRole(currentUser.role) || currentUser.role === 'teacher')) {
       void saveStudyMaterialToFirestore(m, firebaseUser.uid);
     }
   };
@@ -1152,6 +1217,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         serverAuditLogs,
         refreshAdminInbox,
         signOut,
+        logoutAllDevices,
         seedDatabase,
         activeBranch,
         setActiveBranch,

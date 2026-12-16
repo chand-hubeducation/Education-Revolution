@@ -2,6 +2,7 @@ import React, { useMemo, useRef, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { IMAGES } from '../data/instituteCatalog';
 import { SafeImage } from '../components/SafeImage';
+import { getDefaultRouteForUser, isAdminOrManagerRole } from '../services/authService';
 import { submitPublicEnquiry } from '../services/dbService';
 import { submitPublicEnquiryApi, submitSampleTestApi } from '../services/apiService';
 import {
@@ -500,7 +501,7 @@ export const PublicHomepage: React.FC = () => {
         studyMode,
       });
 
-      if (currentUser?.role === 'admin' || currentUser?.role === 'branch_manager') {
+      if (isAdminOrManagerRole(currentUser?.role)) {
         void submitPublicEnquiry({
           studentName: enquiryName.trim(),
           phone: enquiryPhone.trim(),
@@ -730,17 +731,7 @@ export const PublicHomepage: React.FC = () => {
             {currentUser ? (
               <button
                 type="button"
-                onClick={() =>
-                  navigate(
-                    currentUser.role === 'admin'
-                      ? 'admin'
-                      : currentUser.role === 'teacher'
-                      ? 'teacher'
-                      : currentUser.role === 'international_student'
-                      ? 'international'
-                      : 'student'
-                  )
-                }
+                onClick={() => navigate(getDefaultRouteForUser(currentUser))}
                 className="px-3.5 min-h-[40px] rounded-lg bg-[#FACC15] text-[#0A1F44] font-label text-xs sm:text-sm font-bold hover:bg-[#F59E0B] transition-colors inline-flex items-center gap-1.5 cursor-pointer"
               >
                 <span className="material-symbols-outlined text-base">dashboard</span>

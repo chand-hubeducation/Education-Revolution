@@ -9,8 +9,11 @@ import {
   getDefaultPermissionsForRole,
   hashOtpCode,
   hashPasswordPbkdf2,
+  isAdminOrManagerRole,
+  isAnyAdminRole,
   isEmailNotificationConfigured,
   isEmailOtpConfigured,
+  isSuperAdminRole,
   maskEmailAddress,
   maskPhoneNumber,
   mintLiveKitToken,
@@ -186,6 +189,23 @@ function toSafeBranch(raw: string | undefined): ServerBranchId {
   if (val.includes('allalpatti')) return 'allalpatti';
   if (val.includes('online') || val.includes('global') || val.includes('igcse')) return 'online-global';
   return 'sobhan';
+}
+
+function getUserAgent(req: Request): string {
+  return String(req.headers.get('user-agent') || '').slice(0, 240);
+}
+
+function maskIdentifierForLog(raw: string | null | undefined): string {
+  const trimmed = String(raw || '').trim();
+  if (!trimmed) return '';
+  if (trimmed.includes('@')) {
+    return maskEmailAddress(trimmed.toLowerCase());
+  }
+  const digits = trimmed.replace(/[^\d+]/g, '');
+  if (digits.length >= 6) {
+    return maskPhoneNumber(digits);
+  }
+  return trimmed.length <= 2 ? '***' : `${trimmed.slice(0, 2)}***`;
 }
 
 function isSafePublicUrlOrAssetPath(raw: string): boolean {
@@ -475,16 +495,20 @@ async function resolveRequestAuth(
     }
 
     const isBootstrapAdmin = Boolean(decoded.email_verified) && decoded.email?.toLowerCase() === BOOTSTRAP_ADMIN_EMAIL;
-    const resolvedRole: ServerRole = isBootstrapAdmin ? 'admin' : existingAcc?.role || 'student';
+    const resolvedRole: ServerRole =
+      isBootstrapAdmin && (!existingAcc || isAnyAdminRole(existingAcc.role))
+        ? 'super_admin'
+        : existingAcc?.role || 'student';
     const resolvedBranchId: ServerBranchId = existingAcc?.branch_id || 'sobhan';
-    const resolvedBranchScope: ServerBranchScope = isBootstrapAdmin ? 'all' : existingAcc?.branch_scope || 'none';
+    const resolvedBranchScope: ServerBranchScope =
+      resolvedRole === 'super_admin' ? 'all' : existingAcc?.branch_scope || 'none';
 
     return {
       ok: true,
       status: 200,
       decoded,
       ctx: {
-        uid: decoded.uid,
+        uid: existingAcc?.uid || decoded.uid,
         studentId: existingAcc?.student_id || null,
         email: decoded.email,
         emailVerified: Boolean(decoded.email_verified),
@@ -623,10 +647,19 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
       return { ctx: resolved.ctx };
     };
 
+    const requireSuperAdmin = async (): Promise<{ ctx: AuthenticatedContext } | Response> => {
+      const auth = await requireAuth();
+      if (auth instanceof Response) return auth;
+      if (!isSuperAdminRole(auth.ctx.role)) {
+        return jsonResponse({ error: 'Super Administrator privileges required.' }, 403);
+      }
+      return auth;
+    };
+
     const requireAdmin = async (): Promise<{ ctx: AuthenticatedContext } | Response> => {
       const auth = await requireAuth();
       if (auth instanceof Response) return auth;
-      if (auth.ctx.role !== 'admin') {
+      if (!isAnyAdminRole(auth.ctx.role)) {
         return jsonResponse({ error: 'Administrator privileges required.' }, 403);
       }
       return auth;
@@ -635,7 +668,7 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
     const requireAdminOrManager = async (): Promise<{ ctx: AuthenticatedContext } | Response> => {
       const auth = await requireAuth();
       if (auth instanceof Response) return auth;
-      if (auth.ctx.role !== 'admin' && auth.ctx.role !== 'branch_manager') {
+      if (!isAdminOrManagerRole(auth.ctx.role)) {
         return jsonResponse({ error: 'Administrator or Branch Manager privileges required.' }, 403);
       }
       return auth;
@@ -644,7 +677,7 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
     const requireStaffOrAdmin = async (): Promise<{ ctx: AuthenticatedContext } | Response> => {
       const auth = await requireAuth();
       if (auth instanceof Response) return auth;
-      if (auth.ctx.role !== 'admin' && auth.ctx.role !== 'branch_manager' && auth.ctx.role !== 'teacher') {
+      if (!isAdminOrManagerRole(auth.ctx.role) && auth.ctx.role !== 'teacher') {
         return jsonResponse({ error: 'Staff or Administrator privileges required.' }, 403);
       }
       return auth;
@@ -652,7 +685,7 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
 
     const hasPermission = (ctx: AuthenticatedContext | undefined, permission: string): boolean => {
       if (!ctx) return false;
-      if (ctx.role === 'admin' || ctx.permissions.includes('*')) return true;
+      if (isAnyAdminRole(ctx.role) || ctx.permissions.includes('*')) return true;
       return ctx.permissions.includes(permission);
     };
 
@@ -685,7 +718,7 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
       (method === 'GET' && path === '/api/admin/integrations/health') ||
       (method === 'POST' && path === '/api/admin/integrations/health/probe')
     ) {
-      const auth = await requireAdmin();
+      const auth = await requireSuperAdmin();
       if (auth instanceof Response) return auth;
       const probeLive = method === 'POST' || url.searchParams.get('live') === 'true';
       const report = await runLiveIntegrationsHealthCheck(env, {
@@ -729,7 +762,7 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
     }
 
     if (method === 'POST' && path === '/api/admin/email/test') {
-      const auth = await requireAdmin();
+      const auth = await requireSuperAdmin();
       if (auth instanceof Response) return auth;
       const recipient = env.ADMIN_ALERT_EMAIL?.trim();
       if (!isEmailNotificationConfigured(env) || !recipient) {
@@ -781,13 +814,231 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
     if (method === 'POST' && path === '/api/auth/logout') {
       const resolved = await resolveRequestAuth(req, env, store);
       const body = await readJsonBody<{ revokeAll?: boolean }>(req).catch(() => ({} as { revokeAll?: boolean }));
+      const revokeAll = Boolean(resolved.ok && resolved.ctx && body.revokeAll === true && store);
       if (resolved.ok && resolved.ctx && body.revokeAll === true && store) {
         await store.db
           .prepare('UPDATE auth_accounts SET token_version = token_version + 1, updated_at = ? WHERE uid = ?')
           .bind(store.nowIso(), resolved.ctx.uid)
           .run();
+        await store.recordLoginHistory({
+          uid: resolved.ctx.uid,
+          identifierMasked: maskIdentifierForLog(resolved.ctx.email || resolved.ctx.phoneNumber || resolved.ctx.uid),
+          role: resolved.ctx.role,
+          eventType: 'SESSION_REVOKED_ALL',
+          method: 'session',
+          success: true,
+          ipAddress: getClientIp(req),
+          userAgent: getUserAgent(req),
+          details: 'Revoked all active sessions via logout.',
+        });
+        await store.writeAuditLog({
+          actorUid: resolved.ctx.uid,
+          actorRole: resolved.ctx.role,
+          action: 'SESSION_REVOKED_ALL',
+          targetPath: `users/${resolved.ctx.uid}`,
+          branchId: resolved.ctx.branchId,
+          details: 'Revoked all active sessions across devices.',
+        });
       }
-      return jsonResponse({ loggedOut: true }, 200, { 'Set-Cookie': buildClearCookieHeaders(req) });
+      return jsonResponse(
+        { loggedOut: true, sessionsRevoked: revokeAll },
+        200,
+        { 'Set-Cookie': buildClearCookieHeaders(req) }
+      );
+    }
+
+    if (method === 'POST' && path === '/api/auth/logout-all') {
+      const auth = await requireAuth();
+      if (auth instanceof Response) return auth;
+      const dbStore = await requireDb();
+      await dbStore.db
+        .prepare('UPDATE auth_accounts SET token_version = token_version + 1, updated_at = ? WHERE uid = ?')
+        .bind(dbStore.nowIso(), auth.ctx.uid)
+        .run();
+      await dbStore.recordLoginHistory({
+        uid: auth.ctx.uid,
+        identifierMasked: maskIdentifierForLog(auth.ctx.email || auth.ctx.phoneNumber || auth.ctx.uid),
+        role: auth.ctx.role,
+        eventType: 'SESSION_REVOKED_ALL',
+        method: 'session',
+        success: true,
+        ipAddress: getClientIp(req),
+        userAgent: getUserAgent(req),
+        details: 'Logged out all devices and invalidated prior session tokens.',
+      });
+      await dbStore.writeAuditLog({
+        actorUid: auth.ctx.uid,
+        actorRole: auth.ctx.role,
+        action: 'SESSION_REVOKED_ALL',
+        targetPath: `users/${auth.ctx.uid}`,
+        branchId: auth.ctx.branchId,
+        details: 'Logged out all devices and bumped token_version.',
+      });
+      return jsonResponse(
+        { loggedOut: true, sessionsRevoked: true },
+        200,
+        { 'Set-Cookie': buildClearCookieHeaders(req) }
+      );
+    }
+
+    if (method === 'POST' && path === '/api/auth/firebase-exchange') {
+      const limited = await rateLimitOrRespond(req, env, 'firebase_exchange', 20, 15 * 60 * 1000);
+      if (limited) return limited;
+      const dbStore = await requireDb();
+      const ipAddress = getClientIp(req);
+      const userAgent = getUserAgent(req);
+      const body = await readJsonBody<{ idToken?: string }>(req).catch(() => ({} as { idToken?: string }));
+      const authHeader = req.headers.get('authorization') || '';
+      const bodyToken = typeof body.idToken === 'string' ? body.idToken.trim() : '';
+      const bearerToken = authHeader.startsWith('Bearer ') ? authHeader.slice('Bearer '.length).trim() : '';
+      const rawIdToken = bodyToken || bearerToken;
+      if (!rawIdToken) {
+        return jsonResponse({ error: 'Firebase ID token is required.' }, 400);
+      }
+
+      let decoded: VerifiedFirebaseToken;
+      try {
+        const projectId = env.FIREBASE_PROJECT_ID?.trim() || DEFAULT_FIREBASE_PROJECT_ID;
+        decoded = await verifyFirebaseIdToken(rawIdToken, projectId);
+      } catch (err) {
+        await dbStore.recordLoginHistory({
+          uid: null,
+          identifierMasked: null,
+          role: null,
+          eventType: 'FIREBASE_EXCHANGE_FAILED',
+          method: 'firebase_google',
+          success: false,
+          ipAddress,
+          userAgent,
+          details: 'Invalid or expired Firebase ID token.',
+        });
+        return jsonResponse(
+          { error: err instanceof Error ? err.message : 'Invalid or expired Firebase ID token.' },
+          401
+        );
+      }
+
+      if (!decoded.email_verified || !decoded.email) {
+        await dbStore.recordLoginHistory({
+          uid: decoded.uid,
+          identifierMasked: maskIdentifierForLog(decoded.email),
+          role: null,
+          eventType: 'FIREBASE_EXCHANGE_FAILED',
+          method: 'firebase_google',
+          success: false,
+          ipAddress,
+          userAgent,
+          details: 'Verified email required for Firebase session exchange.',
+        });
+        return jsonResponse({ error: 'Verified email authentication required.' }, 403);
+      }
+
+      const cleanEmail = decoded.email.toLowerCase();
+      const existingAcc = (await dbStore.getAccountByUid(decoded.uid)) || (await dbStore.getAccountByEmail(cleanEmail));
+      const isBootstrapAdmin = cleanEmail === BOOTSTRAP_ADMIN_EMAIL;
+
+      if (!existingAcc) {
+        await dbStore.recordLoginHistory({
+          uid: decoded.uid,
+          identifierMasked: maskIdentifierForLog(cleanEmail),
+          role: isBootstrapAdmin ? 'super_admin' : 'student',
+          eventType: 'FIREBASE_EXCHANGE_DENIED',
+          method: 'firebase_google',
+          success: false,
+          ipAddress,
+          userAgent,
+          details: isBootstrapAdmin
+            ? 'Super Admin Google identity verified but account setup is not initialized yet.'
+            : 'No active ERI account matches verified Google email.',
+        });
+        return jsonResponse(
+          {
+            error: isBootstrapAdmin
+              ? 'Super Admin account setup has not been completed yet.'
+              : 'No active ERI account is registered for this email address. Public student self-registration is disabled.',
+            code: isBootstrapAdmin ? 'ADMIN_SETUP_REQUIRED' : 'ACCOUNT_NOT_REGISTERED',
+          },
+          403
+        );
+      }
+
+      if (
+        existingAcc.account_status === 'suspended' ||
+        existingAcc.admission_status === 'Inactive' ||
+        existingAcc.admission_status === 'Rejected'
+      ) {
+        await dbStore.recordLoginHistory({
+          uid: existingAcc.uid,
+          identifierMasked: maskIdentifierForLog(cleanEmail),
+          role: existingAcc.role,
+          eventType: 'FIREBASE_EXCHANGE_BLOCKED',
+          method: 'firebase_google',
+          success: false,
+          ipAddress,
+          userAgent,
+          details: `Blocked Firebase login for ${existingAcc.account_status}/${existingAcc.admission_status} account.`,
+        });
+        return jsonResponse(
+          { error: 'This account is suspended or inactive. Contact institute administration.' },
+          403
+        );
+      }
+
+      const resolvedRole: ServerRole =
+        isBootstrapAdmin && isAnyAdminRole(existingAcc.role) ? 'super_admin' : existingAcc.role;
+      const effectiveScope: ServerBranchScope =
+        resolvedRole === 'super_admin'
+          ? 'all'
+          : resolvedRole === 'admin'
+          ? existingAcc.branch_scope
+          : resolvedRole === 'branch_manager'
+          ? existingAcc.branch_id
+          : resolvedRole === 'teacher'
+          ? existingAcc.branch_scope
+          : 'none';
+
+      await dbStore.clearFailedLogins(existingAcc.uid);
+      const token = await signSessionToken(env, {
+        uid: existingAcc.uid,
+        role: resolvedRole,
+        branchId: existingAcc.branch_id,
+        branchScope: effectiveScope,
+        tokenVersion: existingAcc.token_version,
+      });
+      const cookies = buildSessionCookieHeaders(req, env, token);
+
+      await dbStore.recordLoginHistory({
+        uid: existingAcc.uid,
+        identifierMasked: maskIdentifierForLog(cleanEmail),
+        role: resolvedRole,
+        eventType: 'FIREBASE_EXCHANGE_SUCCESS',
+        method: 'firebase_google',
+        success: true,
+        ipAddress,
+        userAgent,
+        details: 'Exchanged verified Firebase ID token for signed ERI session cookie.',
+      });
+      await dbStore.writeAuditLog({
+        actorUid: existingAcc.uid,
+        actorRole: resolvedRole,
+        action: 'FIREBASE_SESSION_EXCHANGED',
+        targetPath: `users/${existingAcc.uid}`,
+        branchId: existingAcc.branch_id,
+        details: `Verified Google/Firebase session synced for ${maskEmailAddress(cleanEmail)}.`,
+      });
+
+      const userPayload = sanitizeAccount(existingAcc);
+      userPayload.role = resolvedRole;
+      return jsonResponse(
+        {
+          exchanged: true,
+          token,
+          csrfToken: cookies.csrfToken,
+          user: userPayload,
+        },
+        200,
+        { 'Set-Cookie': cookies.headers }
+      );
     }
 
     // MODULE 1: SUPER ADMIN AUTH (+91 7319785754)
@@ -893,7 +1144,7 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
 
       await dbStore.writeAuditLog({
         actorUid: 'admin_super_7319785754',
-        actorRole: 'admin',
+        actorRole: 'super_admin',
         action: 'SUPER_ADMIN_SETUP_OTP_SENT',
         targetPath: 'admins/admin_super_7319785754',
         branchId: 'all',
@@ -1024,9 +1275,9 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
             phone_verified, email_verified, admission_status, account_status, activation_status, activated_at,
             token_version, password_updated_at, created_at, updated_at
           )
-          SELECT ?, NULL, ?, ?, '+91', ?, ?, 'admin', '["*"]', 'sobhan', 'all', 'cbse', ?, 1, 1, 'Admitted', 'active', 'active', ?, 1, ?, ?, ?
+          SELECT ?, NULL, ?, ?, '+91', ?, ?, 'super_admin', '["*"]', 'sobhan', 'all', 'cbse', ?, 1, 1, 'Admitted', 'active', 'active', ?, 1, ?, ?, ?
           WHERE NOT EXISTS (
-            SELECT 1 FROM auth_accounts WHERE role = 'admin' AND phone_e164 = ?
+            SELECT 1 FROM auth_accounts WHERE role IN ('super_admin', 'admin') AND phone_e164 = ?
           )`
         )
         .bind(
@@ -1053,16 +1304,27 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
 
       await dbStore.writeAuditLog({
         actorUid: uid,
-        actorRole: 'admin',
+        actorRole: 'super_admin',
         action: 'SUPER_ADMIN_INITIAL_SETUP',
         targetPath: `admins/${uid}`,
         branchId: 'all',
         details: `Primary Super Admin (+91 ******5754) created PBKDF2-SHA256 credentials via ${bootstrapMethod}.`,
       });
+      await dbStore.recordLoginHistory({
+        uid,
+        identifierMasked: maskIdentifierForLog(BOOTSTRAP_ADMIN_EMAIL),
+        role: 'super_admin',
+        eventType: 'SUPER_ADMIN_INITIAL_SETUP',
+        method: bootstrapMethod,
+        success: true,
+        ipAddress: getClientIp(req),
+        userAgent: getUserAgent(req),
+        details: `Initial Super Admin credentials configured via ${bootstrapMethod}.`,
+      });
 
       const token = await signSessionToken(env, {
         uid,
-        role: 'admin',
+        role: 'super_admin',
         branchId: 'sobhan',
         branchScope: 'all',
         tokenVersion: 1,
@@ -1072,6 +1334,171 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
       return jsonResponse({ token, csrfToken: cookies.csrfToken, user: sanitizeAccount(acc) }, 201, {
         'Set-Cookie': cookies.headers,
       });
+    }
+
+    if (method === 'POST' && path === '/api/auth/admin/emergency-recover') {
+      const httpsErr = ensureHttpsForPasswordAuth(req);
+      if (httpsErr) return httpsErr;
+      const limited = await rateLimitOrRespond(req, env, 'admin_emergency_recover', 5, 15 * 60 * 1000);
+      if (limited) return limited;
+      const dbStore = await requireDb();
+      const ipAddress = getClientIp(req);
+      const userAgent = getUserAgent(req);
+
+      const configuredKey = env.ADMIN_BOOTSTRAP_KEY?.trim() || '';
+      if (!configuredKey) {
+        return jsonResponse(
+          { error: 'Server emergency recovery key (ADMIN_BOOTSTRAP_KEY) is not configured.' },
+          503
+        );
+      }
+
+      const { bootstrapKey, identifier, email, phoneNumber, countryCode = '+91', newPassword, confirmPassword } =
+        await readJsonBody<{
+          bootstrapKey?: string;
+          identifier?: string;
+          email?: string;
+          phoneNumber?: string;
+          countryCode?: string;
+          newPassword?: string;
+          confirmPassword?: string;
+        }>(req);
+
+      const rawId = String(identifier || email || phoneNumber || '').trim();
+      if (!rawId) {
+        return jsonResponse({ error: 'Authorized Super Admin email or mobile number is required.' }, 400);
+      }
+      const maskedId = maskIdentifierForLog(rawId);
+
+      let identityMatches = false;
+      if (rawId.includes('@')) {
+        identityMatches = rawId.toLowerCase() === BOOTSTRAP_ADMIN_EMAIL;
+      } else {
+        try {
+          identityMatches = normalizePhoneNumber(countryCode, rawId).e164 === PRIMARY_ADMIN_E164;
+        } catch {
+          identityMatches = false;
+        }
+      }
+
+      if (!identityMatches) {
+        await dbStore.recordLoginHistory({
+          uid: null,
+          identifierMasked: maskedId,
+          role: 'super_admin',
+          eventType: 'EMERGENCY_RECOVERY_FAILED',
+          method: 'bootstrap_key',
+          success: false,
+          ipAddress,
+          userAgent,
+          details: 'Rejected emergency recovery for non-Super-Admin identity.',
+        });
+        return jsonResponse(
+          { error: 'Emergency recovery is restricted to the authorized Super Admin identity.' },
+          403
+        );
+      }
+
+      if (!bootstrapKey?.trim() || !timingSafeEqualStr(bootstrapKey.trim(), configuredKey)) {
+        await dbStore.recordLoginHistory({
+          uid: 'admin_super_7319785754',
+          identifierMasked: maskedId,
+          role: 'super_admin',
+          eventType: 'EMERGENCY_RECOVERY_FAILED',
+          method: 'bootstrap_key',
+          success: false,
+          ipAddress,
+          userAgent,
+          details: 'Invalid ADMIN_BOOTSTRAP_KEY provided.',
+        });
+        await dbStore.writeAuditLog({
+          actorUid: 'admin_super_7319785754',
+          actorRole: 'super_admin',
+          action: 'SUPER_ADMIN_EMERGENCY_RECOVERY_FAILED',
+          targetPath: 'admins/admin_super_7319785754',
+          branchId: 'all',
+          details: 'Invalid server emergency recovery key.',
+        });
+        return jsonResponse({ error: 'Invalid server emergency recovery key.' }, 403);
+      }
+
+      const account =
+        (await dbStore.getAccountByUid('admin_super_7319785754')) ||
+        (await dbStore.getAccountByEmail(BOOTSTRAP_ADMIN_EMAIL)) ||
+        (await dbStore.getAccountByPhone(PRIMARY_ADMIN_E164));
+
+      if (!account || !isAnyAdminRole(account.role)) {
+        return jsonResponse(
+          { error: 'Super Admin account has not been initialized yet. Use First-Time Super Admin Setup.' },
+          404
+        );
+      }
+
+      if (!newPassword || newPassword !== confirmPassword) {
+        return jsonResponse({ error: 'New password and confirmation must match.' }, 400);
+      }
+      const strength = validatePasswordStrength(newPassword);
+      if (!strength.valid) {
+        return jsonResponse({ error: strength.message }, 400);
+      }
+
+      const newHash = await hashPasswordPbkdf2(newPassword);
+      const now = dbStore.nowIso();
+      await dbStore.db
+        .prepare(
+          `UPDATE auth_accounts
+           SET password_hash = ?, role = 'super_admin', permissions_json = '["*"]', branch_scope = 'all',
+               activation_status = 'active', account_status = 'active', must_change_password = 0,
+               failed_login_attempts = 0, last_failed_login_at = NULL, locked_until = NULL,
+               password_updated_at = ?, token_version = token_version + 1, updated_at = ?
+           WHERE uid = ?`
+        )
+        .bind(newHash, now, now, account.uid)
+        .run();
+
+      await dbStore.recordLoginHistory({
+        uid: account.uid,
+        identifierMasked: maskIdentifierForLog(account.email || account.phone_e164),
+        role: 'super_admin',
+        eventType: 'EMERGENCY_RECOVERY_SUCCESS',
+        method: 'bootstrap_key',
+        success: true,
+        ipAddress,
+        userAgent,
+        details: 'Super Admin password reset via ADMIN_BOOTSTRAP_KEY; all prior sessions revoked.',
+      });
+      await dbStore.writeAuditLog({
+        actorUid: account.uid,
+        actorRole: 'super_admin',
+        action: 'SUPER_ADMIN_EMERGENCY_RECOVERY',
+        targetPath: `admins/${account.uid}`,
+        branchId: 'all',
+        details: 'Super Admin password reset via emergency recovery key; all active sessions invalidated.',
+      });
+
+      if (account.email) {
+        const secPromise = sendPasswordChangedSecurityEmail(env, {
+          toEmail: account.email,
+          recipientName: account.full_name,
+          purpose: 'password_reset',
+        }).catch(() => {});
+        if (context.waitUntil) {
+          context.waitUntil(secPromise);
+        } else {
+          await secPromise;
+        }
+      }
+
+      return jsonResponse(
+        {
+          recovered: true,
+          sessionsRevoked: true,
+          role: 'super_admin',
+          message: 'Super Admin password reset successfully and all prior sessions were logged out. You can now sign in.',
+        },
+        200,
+        { 'Set-Cookie': buildClearCookieHeaders(req) }
+      );
     }
 
     // Unified Mobile + Password Login (No OTP on normal sign-in)
@@ -1097,6 +1524,10 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
         return jsonResponse({ error: 'Registered mobile number and password are required.' }, 400);
       }
 
+      const ipAddress = getClientIp(req);
+      const userAgent = getUserAgent(req);
+      const maskedId = maskIdentifierForLog(rawId);
+
       let account: AuthAccountRow | null = null;
       if (rawId.includes('@')) {
         account = await dbStore.getAccountByEmail(rawId.toLowerCase());
@@ -1105,12 +1536,34 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
           const normalized = normalizePhoneNumber(countryCode, rawId);
           account = await dbStore.getAccountByPhone(normalized.e164);
         } catch {
+          await dbStore.recordLoginHistory({
+            uid: null,
+            identifierMasked: maskedId,
+            role: roleHint || null,
+            eventType: 'LOGIN_FAILED',
+            method: 'password',
+            success: false,
+            ipAddress,
+            userAgent,
+            details: 'Invalid identifier format.',
+          });
           return jsonResponse({ error: 'Invalid credentials.' }, 401);
         }
       }
 
       if (account && account.locked_until && account.locked_until > Date.now()) {
         const retryAfterSec = Math.max(1, Math.ceil((account.locked_until - Date.now()) / 1000));
+        await dbStore.recordLoginHistory({
+          uid: account.uid,
+          identifierMasked: maskedId,
+          role: account.role,
+          eventType: 'LOGIN_LOCKED',
+          method: 'password',
+          success: false,
+          ipAddress,
+          userAgent,
+          details: `Account temporarily locked (${retryAfterSec}s remaining).`,
+        });
         return jsonResponse(
           {
             error: `Account temporarily locked due to multiple failed attempts. Try again in ${retryAfterSec} seconds.`,
@@ -1122,20 +1575,53 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
       }
 
       if (!account) {
+        await dbStore.recordLoginHistory({
+          uid: null,
+          identifierMasked: maskedId,
+          role: roleHint || null,
+          eventType: 'LOGIN_FAILED',
+          method: 'password',
+          success: false,
+          ipAddress,
+          userAgent,
+          details: 'Account not found.',
+        });
         return jsonResponse({ error: 'Invalid credentials.' }, 401);
       }
       if (roleHint) {
         const roleOk =
-          roleHint === 'admin'
-            ? account.role === 'admin' || account.role === 'branch_manager'
+          roleHint === 'admin' || roleHint === 'super_admin'
+            ? isAdminOrManagerRole(account.role)
             : roleHint === 'student'
             ? account.role === 'student' || account.role === 'international_student'
             : account.role === roleHint;
         if (!roleOk) {
+          await dbStore.recordLoginHistory({
+            uid: account.uid,
+            identifierMasked: maskedId,
+            role: account.role,
+            eventType: 'LOGIN_FAILED',
+            method: 'password',
+            success: false,
+            ipAddress,
+            userAgent,
+            details: `Portal role mismatch (hint=${roleHint}).`,
+          });
           return jsonResponse({ error: 'Invalid credentials.' }, 401);
         }
       }
       if (account.activation_status === 'pending_activation' || !account.password_hash) {
+        await dbStore.recordLoginHistory({
+          uid: account.uid,
+          identifierMasked: maskedId,
+          role: account.role,
+          eventType: 'LOGIN_PENDING_ACTIVATION',
+          method: 'password',
+          success: false,
+          ipAddress,
+          userAgent,
+          details: 'Account pending first-time activation.',
+        });
         return jsonResponse(
           {
             error:
@@ -1160,10 +1646,32 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
           branchId: account.branch_id,
           details: `Invalid password attempt (${nextAttempts}).`,
         });
+        await dbStore.recordLoginHistory({
+          uid: account.uid,
+          identifierMasked: maskedId,
+          role: account.role,
+          eventType: 'LOGIN_FAILED',
+          method: 'password',
+          success: false,
+          ipAddress,
+          userAgent,
+          details: `Invalid password attempt (${nextAttempts}).`,
+        });
         return jsonResponse({ error: 'Invalid credentials.' }, 401);
       }
 
       if (account.account_status === 'suspended' || account.admission_status === 'Inactive') {
+        await dbStore.recordLoginHistory({
+          uid: account.uid,
+          identifierMasked: maskedId,
+          role: account.role,
+          eventType: 'LOGIN_SUSPENDED',
+          method: 'password',
+          success: false,
+          ipAddress,
+          userAgent,
+          details: 'Account is suspended or inactive.',
+        });
         return jsonResponse({ error: 'This account is suspended or inactive. Contact institute administration.' }, 403);
       }
       if (account.admission_status === 'Rejected') {
@@ -1178,7 +1686,7 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
 
       const freshAccount = (await dbStore.getAccountByUid(account.uid))!;
       const effectiveScope: ServerBranchScope =
-        freshAccount.role === 'admin'
+        isAnyAdminRole(freshAccount.role)
           ? freshAccount.branch_scope
           : freshAccount.role === 'branch_manager'
           ? freshAccount.branch_id
@@ -1205,6 +1713,17 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
         targetPath: `users/${freshAccount.uid}`,
         branchId: effectiveScope === 'none' ? freshAccount.branch_id : effectiveScope,
       });
+      await dbStore.recordLoginHistory({
+        uid: freshAccount.uid,
+        identifierMasked: maskedId,
+        role: freshAccount.role,
+        eventType: 'LOGIN_SUCCESS',
+        method: 'password',
+        success: true,
+        ipAddress,
+        userAgent,
+        details: 'Password authentication succeeded.',
+      });
 
       return jsonResponse({ token, csrfToken: cookies.csrfToken, user: sanitizeAccount(freshAccount) }, 200, {
         'Set-Cookie': cookies.headers,
@@ -1217,6 +1736,8 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
       const limited = await rateLimitOrRespond(req, env, 'admin_login', 10, 15 * 60 * 1000);
       if (limited) return limited;
       const dbStore = await requireDb();
+      const ipAddress = getClientIp(req);
+      const userAgent = getUserAgent(req);
       const { phoneNumber, identifier, email, countryCode = '+91', password, rememberMe } = await readJsonBody<{
         phoneNumber?: string;
         identifier?: string;
@@ -1230,6 +1751,7 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
       if (!rawId || !password) {
         return jsonResponse({ error: 'Registered mobile number or email and password are required.' }, 400);
       }
+      const maskedId = maskIdentifierForLog(rawId);
       let account: AuthAccountRow | null = null;
       if (rawId.includes('@')) {
         account = await dbStore.getAccountByEmail(rawId.toLowerCase());
@@ -1240,6 +1762,17 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
 
       if (account && account.locked_until && account.locked_until > Date.now()) {
         const retryAfterSec = Math.max(1, Math.ceil((account.locked_until - Date.now()) / 1000));
+        await dbStore.recordLoginHistory({
+          uid: account.uid,
+          identifierMasked: maskedId,
+          role: account.role,
+          eventType: 'ADMIN_LOGIN_LOCKED',
+          method: 'password',
+          success: false,
+          ipAddress,
+          userAgent,
+          details: `Admin account locked (${retryAfterSec}s remaining).`,
+        });
         return jsonResponse(
           {
             error: `Account temporarily locked due to multiple failed attempts. Try again in ${retryAfterSec} seconds.`,
@@ -1250,7 +1783,18 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
         );
       }
 
-      if (!account || (account.role !== 'admin' && account.role !== 'branch_manager')) {
+      if (!account || !isAdminOrManagerRole(account.role)) {
+        await dbStore.recordLoginHistory({
+          uid: account?.uid || null,
+          identifierMasked: maskedId,
+          role: account?.role || 'admin',
+          eventType: 'ADMIN_LOGIN_FAILED',
+          method: 'password',
+          success: false,
+          ipAddress,
+          userAgent,
+          details: 'Invalid admin credentials or unauthorized role.',
+        });
         return jsonResponse({ error: 'Invalid credentials.' }, 401);
       }
       if (account.activation_status === 'pending_activation' || !account.password_hash) {
@@ -1277,9 +1821,31 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
           branchId: account.branch_scope,
           details: `Invalid password attempt (${nextAttempts}).`,
         });
+        await dbStore.recordLoginHistory({
+          uid: account.uid,
+          identifierMasked: maskedId,
+          role: account.role,
+          eventType: 'ADMIN_LOGIN_FAILED',
+          method: 'password',
+          success: false,
+          ipAddress,
+          userAgent,
+          details: `Invalid admin password attempt (${nextAttempts}).`,
+        });
         return jsonResponse({ error: 'Invalid credentials.' }, 401);
       }
       if (account.account_status === 'suspended') {
+        await dbStore.recordLoginHistory({
+          uid: account.uid,
+          identifierMasked: maskedId,
+          role: account.role,
+          eventType: 'ADMIN_LOGIN_SUSPENDED',
+          method: 'password',
+          success: false,
+          ipAddress,
+          userAgent,
+          details: 'Administrator account is suspended.',
+        });
         return jsonResponse({ error: 'Administrator account is suspended.' }, 403);
       }
 
@@ -1291,7 +1857,7 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
 
       const freshAccount = (await dbStore.getAccountByUid(account.uid))!;
       const effectiveScope: ServerBranchScope =
-        freshAccount.role === 'admin' ? freshAccount.branch_scope : freshAccount.branch_id;
+        isAnyAdminRole(freshAccount.role) ? freshAccount.branch_scope : freshAccount.branch_id;
       const ttlSeconds = rememberMe ? 7 * 24 * 3600 : undefined;
       const token = await signSessionToken(
         env,
@@ -1311,6 +1877,17 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
         action: 'ADMIN_LOGIN_SUCCESS',
         targetPath: `admins/${freshAccount.uid}`,
         branchId: effectiveScope,
+      });
+      await dbStore.recordLoginHistory({
+        uid: freshAccount.uid,
+        identifierMasked: maskedId,
+        role: freshAccount.role,
+        eventType: 'ADMIN_LOGIN_SUCCESS',
+        method: 'password',
+        success: true,
+        ipAddress,
+        userAgent,
+        details: `${freshAccount.role} signed in via Admin portal.`,
       });
       return jsonResponse({ token, csrfToken: cookies.csrfToken, user: sanitizeAccount(freshAccount) }, 200, {
         'Set-Cookie': cookies.headers,
@@ -1410,6 +1987,17 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
           branchId: account.branch_id,
           details: `Invalid password attempt (${nextAttempts}).`,
         });
+        await dbStore.recordLoginHistory({
+          uid: account.uid,
+          identifierMasked: maskIdentifierForLog(rawId),
+          role: 'teacher',
+          eventType: 'TEACHER_LOGIN_FAILED',
+          method: 'password',
+          success: false,
+          ipAddress: getClientIp(req),
+          userAgent: getUserAgent(req),
+          details: `Invalid password attempt (${nextAttempts}).`,
+        });
         return jsonResponse({ error: 'Invalid faculty credentials.' }, 401);
       }
 
@@ -1443,6 +2031,17 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
         action: 'TEACHER_LOGIN_SUCCESS',
         targetPath: `teachers/${freshAccount.uid}`,
         branchId: freshAccount.branch_id,
+      });
+      await dbStore.recordLoginHistory({
+        uid: freshAccount.uid,
+        identifierMasked: maskIdentifierForLog(rawId),
+        role: 'teacher',
+        eventType: 'TEACHER_LOGIN_SUCCESS',
+        method: 'password',
+        success: true,
+        ipAddress: getClientIp(req),
+        userAgent: getUserAgent(req),
+        details: 'Faculty portal sign-in succeeded.',
       });
 
       return jsonResponse({ token, csrfToken: cookies.csrfToken, user: sanitizeAccount(freshAccount) }, 200, {
@@ -1495,6 +2094,17 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
       }
 
       if (!account || (account.role !== 'student' && account.role !== 'international_student')) {
+        await dbStore.recordLoginHistory({
+          uid: account?.uid || null,
+          identifierMasked: maskIdentifierForLog(normalized.e164),
+          role: 'student',
+          eventType: 'STUDENT_LOGIN_FAILED',
+          method: 'password',
+          success: false,
+          ipAddress: getClientIp(req),
+          userAgent: getUserAgent(req),
+          details: 'Invalid student credentials.',
+        });
         return jsonResponse({ error: 'Invalid credentials.' }, 401);
       }
       if (account.activation_status === 'pending_activation' || !account.password_hash) {
@@ -1520,6 +2130,17 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
           action: 'STUDENT_LOGIN_FAILED',
           targetPath: `users/${account.uid}`,
           branchId: account.branch_id,
+          details: `Invalid password attempt (${nextAttempts}).`,
+        });
+        await dbStore.recordLoginHistory({
+          uid: account.uid,
+          identifierMasked: maskIdentifierForLog(normalized.e164),
+          role: account.role,
+          eventType: 'STUDENT_LOGIN_FAILED',
+          method: 'password',
+          success: false,
+          ipAddress: getClientIp(req),
+          userAgent: getUserAgent(req),
           details: `Invalid password attempt (${nextAttempts}).`,
         });
         return jsonResponse({ error: 'Invalid credentials.' }, 401);
@@ -1564,6 +2185,17 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
         action: 'STUDENT_LOGIN_MOBILE',
         targetPath: `users/${freshAccount.uid}`,
         branchId: freshAccount.branch_id,
+      });
+      await dbStore.recordLoginHistory({
+        uid: freshAccount.uid,
+        identifierMasked: maskIdentifierForLog(normalized.e164),
+        role: freshAccount.role,
+        eventType: 'STUDENT_LOGIN_SUCCESS',
+        method: 'password',
+        success: true,
+        ipAddress: getClientIp(req),
+        userAgent: getUserAgent(req),
+        details: 'Student portal sign-in succeeded.',
       });
 
       return jsonResponse({ token, csrfToken: cookies.csrfToken, user: sanitizeAccount(freshAccount) }, 200, {
@@ -1837,7 +2469,7 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
 
       const freshAccount = (await dbStore.getAccountByUid(account.uid))!;
       const effectiveScope: ServerBranchScope =
-        freshAccount.role === 'admin'
+        isAnyAdminRole(freshAccount.role)
           ? freshAccount.branch_scope
           : freshAccount.role === 'branch_manager'
           ? freshAccount.branch_id
@@ -1957,8 +2589,10 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
           otpCode,
           purpose: 'password_recovery',
           roleLabel:
-            account.role === 'admin'
+            account.role === 'super_admin'
               ? 'Super Admin'
+              : account.role === 'admin'
+              ? 'Delegated Admin'
               : account.role === 'branch_manager'
               ? 'Branch Manager'
               : account.role === 'teacher'
@@ -2130,6 +2764,17 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
         branchId: account.branch_id,
         details: 'Password reset completed via Resend Email OTP; all prior sessions revoked.',
       });
+      await dbStore.recordLoginHistory({
+        uid: account.uid,
+        identifierMasked: maskIdentifierForLog(account.email || account.phone_e164),
+        role: account.role,
+        eventType: 'PASSWORD_RESET_OTP',
+        method: 'email_otp',
+        success: true,
+        ipAddress: getClientIp(req),
+        userAgent: getUserAgent(req),
+        details: 'Password reset via Email OTP; prior sessions revoked.',
+      });
 
       return jsonResponse(
         {
@@ -2224,6 +2869,17 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
         branchId: account.branch_id,
         details: 'Password changed by owner; prior sessions revoked.',
       });
+      await dbStore.recordLoginHistory({
+        uid: account.uid,
+        identifierMasked: maskIdentifierForLog(account.email || account.phone_e164),
+        role: account.role,
+        eventType: 'PASSWORD_CHANGED',
+        method: 'password',
+        success: true,
+        ipAddress: getClientIp(req),
+        userAgent: getUserAgent(req),
+        details: 'Password changed by owner; prior sessions revoked.',
+      });
 
       if (account.email) {
         const secPromise = sendPasswordChangedSecurityEmail(env, {
@@ -2287,7 +2943,7 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
 
       if (
         target &&
-        target.role !== 'admin' &&
+        !isAnyAdminRole(target.role) &&
         target.account_status === 'active' &&
         target.admission_status !== 'Inactive' &&
         target.admission_status !== 'Rejected'
@@ -2375,7 +3031,7 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
       const account = await dbStore.getAccountByUid(resetReq.target_uid);
       if (
         !account ||
-        account.role === 'admin' ||
+        isAnyAdminRole(account.role) ||
         account.account_status === 'suspended' ||
         account.admission_status === 'Inactive' ||
         account.admission_status === 'Rejected'
@@ -4314,7 +4970,7 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
       if (scope !== 'all' && scope !== 'none' && stu.branch_id !== scope) {
         return jsonResponse({ error: 'Cross-branch student deletion denied.' }, 403);
       }
-      if (hardDelete && auth.ctx.role !== 'admin') {
+      if (hardDelete && !isAnyAdminRole(auth.ctx.role)) {
         return jsonResponse({ error: 'Permanent student deletion is restricted to Super Administrators.' }, 403);
       }
       const now = dbStore.nowIso();
@@ -4367,7 +5023,7 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
         scope = toSafeBranch(branchParam);
       }
       const includeArchived =
-        url.searchParams.get('includeArchived') === 'true' && (ctx?.role === 'admin' || ctx?.role === 'branch_manager');
+        url.searchParams.get('includeArchived') === 'true' && isAdminOrManagerRole(ctx?.role);
       return jsonResponse({ batches: await dbStore.listBatches(scope, includeArchived) });
     }
 
@@ -4537,7 +5193,7 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
       if (auth.ctx.role === 'branch_manager' && existing.branch_id !== auth.ctx.branchId) {
         return jsonResponse({ error: 'Cross-branch batch deletion denied.' }, 403);
       }
-      if (hardDelete && auth.ctx.role !== 'admin') {
+      if (hardDelete && !isAnyAdminRole(auth.ctx.role)) {
         return jsonResponse({ error: 'Permanent batch deletion requires Super Admin.' }, 403);
       }
       if (hardDelete) {
@@ -5300,7 +5956,7 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
 
       if (
         !targetAcc ||
-        targetAcc.role === 'admin' ||
+        isAnyAdminRole(targetAcc.role) ||
         (auth.ctx.role === 'branch_manager' && targetAcc.role === 'branch_manager')
       ) {
         return jsonResponse({ error: 'Target account cannot be reset via branch recovery portal.' }, 403);
@@ -5392,7 +6048,7 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
       const branchId = auth.ctx.role === 'branch_manager' ? auth.ctx.branchId : requestedBranch;
       const branchScopeRaw = body.branchScope ? String(body.branchScope) : branchId;
       const requestedScope: ServerBranchScope =
-        branchScopeRaw === 'all' && auth.ctx.role === 'admin' && auth.ctx.branchScope === 'all' ? 'all' : branchId;
+        branchScopeRaw === 'all' && isAnyAdminRole(auth.ctx.role) && auth.ctx.branchScope === 'all' ? 'all' : branchId;
 
       if (!fullName) {
         return jsonResponse({ error: 'Faculty full name is required.' }, 400);
@@ -5525,7 +6181,7 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
         return jsonResponse({ error: 'Branch managers cannot move faculty across branches.' }, 403);
       }
       const nextScope: ServerBranchScope =
-        branchScope === 'all' && auth.ctx.role === 'admin' && adminScope === 'all'
+        branchScope === 'all' && isAnyAdminRole(auth.ctx.role) && adminScope === 'all'
           ? 'all'
           : auth.ctx.role === 'branch_manager'
           ? auth.ctx.branchId
@@ -5639,7 +6295,7 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
     }
 
     if (method === 'PUT' && path === '/api/admin/feature-flags') {
-      const auth = await requireAdmin();
+      const auth = await requireSuperAdmin();
       if (auth instanceof Response) return auth;
       const dbStore = await requireDb();
       const body = await readJsonBody<{
@@ -5696,7 +6352,7 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
     }
 
     if (method === 'GET' && path === '/api/admin/staff') {
-      const auth = await requireAdmin();
+      const auth = await requireSuperAdmin();
       if (auth instanceof Response) return auth;
       const dbStore = await requireDb();
       const scope = auth.ctx.branchScope === 'none' ? 'all' : auth.ctx.branchScope;
@@ -5707,7 +6363,7 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
     }
 
     if (method === 'POST' && path === '/api/admin/staff') {
-      const auth = await requireAdmin();
+      const auth = await requireSuperAdmin();
       if (auth instanceof Response) return auth;
       const dbStore = await requireDb();
       const body = await readJsonBody<Record<string, unknown>>(req);
@@ -5726,12 +6382,29 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
         );
       }
       const roleRaw = String(body.role || 'branch_manager').trim();
-      const targetRole: ServerRole = roleRaw === 'teacher' ? 'teacher' : 'branch_manager';
+      if (roleRaw === 'super_admin') {
+        return jsonResponse(
+          {
+            error:
+              'Public or delegated Super Admin creation is prohibited. Only one protected Super Admin identity is permitted.',
+          },
+          403
+        );
+      }
+      const targetRole: ServerRole =
+        roleRaw === 'admin' ? 'admin' : roleRaw === 'teacher' ? 'teacher' : 'branch_manager';
       const fullName = String(body.fullName || '').trim();
       const emailRaw = body.email ? String(body.email).trim().toLowerCase() : '';
       const phoneRaw = body.phoneNumber ? String(body.phoneNumber).trim() : '';
       const countryCode = String(body.countryCode || '+91');
-      const subject = String(body.subject || (targetRole === 'branch_manager' ? 'Branch Administration' : 'Science')).slice(0, 100);
+      const subject = String(
+        body.subject ||
+          (targetRole === 'admin'
+            ? 'Delegated Institute Admin'
+            : targetRole === 'branch_manager'
+            ? 'Branch Administration'
+            : 'Science')
+      ).slice(0, 100);
       const qualification = body.qualification ? String(body.qualification).trim().slice(0, 120) : null;
       const joiningDate = body.joiningDate ? String(body.joiningDate).trim().slice(0, 32) : null;
       const salary =
@@ -5745,6 +6418,8 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
         ? body.assignedBatches.map((x) => String(x).trim()).filter(Boolean).slice(0, 20)
         : [];
       const branchId = toSafeBranch(body.branchId ? String(body.branchId) : 'sobhan');
+      const effectiveScope: ServerBranchScope =
+        targetRole === 'admin' && body.branchScope === 'all' ? 'all' : branchId;
 
       if (!fullName) {
         return jsonResponse({ error: 'Staff full name is required.' }, 400);
@@ -5779,7 +6454,9 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
         : [];
       const finalPerms = customPerms.length > 0 ? customPerms : defaultPerms;
 
-      const uid = dbStore.generateId(targetRole === 'branch_manager' ? 'mgr_u' : 'tch_u');
+      const uid = dbStore.generateId(
+        targetRole === 'admin' ? 'adm_u' : targetRole === 'branch_manager' ? 'mgr_u' : 'tch_u'
+      );
       const now = dbStore.nowIso();
 
       await dbStore.db
@@ -5801,7 +6478,7 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
           targetRole,
           JSON.stringify(finalPerms),
           branchId,
-          branchId,
+          effectiveScope,
           subject,
           qualification,
           joiningDate,
@@ -5819,7 +6496,7 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
         action: 'STAFF_PREREGISTERED',
         targetPath: `staff/${uid}`,
         branchId,
-        details: `Pre-registered ${targetRole} scoped to ${branchId} (pending_activation).`,
+        details: `Pre-registered ${targetRole} scoped to ${effectiveScope} (pending_activation).`,
       });
       const createdAcc = (await dbStore.getAccountByUid(uid))!;
       return jsonResponse(
@@ -5834,16 +6511,23 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
 
     const staffPatchMatch = path.match(/^\/api\/admin\/staff\/([^/]+)$/);
     if (method === 'PATCH' && staffPatchMatch) {
-      const auth = await requireAdmin();
+      const auth = await requireSuperAdmin();
       if (auth instanceof Response) return auth;
       const dbStore = await requireDb();
       const uid = decodeURIComponent(staffPatchMatch[1]);
       const existing = await dbStore.getAccountByUid(uid);
-      if (!existing || (existing.role !== 'branch_manager' && existing.role !== 'teacher')) {
+      if (existing?.role === 'super_admin') {
+        return jsonResponse(
+          { error: 'The protected Super Admin account cannot be modified or suspended here.' },
+          403
+        );
+      }
+      if (!existing || (existing.role !== 'admin' && existing.role !== 'branch_manager' && existing.role !== 'teacher')) {
         return jsonResponse({ error: 'Staff account not found.' }, 404);
       }
       const {
         branchId,
+        branchScope,
         permissions,
         accountStatus,
         subject,
@@ -5854,6 +6538,7 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
         assignedBatches,
       } = await readJsonBody<{
         branchId?: string;
+        branchScope?: ServerBranchScope;
         permissions?: string[];
         accountStatus?: 'active' | 'suspended';
         subject?: string;
@@ -5864,6 +6549,14 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
         assignedBatches?: string[];
       }>(req);
       const nextBranch = branchId ? toSafeBranch(branchId) : existing.branch_id;
+      const nextScope: ServerBranchScope =
+        existing.role === 'admin' && branchScope === 'all'
+          ? 'all'
+          : branchScope && branchScope !== 'all'
+          ? toSafeBranch(branchScope)
+          : existing.role === 'admin' && existing.branch_scope === 'all' && !branchId
+          ? 'all'
+          : nextBranch;
       const nextStatus =
         accountStatus === 'suspended' ? 'suspended' : accountStatus === 'active' ? 'active' : existing.account_status;
       const allowedSet = new Set(getDefaultPermissionsForRole(existing.role));
@@ -5897,7 +6590,7 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
         )
         .bind(
           nextBranch,
-          nextBranch,
+          nextScope,
           subject ? subject.slice(0, 100) : null,
           qualification ? qualification.slice(0, 120) : null,
           joiningDate ? joiningDate.slice(0, 32) : null,
@@ -5927,8 +6620,23 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
       });
     }
 
+    if (method === 'GET' && path === '/api/admin/security/login-history') {
+      const auth = await requireSuperAdmin();
+      if (auth instanceof Response) return auth;
+      const dbStore = await requireDb();
+      const limit = Number(url.searchParams.get('limit') || 100);
+      const role = (url.searchParams.get('role') || 'all').trim();
+      const successParam = url.searchParams.get('success') || 'all';
+      const success = successParam === 'true' || successParam === 'false' ? successParam : 'all';
+      const history = await dbStore.listLoginHistory({ limit, role, success });
+      return jsonResponse({
+        history,
+        total: history.length,
+      });
+    }
+
     if (method === 'GET' && path === '/api/admin/backup') {
-      const auth = await requireAdmin();
+      const auth = await requireSuperAdmin();
       if (auth instanceof Response) return auth;
       const dbStore = await requireDb();
       const backup = await dbStore.exportSafeDatabaseBackup();
@@ -5955,7 +6663,7 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
       if (auth instanceof Response) return auth;
       const dbStore = await requireDb();
       const branchScope: ServerBranchScope =
-        auth.ctx.role === 'admin' || auth.ctx.branchScope === 'all' ? 'all' : auth.ctx.branchId;
+        isAnyAdminRole(auth.ctx.role) || auth.ctx.branchScope === 'all' ? 'all' : auth.ctx.branchId;
       const rawFilter = (url.searchParams.get('branchId') || 'all').trim();
       const filterBranch: ServerBranchId | 'all' =
         rawFilter === 'sobhan' || rawFilter === 'allalpatti' || rawFilter === 'online-global'
@@ -5992,7 +6700,7 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
       if (auth instanceof Response) return auth;
       const dbStore = await requireDb();
       const requestedStudentId = (url.searchParams.get('studentId') || '').trim();
-      const isAdminOrManager = auth.ctx.role === 'admin' || auth.ctx.role === 'branch_manager';
+      const isAdminOrManager = isAdminOrManagerRole(auth.ctx.role);
 
       if (requestedStudentId && !isAdminOrManager) {
         const ownDash = await dbStore.getStudentDashboard(auth.ctx.uid, false);
@@ -6025,7 +6733,7 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
       if (auth instanceof Response) return auth;
       const dbStore = await requireDb();
       const branchScope: ServerBranchScope =
-        auth.ctx.role === 'admin' || auth.ctx.branchScope === 'all' ? 'all' : auth.ctx.branchId;
+        isAnyAdminRole(auth.ctx.role) || auth.ctx.branchScope === 'all' ? 'all' : auth.ctx.branchId;
       const requestedBranch = (url.searchParams.get('branchId') || '').trim();
       if (
         branchScope !== 'all' &&
@@ -6068,7 +6776,7 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
       if (auth instanceof Response) return auth;
       const dbStore = await requireDb();
       const branchScope: ServerBranchScope =
-        auth.ctx.role === 'admin' || auth.ctx.branchScope === 'all' ? 'all' : auth.ctx.branchId;
+        isAnyAdminRole(auth.ctx.role) || auth.ctx.branchScope === 'all' ? 'all' : auth.ctx.branchId;
       const requestedBranch = (url.searchParams.get('branchId') || '').trim();
       if (
         branchScope !== 'all' &&
@@ -6136,7 +6844,7 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
       const batchId = String(body.batchId || '').trim();
       if (!batchId) return jsonResponse({ error: 'batchId is required.' }, 400);
       const staffScope: ServerBranchScope =
-        auth.ctx.role === 'admin' || auth.ctx.branchScope === 'all' ? 'all' : auth.ctx.branchId;
+        isAnyAdminRole(auth.ctx.role) || auth.ctx.branchScope === 'all' ? 'all' : auth.ctx.branchId;
       const requestedBranch = String(body.branchId || auth.ctx.branchId).trim();
       if (
         requestedBranch !== 'sobhan' &&
@@ -6224,7 +6932,7 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
     // =========================================================================
 
     if (method === 'PUT' && path === '/api/admin/site-config/branches') {
-      const auth = await requireAdmin();
+      const auth = await requireSuperAdmin();
       if (auth instanceof Response) return auth;
       const dbStore = await requireDb();
       const { branches } = await readJsonBody<{
@@ -6306,7 +7014,7 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
     }
 
     if (method === 'PUT' && path === '/api/admin/site-config/contact') {
-      const auth = await requireAdmin();
+      const auth = await requireSuperAdmin();
       if (auth instanceof Response) return auth;
       const dbStore = await requireDb();
       const {
@@ -6364,7 +7072,7 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
     }
 
     if (method === 'POST' && path === '/api/admin/content/posters') {
-      const auth = await requireAdmin();
+      const auth = await requireSuperAdmin();
       if (auth instanceof Response) return auth;
       const dbStore = await requireDb();
       const {
@@ -6448,7 +7156,7 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
 
     const posterDelMatch = path.match(/^\/api\/admin\/content\/posters\/([^/]+)$/);
     if (method === 'DELETE' && posterDelMatch) {
-      const auth = await requireAdmin();
+      const auth = await requireSuperAdmin();
       if (auth instanceof Response) return auth;
       const dbStore = await requireDb();
       const id = decodeURIComponent(posterDelMatch[1]);
@@ -6465,7 +7173,7 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
     }
 
     if (method === 'POST' && path === '/api/admin/content/courses') {
-      const auth = await requireAdmin();
+      const auth = await requireSuperAdmin();
       if (auth instanceof Response) return auth;
       const dbStore = await requireDb();
       const {
@@ -6546,7 +7254,7 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
 
     const courseDelMatch = path.match(/^\/api\/admin\/content\/courses\/([^/]+)$/);
     if (method === 'DELETE' && courseDelMatch) {
-      const auth = await requireAdmin();
+      const auth = await requireSuperAdmin();
       if (auth instanceof Response) return auth;
       const dbStore = await requireDb();
       const id = decodeURIComponent(courseDelMatch[1]);
@@ -6563,7 +7271,7 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
     }
 
     if (method === 'POST' && path === '/api/admin/content/teachers') {
-      const auth = await requireAdmin();
+      const auth = await requireSuperAdmin();
       if (auth instanceof Response) return auth;
       const dbStore = await requireDb();
       const {
@@ -6632,7 +7340,7 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
 
     const teacherDelMatch = path.match(/^\/api\/admin\/content\/teachers\/([^/]+)$/);
     if (method === 'DELETE' && teacherDelMatch) {
-      const auth = await requireAdmin();
+      const auth = await requireSuperAdmin();
       if (auth instanceof Response) return auth;
       const dbStore = await requireDb();
       const id = decodeURIComponent(teacherDelMatch[1]);
@@ -6642,7 +7350,7 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
     }
 
     if (method === 'POST' && path === '/api/admin/content/videos') {
-      const auth = await requireAdmin();
+      const auth = await requireSuperAdmin();
       if (auth instanceof Response) return auth;
       const dbStore = await requireDb();
       const {
@@ -6723,7 +7431,7 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
 
     const videoDelMatch = path.match(/^\/api\/admin\/content\/videos\/([^/]+)$/);
     if (method === 'DELETE' && videoDelMatch) {
-      const auth = await requireAdmin();
+      const auth = await requireSuperAdmin();
       if (auth instanceof Response) return auth;
       const dbStore = await requireDb();
       const id = decodeURIComponent(videoDelMatch[1]);
@@ -6733,7 +7441,7 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
     }
 
     if (method === 'POST' && path === '/api/admin/content/announcements') {
-      const auth = await requireAdmin();
+      const auth = await requireSuperAdmin();
       if (auth instanceof Response) return auth;
       const dbStore = await requireDb();
       const {
@@ -6786,7 +7494,7 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
 
     const annDelMatch = path.match(/^\/api\/admin\/content\/announcements\/([^/]+)$/);
     if (method === 'DELETE' && annDelMatch) {
-      const auth = await requireAdmin();
+      const auth = await requireSuperAdmin();
       if (auth instanceof Response) return auth;
       const dbStore = await requireDb();
       const id = decodeURIComponent(annDelMatch[1]);
@@ -6815,7 +7523,7 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
         .replace(/[^a-zA-Z0-9_-]/g, '')
         .slice(0, 64);
       const roomName = rawRoom || 'eri-live-classroom';
-      const isHost = auth.ctx.role === 'admin' || auth.ctx.role === 'teacher';
+      const isHost = isAnyAdminRole(auth.ctx.role) || auth.ctx.role === 'teacher';
 
       try {
         const result = await mintLiveKitToken(env, {
@@ -7025,7 +7733,7 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
         .prepare('SELECT order_id, uid FROM payment_orders WHERE order_id = ?')
         .bind(razorpay_order_id)
         .first<{ order_id: string; uid: string }>();
-      if (orderRow && orderRow.uid !== auth.ctx.uid && auth.ctx.role !== 'admin') {
+      if (orderRow && orderRow.uid !== auth.ctx.uid && !isAnyAdminRole(auth.ctx.role)) {
         return jsonResponse({ error: 'Unauthorized to verify another user payment order.' }, 403);
       }
 
@@ -8753,7 +9461,7 @@ Provide 3 concrete, explainable study recommendations linking weak topics to rev
         return jsonResponse({ error: 'Simulation not found.' }, 404);
       }
       const isStaff =
-        auth.ctx.role === 'admin' || auth.ctx.role === 'branch_manager' || auth.ctx.role === 'teacher';
+        isAdminOrManagerRole(auth.ctx.role) || auth.ctx.role === 'teacher';
       if (!isStaff && (!simulation.enabled || !simulation.published)) {
         return jsonResponse({ error: 'This simulation is currently disabled or unpublished.' }, 403);
       }
@@ -8973,7 +9681,7 @@ Provide 3 concrete, explainable study recommendations linking weak topics to rev
         if (
           resolved.ok &&
           resolved.ctx &&
-          (resolved.ctx.role === 'admin' || resolved.ctx.role === 'branch_manager')
+          isAdminOrManagerRole(resolved.ctx.role)
         ) {
           includeDrafts = true;
         }

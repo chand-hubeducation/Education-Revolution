@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useApp } from '../context/AppContext';
 import { IMAGES } from '../data/instituteCatalog';
 import { SafeImage } from '../components/SafeImage';
+import { isAdminOrManagerRole } from '../services/authService';
 import {
   createVideoLectureApi,
   deleteVideoLectureApi,
@@ -27,8 +28,7 @@ export const VideoLecturesDashboard: React.FC = () => {
 
   const isStaff =
     currentUser?.role === 'teacher' ||
-    currentUser?.role === 'admin' ||
-    currentUser?.role === 'branch_manager';
+    isAdminOrManagerRole(currentUser?.role);
 
   const [videos, setVideos] = useState<VideoLectureV2Record[]>([]);
   const [loading, setLoading] = useState(false);

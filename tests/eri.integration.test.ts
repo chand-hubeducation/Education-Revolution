@@ -464,7 +464,7 @@ describe('Module 11 — Strict Password Privacy, Argon2id Auth, Email OTP Activa
         csrfToken: string;
         user: { role: string; permissions: string[] };
       };
-      assert.equal(setupData.user.role, 'admin');
+      assert.equal(setupData.user.role, 'super_admin');
       assert.deepEqual(setupData.user.permissions, ['*']);
 
       const setCookies = setupRes.headers.getSetCookie?.() || [setupRes.headers.get('set-cookie') || ''];
@@ -4545,6 +4545,478 @@ describe('Express ERP Stage 5 — Portals Own-Scope, Timetable Conflicts, Branch
     }
   });
 });
+
+describe('Phase 2 — Clean Path Routing, Super Admin RBAC, Emergency Recovery, Firebase Exchange, Logout-All & Login History', () => {
+  it('resolves clean path routes and legacy hash routes consistently', async () => {
+    const { parseRouteFromUrl, routeToPath } = await import('../src/utils/routing');
+
+    assert.deepEqual(parseRouteFromUrl('/', '', ''), {
+      route: 'home',
+      loginPortalHint: undefined,
+      resetToken: undefined,
+    });
+    assert.deepEqual(parseRouteFromUrl('/admin/login', '', ''), {
+      route: 'login',
+      loginPortalHint: 'admin',
+      resetToken: undefined,
+    });
+    assert.deepEqual(parseRouteFromUrl('/teacher/login', '', ''), {
+      route: 'login',
+      loginPortalHint: 'teacher',
+      resetToken: undefined,
+    });
+    assert.deepEqual(parseRouteFromUrl('/student/login', '', ''), {
+      route: 'login',
+      loginPortalHint: 'student',
+      resetToken: undefined,
+    });
+    assert.equal(parseRouteFromUrl('/admin', '', '').route, 'admin');
+    assert.equal(parseRouteFromUrl('/admin/students', '', '').route, 'admin-students');
+    assert.equal(parseRouteFromUrl('/admin/fees', '', '').route, 'admin-fees');
+    assert.equal(parseRouteFromUrl('/teacher', '', '').route, 'teacher');
+    assert.equal(parseRouteFromUrl('/teacher/analytics', '', '').route, 'teacher-analytics');
+    assert.equal(parseRouteFromUrl('/student', '', '').route, 'student');
+    assert.equal(parseRouteFromUrl('/exam', '', '').route, 'exam');
+    assert.equal(parseRouteFromUrl('/library', '', '').route, 'library');
+    assert.equal(parseRouteFromUrl('/classroom', '', '').route, 'classroom');
+    assert.equal(parseRouteFromUrl('/videos', '', '').route, 'videos');
+    assert.equal(parseRouteFromUrl('/science-lab', '', '').route, 'science-lab');
+    assert.equal(parseRouteFromUrl('/sim-player', '', '').route, 'sim-player');
+    assert.equal(parseRouteFromUrl('/', '#/admin/fees', '').route, 'admin-fees');
+    assert.deepEqual(parseRouteFromUrl('/login', '', '?portal=admin&resetToken=tok_abc'), {
+      route: 'login',
+      loginPortalHint: 'admin',
+      resetToken: 'tok_abc',
+    });
+
+    assert.equal(routeToPath('login', { portal: 'admin' }), '/admin/login');
+    assert.equal(routeToPath('admin-students'), '/admin/students');
+    assert.equal(routeToPath('teacher-analytics'), '/teacher/analytics');
+    assert.equal(routeToPath('home'), '/');
+  });
+
+  it('enforces super_admin vs delegated admin RBAC, email/mobile login, Resend recovery, emergency key recovery, firebase exchange, logout-all, and masked login history', async () => {
+    const tmpDbPath = path.join(os.tmpdir(), `eri-phase2-${Date.now()}-${Math.random().toString(16).slice(2)}.sqlite`);
+    const mockFirebaseClaims = new Map<
+      string,
+      { uid: string; email?: string; email_verified?: boolean; name?: string }
+    >([
+      [
+        'fb-super-valid',
+        {
+          uid: 'fb_super_uid_1',
+          email: 'educationrevolution90@gmail.com',
+          email_verified: true,
+          name: 'Chand Sir Super',
+        },
+      ],
+      [
+        'fb-unverified',
+        {
+          uid: 'fb_unverified_uid',
+          email: 'educationrevolution90@gmail.com',
+          email_verified: false,
+          name: 'Unverified User',
+        },
+      ],
+      [
+        'fb-stranger',
+        {
+          uid: 'fb_stranger_uid',
+          email: 'outsider@example.com',
+          email_verified: true,
+          name: 'Outsider',
+        },
+      ],
+      [
+        'fb-suspended-stu',
+        {
+          uid: 'fb_suspended_uid',
+          email: 'suspended.p2@eri.edu.in',
+          email_verified: true,
+          name: 'Suspended Student',
+        },
+      ],
+    ]);
+
+    const app = createServerApp({
+      dbPath: tmpDbPath,
+      verifyFirebaseToken: (async (tok: string) => {
+        const claims = mockFirebaseClaims.get(tok);
+        if (!claims) throw new Error('Invalid mock Firebase token.');
+        return claims;
+      }) as never,
+    });
+    const server = http.createServer(app);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+    const addr = server.address() as { port: number };
+    const baseUrl = `http://127.0.0.1:${addr.port}`;
+    const resendMock = installResendOtpMock();
+
+    try {
+      // 1. Setup Super Admin
+      const setupOtpReq = await fetch(`${baseUrl}/api/auth/admin/setup/request-otp`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phoneNumber: '7319785754', countryCode: '+91' }),
+      });
+      assert.equal(setupOtpReq.status, 200);
+      const { challengeId } = (await setupOtpReq.json()) as { challengeId: string };
+      const setupOtp = resendMock.emails[resendMock.emails.length - 1].otpCode!;
+
+      const setupRes = await fetch(`${baseUrl}/api/auth/admin/setup`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          phoneNumber: '7319785754',
+          countryCode: '+91',
+          fullName: 'Chand Sir Super',
+          password: 'SuperInit#Password1',
+          confirmPassword: 'SuperInit#Password1',
+          challengeId,
+          otpCode: setupOtp,
+        }),
+      });
+      assert.equal(setupRes.status, 201);
+      const setupJson = (await setupRes.json()) as { token: string; user: { role: string } };
+      assert.equal(setupJson.user.role, 'super_admin');
+
+      // 2. Super Admin login via Email + Password & Mobile + Password; wrong password -> 401
+      const emailLogin = await fetch(`${baseUrl}/api/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: 'educationrevolution90@gmail.com', password: 'SuperInit#Password1', roleHint: 'admin' }),
+      });
+      assert.equal(emailLogin.status, 200);
+      const emailLoginJson = (await emailLogin.json()) as { token: string; user: { role: string } };
+      assert.equal(emailLoginJson.user.role, 'super_admin');
+
+      const mobileLogin = await fetch(`${baseUrl}/api/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phoneNumber: '7319785754', countryCode: '+91', password: 'SuperInit#Password1', roleHint: 'admin' }),
+      });
+      assert.equal(mobileLogin.status, 200);
+      const superToken = ((await mobileLogin.json()) as { token: string }).token;
+
+      const badLogin = await fetch(`${baseUrl}/api/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: 'educationrevolution90@gmail.com', password: 'WrongPassword#99', roleHint: 'admin' }),
+      });
+      assert.equal(badLogin.status, 401);
+
+      // 3. No public or staff endpoint allows creating super_admin
+      const badStaffRole = await fetch(`${baseUrl}/api/admin/staff`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${superToken}` },
+        body: JSON.stringify({
+          fullName: 'Rogue Super',
+          email: 'rogue@eri.edu.in',
+          phoneNumber: '9835209999',
+          countryCode: '+91',
+          role: 'super_admin',
+          branchId: 'sobhan',
+        }),
+      });
+      assert.equal(badStaffRole.status, 403);
+
+      // 4. Provision Delegated Admin, Branch Manager & Student (plus suspended student)
+      const adminStaffRes = await fetch(`${baseUrl}/api/admin/staff`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${superToken}` },
+        body: JSON.stringify({
+          fullName: 'Delegated Campus Admin',
+          email: 'delegated.p2@eri.edu.in',
+          phoneNumber: '9835207101',
+          countryCode: '+91',
+          role: 'admin',
+          branchId: 'sobhan',
+          branchScope: 'all',
+        }),
+      });
+      assert.equal(adminStaffRes.status, 201);
+      const delegatedAuth = await activateExpressViaEmailOtp(baseUrl, resendMock.emails, {
+        phoneNumber: '9835207101',
+        email: 'delegated.p2@eri.edu.in',
+        password: 'Delegated#Password1',
+      });
+      assert.equal(delegatedAuth.user.role, 'admin');
+
+      const mgrStaffRes = await fetch(`${baseUrl}/api/admin/staff`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${superToken}` },
+        body: JSON.stringify({
+          fullName: 'Sobhan Manager',
+          email: 'manager.p2@eri.edu.in',
+          phoneNumber: '9835207102',
+          countryCode: '+91',
+          role: 'branch_manager',
+          branchId: 'sobhan',
+        }),
+      });
+      assert.equal(mgrStaffRes.status, 201);
+      const mgrAuth = await activateExpressViaEmailOtp(baseUrl, resendMock.emails, {
+        phoneNumber: '9835207102',
+        email: 'manager.p2@eri.edu.in',
+        password: 'Manager#Password1',
+      });
+
+      const stuRes = await fetch(`${baseUrl}/api/admin/students`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${superToken}` },
+        body: JSON.stringify({
+          fullName: 'Student Phase2',
+          email: 'student.p2@eri.edu.in',
+          phoneNumber: '9835207103',
+          countryCode: '+91',
+          branchId: 'sobhan',
+          classId: 'Class 12',
+          batchId: 'Bio-A',
+        }),
+      });
+      assert.equal(stuRes.status, 201);
+      const stuAuth = await activateExpressViaEmailOtp(baseUrl, resendMock.emails, {
+        phoneNumber: '9835207103',
+        email: 'student.p2@eri.edu.in',
+        password: 'Student#Password1',
+      });
+
+      const suspStuRes = await fetch(`${baseUrl}/api/admin/students`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${superToken}` },
+        body: JSON.stringify({
+          fullName: 'Suspended Student',
+          email: 'suspended.p2@eri.edu.in',
+          phoneNumber: '9835207104',
+          countryCode: '+91',
+          branchId: 'sobhan',
+          classId: 'Class 12',
+          batchId: 'Bio-A',
+        }),
+      });
+      assert.equal(suspStuRes.status, 201);
+      const suspStu = (await suspStuRes.json()) as { studentId: string };
+      await fetch(`${baseUrl}/api/admin/students/${encodeURIComponent(suspStu.studentId)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${superToken}` },
+        body: JSON.stringify({ accountStatus: 'suspended', admissionStatus: 'Inactive' }),
+      });
+
+      // Delegated admin can read operational routes, blocked from Super Admin-only endpoints
+      assert.equal(
+        (await fetch(`${baseUrl}/api/admin/students`, { headers: { Authorization: `Bearer ${delegatedAuth.token}` } })).status,
+        200
+      );
+      for (const superOnlyPath of [
+        '/api/admin/security/login-history',
+        '/api/admin/staff',
+        '/api/admin/backup',
+        '/api/admin/integrations/health',
+      ]) {
+        assert.equal(
+          (await fetch(`${baseUrl}${superOnlyPath}`, { headers: { Authorization: `Bearer ${delegatedAuth.token}` } })).status,
+          403,
+          `Delegated admin must get 403 on ${superOnlyPath}`
+        );
+        assert.equal(
+          (await fetch(`${baseUrl}${superOnlyPath}`, { headers: { Authorization: `Bearer ${mgrAuth.token}` } })).status,
+          403,
+          `Branch manager must get 403 on ${superOnlyPath}`
+        );
+        assert.equal(
+          (await fetch(`${baseUrl}${superOnlyPath}`, { headers: { Authorization: `Bearer ${stuAuth.token}` } })).status,
+          403,
+          `Student must get 403 on ${superOnlyPath}`
+        );
+      }
+      assert.equal(
+        (await fetch(`${baseUrl}/api/admin/students`, { headers: { Authorization: `Bearer ${stuAuth.token}` } })).status,
+        403
+      );
+
+      // 5. Post-setup Emergency Recovery
+      assert.equal(
+        (
+          await fetch(`${baseUrl}/api/auth/admin/emergency-recover`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              email: 'educationrevolution90@gmail.com',
+              bootstrapKey: 'wrong_bootstrap_key',
+              newPassword: 'Emergency#Password2',
+              confirmPassword: 'Emergency#Password2',
+            }),
+          })
+        ).status,
+        403
+      );
+      assert.equal(
+        (
+          await fetch(`${baseUrl}/api/auth/admin/emergency-recover`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              email: 'delegated.p2@eri.edu.in',
+              bootstrapKey: 'eri_test_bootstrap_key_2026',
+              newPassword: 'Emergency#Password2',
+              confirmPassword: 'Emergency#Password2',
+            }),
+          })
+        ).status,
+        403
+      );
+
+      const emergOk = await fetch(`${baseUrl}/api/auth/admin/emergency-recover`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: 'educationrevolution90@gmail.com',
+          bootstrapKey: 'eri_test_bootstrap_key_2026',
+          newPassword: 'Emergency#Password2',
+          confirmPassword: 'Emergency#Password2',
+        }),
+      });
+      assert.equal(emergOk.status, 200);
+      // Old token invalidated by token_version bump
+      assert.equal(
+        (await fetch(`${baseUrl}/api/auth/session`, { headers: { Authorization: `Bearer ${superToken}` } })).status,
+        401
+      );
+
+      const loginAfterEmerg = await fetch(`${baseUrl}/api/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: 'educationrevolution90@gmail.com', password: 'Emergency#Password2', roleHint: 'admin' }),
+      });
+      assert.equal(loginAfterEmerg.status, 200);
+      const tokenAfterEmerg = ((await loginAfterEmerg.json()) as { token: string }).token;
+
+      // 6. Resend Email OTP forgot-password recovery for Super Admin
+      const forgotReq = await fetch(`${baseUrl}/api/auth/forgot-password/request-otp`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: 'educationrevolution90@gmail.com', roleHint: 'admin' }),
+      });
+      assert.equal(forgotReq.status, 200);
+      const forgotChallengeId = ((await forgotReq.json()) as { challengeId: string }).challengeId;
+      const forgotOtp = resendMock.emails[resendMock.emails.length - 1].otpCode!;
+      const verifyForgot = await fetch(`${baseUrl}/api/auth/forgot-password/verify-otp`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          challengeId: forgotChallengeId,
+          email: 'educationrevolution90@gmail.com',
+          otpCode: forgotOtp,
+        }),
+      });
+      assert.equal(verifyForgot.status, 200);
+      const { resetToken } = (await verifyForgot.json()) as { resetToken: string };
+      const resetOk = await fetch(`${baseUrl}/api/auth/forgot-password/reset`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          resetToken,
+          email: 'educationrevolution90@gmail.com',
+          newPassword: 'SuperReset#Password3',
+          confirmPassword: 'SuperReset#Password3',
+        }),
+      });
+      assert.equal(resetOk.status, 200);
+      assert.equal(
+        (await fetch(`${baseUrl}/api/auth/session`, { headers: { Authorization: `Bearer ${tokenAfterEmerg}` } })).status,
+        401
+      );
+
+      // 7. Firebase-to-Worker Session Exchange
+      assert.equal(
+        (
+          await fetch(`${baseUrl}/api/auth/firebase-exchange`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ idToken: 'fb-unverified' }),
+          })
+        ).status,
+        403
+      );
+      const fbStranger = await fetch(`${baseUrl}/api/auth/firebase-exchange`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ idToken: 'fb-stranger', role: 'super_admin' }),
+      });
+      assert.equal(fbStranger.status, 403);
+      assert.equal(
+        (
+          await fetch(`${baseUrl}/api/auth/firebase-exchange`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ idToken: 'fb-suspended-stu' }),
+          })
+        ).status,
+        403
+      );
+
+      const fbSuperRes = await fetch(`${baseUrl}/api/auth/firebase-exchange`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ idToken: 'fb-super-valid' }),
+      });
+      assert.equal(fbSuperRes.status, 200);
+      const fbCookies = fbSuperRes.headers.getSetCookie?.() || [fbSuperRes.headers.get('set-cookie') || ''];
+      assert.ok(fbCookies.join('; ').includes('eri_session='));
+      const fbSuperJson = (await fbSuperRes.json()) as { token: string; user: { role: string } };
+      assert.equal(fbSuperJson.user.role, 'super_admin');
+
+      // 8. Logout All Devices bumps token_version and invalidates sessions
+      const logoutAllRes = await fetch(`${baseUrl}/api/auth/logout-all`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${fbSuperJson.token}` },
+      });
+      assert.equal(logoutAllRes.status, 200);
+      assert.equal(
+        (await fetch(`${baseUrl}/api/auth/session`, { headers: { Authorization: `Bearer ${fbSuperJson.token}` } })).status,
+        401
+      );
+
+      // Re-login and inspect login_history
+      const finalLogin = await fetch(`${baseUrl}/api/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: 'educationrevolution90@gmail.com', password: 'SuperReset#Password3', roleHint: 'admin' }),
+      });
+      assert.equal(finalLogin.status, 200);
+      const finalSuperToken = ((await finalLogin.json()) as { token: string }).token;
+
+      const historyRes = await fetch(`${baseUrl}/api/admin/security/login-history?limit=100`, {
+        headers: { Authorization: `Bearer ${finalSuperToken}` },
+      });
+      assert.equal(historyRes.status, 200);
+      const historyRaw = await historyRes.text();
+      assert.ok(!historyRaw.includes('SuperReset#Password3'));
+      assert.ok(!historyRaw.includes('Emergency#Password2'));
+      assert.ok(!historyRaw.includes('eri_test_bootstrap_key_2026'));
+      assert.ok(!historyRaw.includes('$pbkdf2-sha256$'));
+      assert.ok(!historyRaw.includes('$2a$'));
+
+      const historyJson = JSON.parse(historyRaw) as {
+        history: Array<{ eventType: string; success: boolean; identifierMasked: string | null }>;
+        total: number;
+      };
+      assert.equal(historyJson.total, historyJson.history.length);
+      assert.ok(historyJson.history.some((r) => r.success && r.eventType === 'LOGIN_SUCCESS'));
+      assert.ok(historyJson.history.some((r) => !r.success && r.eventType === 'LOGIN_FAILED'));
+      assert.ok(historyJson.history.some((r) => r.success && r.eventType === 'EMERGENCY_RECOVERY_SUCCESS'));
+      assert.ok(historyJson.history.some((r) => !r.success && r.eventType === 'EMERGENCY_RECOVERY_FAILED'));
+      assert.ok(historyJson.history.some((r) => r.eventType === 'FIREBASE_EXCHANGE_SUCCESS'));
+      assert.ok(historyJson.history.some((r) => r.eventType === 'SESSION_REVOKED_ALL'));
+    } finally {
+      resendMock.restore();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      if (fs.existsSync(tmpDbPath)) fs.unlinkSync(tmpDbPath);
+    }
+  });
+});
+
 
 
 

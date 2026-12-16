@@ -37,6 +37,7 @@ import {
   LiveClassSessionRecord,
   LiveKitTokenResponse,
   LiveWhiteboardState,
+  LoginHistoryItem,
   ModuleFeatureKey,
   PasswordResetRequestItem,
   PracticeCheckResponse,
@@ -228,6 +229,74 @@ export async function logoutServerSession(revokeAll = false): Promise<void> {
     inMemorySessionToken = null;
     inMemoryCsrfToken = null;
   }
+}
+
+export async function logoutAllDevicesApi(): Promise<{ revoked: boolean; sessionsRevoked: boolean; message?: string }> {
+  try {
+    return await apiJson<{ revoked: boolean; sessionsRevoked: boolean; message?: string }>('/api/auth/logout-all', {
+      method: 'POST',
+      authRequired: true,
+      body: JSON.stringify({}),
+    });
+  } finally {
+    inMemorySessionToken = null;
+    inMemoryCsrfToken = null;
+  }
+}
+
+export async function exchangeFirebaseSessionApi(params: {
+  idToken: string;
+  rememberMe?: boolean;
+}): Promise<{
+  synced: boolean;
+  token: string;
+  csrfToken?: string;
+  user: UserAccountProfile;
+}> {
+  const res = await apiJson<{
+    synced: boolean;
+    token: string;
+    csrfToken?: string;
+    user: UserAccountProfile;
+  }>('/api/auth/firebase-exchange', {
+    method: 'POST',
+    body: JSON.stringify(params),
+  });
+  setApiSessionToken(res.token);
+  return res;
+}
+
+export async function emergencyRecoverAdminApi(params: {
+  identifier?: string;
+  phoneNumber?: string;
+  countryCode?: string;
+  email?: string;
+  bootstrapKey: string;
+  newPassword: string;
+  confirmPassword: string;
+}): Promise<{
+  recovered: boolean;
+  sessionsRevoked: boolean;
+  role: string;
+  message: string;
+}> {
+  return apiJson('/api/auth/admin/emergency-recover', {
+    method: 'POST',
+    body: JSON.stringify(params),
+  });
+}
+
+export async function fetchAdminLoginHistoryApi(params?: {
+  limit?: number;
+  role?: string;
+  success?: 'true' | 'false' | 'all';
+}): Promise<{ history: LoginHistoryItem[]; total: number }> {
+  const sp = new URLSearchParams();
+  if (params?.limit) sp.set('limit', String(params.limit));
+  if (params?.role && params.role !== 'all') sp.set('role', params.role);
+  if (params?.success && params.success !== 'all') sp.set('success', params.success);
+  const q = sp.toString() ? `?${sp.toString()}` : '';
+  return apiJson(`/api/admin/security/login-history${q}`, { authRequired: true });
 }
 
 export async function fetchIntegrationStatus(): Promise<IntegrationStatus> {
@@ -1220,7 +1289,7 @@ export async function fetchAdminStaffApi(): Promise<{ staff: TeacherAccountSumma
 }
 
 export async function createAdminStaffApi(payload: {
-  role: 'branch_manager' | 'teacher';
+  role: 'admin' | 'branch_manager' | 'teacher';
   fullName: string;
   email: string;
   phoneNumber: string;
@@ -1232,6 +1301,7 @@ export async function createAdminStaffApi(payload: {
   assignedClasses?: string[];
   assignedBatches?: string[];
   branchId: BranchId;
+  branchScope?: BranchId | 'all' | 'none';
   permissions?: string[];
 }): Promise<{
   created: boolean;
@@ -1250,6 +1320,7 @@ export async function updateAdminStaffApi(
   payload: {
     fullName?: string;
     branchId?: BranchId;
+    branchScope?: BranchId | 'all' | 'none';
     permissions?: string[];
     accountStatus?: 'active' | 'suspended';
     subject?: string;

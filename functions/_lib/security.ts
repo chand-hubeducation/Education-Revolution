@@ -154,10 +154,47 @@ export function validatePasswordStrength(password: string): { valid: boolean; me
   return { valid: true };
 }
 
-export type SecurityRole = 'admin' | 'branch_manager' | 'teacher' | 'student' | 'international_student';
+export type SecurityRole =
+  | 'super_admin'
+  | 'admin'
+  | 'branch_manager'
+  | 'teacher'
+  | 'student'
+  | 'international_student';
+
+export function isSuperAdminRole(role: string | null | undefined): role is 'super_admin' {
+  return role === 'super_admin';
+}
+
+export function isAnyAdminRole(role: string | null | undefined): role is 'super_admin' | 'admin' {
+  return role === 'super_admin' || role === 'admin';
+}
+
+export function isAdminOrManagerRole(
+  role: string | null | undefined
+): role is 'super_admin' | 'admin' | 'branch_manager' {
+  return role === 'super_admin' || role === 'admin' || role === 'branch_manager';
+}
 
 const DEFAULT_PERMISSIONS_BY_ROLE: Record<SecurityRole, string[]> = {
-  admin: ['*'],
+  super_admin: ['*'],
+  admin: [
+    'view_branch_students',
+    'manage_enquiries',
+    'manage_admissions',
+    'create_students',
+    'manage_batches',
+    'manage_fees',
+    'mark_attendance',
+    'publish_announcements',
+    'manage_materials',
+    'manage_timetable',
+    'view_branch_analytics',
+    'manage_exams',
+    'host_live_class',
+    'generate_questions',
+    'change_own_password',
+  ],
   branch_manager: [
     'view_branch_students',
     'manage_enquiries',
@@ -190,7 +227,7 @@ export function getDefaultPermissionsForRole(role: SecurityRole): string[] {
 }
 
 export function parsePermissions(permissionsJson: string | null | undefined, role: SecurityRole): string[] {
-  if (role === 'admin') return ['*'];
+  if (role === 'super_admin') return ['*'];
   if (!permissionsJson) return getDefaultPermissionsForRole(role);
   try {
     const parsed = JSON.parse(permissionsJson) as unknown;

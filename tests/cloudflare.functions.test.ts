@@ -447,7 +447,7 @@ describe('Cloudflare Pages Functions Backend Audit & Parity', () => {
       assert.ok(setCookie.includes('eri_csrf='));
       assert.ok(setCookie.includes('HttpOnly'));
       const setupJson = (await setupRes.json()) as { token: string; csrfToken: string; user: { role: string } };
-      assert.equal(setupJson.user.role, 'admin');
+      assert.equal(setupJson.user.role, 'super_admin');
 
       const adminHashRow = await db
         .prepare('SELECT password_hash FROM auth_accounts WHERE uid = ?')
@@ -2454,6 +2454,429 @@ describe('Cloudflare ERP Stage 5 — Portals Own-Scope, Timetable Conflicts, Bra
         ).status,
         403
       );
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+  });
+
+  it('enforces Phase 2 Super Admin RBAC, emergency recovery, RS256 Firebase session exchange, logout-all, and masked D1 login_history', async () => {
+    const db = createInMemoryD1();
+    const migrationDir = path.resolve(process.cwd(), 'migrations');
+    for (const file of fs.readdirSync(migrationDir).filter((f) => f.endsWith('.sql')).sort()) {
+      await db.exec(fs.readFileSync(path.join(migrationDir, file), 'utf8'));
+    }
+
+    const keyPair = await crypto.subtle.generateKey(
+      {
+        name: 'RSASSA-PKCS1-v1_5',
+        modulusLength: 2048,
+        publicExponent: new Uint8Array([1, 0, 1]),
+        hash: 'SHA-256',
+      },
+      true,
+      ['sign', 'verify']
+    );
+    const pubJwk = (await crypto.subtle.exportKey('jwk', keyPair.publicKey)) as JsonWebKey & { kid?: string };
+    pubJwk.kid = 'cf_test_kid_phase2';
+
+    const signMockFirebaseJwt = async (claims: Record<string, unknown>) => {
+      const now = Math.floor(Date.now() / 1000);
+      const b64url = (obj: unknown) =>
+        Buffer.from(JSON.stringify(obj), 'utf8').toString('base64url');
+      const headerB64 = b64url({ alg: 'RS256', kid: 'cf_test_kid_phase2', typ: 'JWT' });
+      const payloadB64 = b64url({
+        aud: 'gen-lang-client-0936228543',
+        iss: 'https://securetoken.google.com/gen-lang-client-0936228543',
+        iat: now - 10,
+        exp: now + 3600,
+        ...claims,
+      });
+      const data = new TextEncoder().encode(`${headerB64}.${payloadB64}`);
+      const sig = await crypto.subtle.sign('RSASSA-PKCS1-v1_5', keyPair.privateKey, data);
+      return `${headerB64}.${payloadB64}.${Buffer.from(sig).toString('base64url')}`;
+    };
+
+    const capturedEmails: CapturedResendEmail[] = [];
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url === 'https://api.resend.com/emails') {
+        const body = JSON.parse(String(init?.body || '{}')) as { to?: string[]; subject?: string; text?: string; html?: string };
+        const match = (body.text || '').match(/Verification Code:\s*(\d{6})/);
+        capturedEmails.push({
+          to: body.to || [],
+          subject: body.subject || '',
+          html: body.html || body.text || '',
+          otpCode: match ? match[1] : null,
+        });
+        return new Response(JSON.stringify({ id: `cf_re_${capturedEmails.length}` }), { status: 200 });
+      }
+      if (url.startsWith('https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com')) {
+        return new Response(JSON.stringify({ keys: [pubJwk] }), { status: 200 });
+      }
+      return origFetch(input, init);
+    }) as typeof fetch;
+
+    const env: CloudflareEnv = {
+      DB: db,
+      SESSION_SECRET: 'cf_phase2_super_secret_key_2026',
+      ADMIN_BOOTSTRAP_KEY: 'cf_phase2_bootstrap_key_2026',
+      RESEND_API_KEY: 're_cf_phase2_key',
+      NOTIFY_FROM_EMAIL: 'noreply@eri.edu.in',
+      FIREBASE_PROJECT_ID: 'gen-lang-client-0936228543',
+    };
+
+    try {
+      // 1. Setup Super Admin
+      const setupOtpRes = await callCf(env, 'POST', '/api/auth/admin/setup/request-otp', {
+        body: { phoneNumber: '7319785754', countryCode: '+91' },
+      });
+      assert.equal(setupOtpRes.status, 200);
+      const { challengeId } = (await setupOtpRes.json()) as { challengeId: string };
+      const otp = capturedEmails[capturedEmails.length - 1].otpCode!;
+
+      const setupRes = await callCf(env, 'POST', '/api/auth/admin/setup', {
+        body: {
+          phoneNumber: '7319785754',
+          countryCode: '+91',
+          fullName: 'Chand Sir CF Super',
+          password: 'CfSuperInit#Password1',
+          confirmPassword: 'CfSuperInit#Password1',
+          challengeId,
+          otpCode: otp,
+        },
+      });
+      assert.equal(setupRes.status, 201);
+      const setupJson = (await setupRes.json()) as { token: string; user: { role: string } };
+      assert.equal(setupJson.user.role, 'super_admin');
+
+      // 2. Super Admin login via Email + Password & Mobile + Password; wrong password -> 401
+      const emailLogin = await callCf(env, 'POST', '/api/auth/login', {
+        body: { email: 'educationrevolution90@gmail.com', password: 'CfSuperInit#Password1', roleHint: 'admin' },
+      });
+      assert.equal(emailLogin.status, 200);
+      assert.equal(((await emailLogin.json()) as { user: { role: string } }).user.role, 'super_admin');
+
+      const mobileLogin = await callCf(env, 'POST', '/api/auth/login', {
+        body: { phoneNumber: '7319785754', countryCode: '+91', password: 'CfSuperInit#Password1', roleHint: 'admin' },
+      });
+      assert.equal(mobileLogin.status, 200);
+      const superToken = ((await mobileLogin.json()) as { token: string }).token;
+
+      assert.equal(
+        (
+          await callCf(env, 'POST', '/api/auth/login', {
+            body: { email: 'educationrevolution90@gmail.com', password: 'WrongCfPassword#1', roleHint: 'admin' },
+          })
+        ).status,
+        401
+      );
+
+      // 3. Cannot create super_admin via /api/admin/staff
+      assert.equal(
+        (
+          await callCf(env, 'POST', '/api/admin/staff', {
+            headers: { Authorization: `Bearer ${superToken}` },
+            body: {
+              fullName: 'Rogue CF Super',
+              email: 'roguecf@eri.edu.in',
+              phoneNumber: '9835208888',
+              countryCode: '+91',
+              role: 'super_admin',
+              branchId: 'sobhan',
+            },
+          })
+        ).status,
+        403
+      );
+
+      // 4. Provision Delegated Admin, Branch Manager & Student (+ suspended student)
+      assert.equal(
+        (
+          await callCf(env, 'POST', '/api/admin/staff', {
+            headers: { Authorization: `Bearer ${superToken}` },
+            body: {
+              fullName: 'CF Delegated Admin',
+              email: 'cfdelegated@eri.edu.in',
+              phoneNumber: '9835208101',
+              countryCode: '+91',
+              role: 'admin',
+              branchId: 'sobhan',
+              branchScope: 'all',
+            },
+          })
+        ).status,
+        201
+      );
+      const delegatedAuth = await activateCfAccountViaEmailOtp(env, () => capturedEmails, {
+        phoneNumber: '9835208101',
+        email: 'cfdelegated@eri.edu.in',
+        password: 'CfDelegated#Password1',
+      });
+
+      assert.equal(
+        (
+          await callCf(env, 'POST', '/api/admin/staff', {
+            headers: { Authorization: `Bearer ${superToken}` },
+            body: {
+              fullName: 'CF Sobhan Manager',
+              email: 'cfmanager@eri.edu.in',
+              phoneNumber: '9835208102',
+              countryCode: '+91',
+              role: 'branch_manager',
+              branchId: 'sobhan',
+            },
+          })
+        ).status,
+        201
+      );
+      const mgrAuth = await activateCfAccountViaEmailOtp(env, () => capturedEmails, {
+        phoneNumber: '9835208102',
+        email: 'cfmanager@eri.edu.in',
+        password: 'CfManager#Password1',
+      });
+
+      const stuRes = await callCf(env, 'POST', '/api/admin/students', {
+        headers: { Authorization: `Bearer ${superToken}` },
+        body: {
+          fullName: 'CF Student P2',
+          email: 'cfstudent@eri.edu.in',
+          phoneNumber: '9835208103',
+          countryCode: '+91',
+          branchId: 'sobhan',
+          classId: 'Class 12',
+          batchId: 'Bio-A',
+        },
+      });
+      assert.equal(stuRes.status, 201);
+      const stuAuth = await activateCfAccountViaEmailOtp(env, () => capturedEmails, {
+        phoneNumber: '9835208103',
+        email: 'cfstudent@eri.edu.in',
+        password: 'CfStudent#Password1',
+      });
+
+      const suspRes = await callCf(env, 'POST', '/api/admin/students', {
+        headers: { Authorization: `Bearer ${superToken}` },
+        body: {
+          fullName: 'CF Suspended Student',
+          email: 'cfsuspended@eri.edu.in',
+          phoneNumber: '9835208104',
+          countryCode: '+91',
+          branchId: 'sobhan',
+          classId: 'Class 12',
+          batchId: 'Bio-A',
+        },
+      });
+      assert.equal(suspRes.status, 201);
+      const suspStu = (await suspRes.json()) as { studentId: string };
+      await callCf(env, 'PATCH', `/api/admin/students/${encodeURIComponent(suspStu.studentId)}`, {
+        headers: { Authorization: `Bearer ${superToken}` },
+        body: { accountStatus: 'suspended', admissionStatus: 'Inactive' },
+      });
+
+      // Delegated admin allowed on operational routes, blocked (403) on Super Admin-only endpoints
+      assert.equal(
+        (await callCf(env, 'GET', '/api/admin/students', { headers: { Authorization: `Bearer ${delegatedAuth.token}` } })).status,
+        200
+      );
+      for (const superPath of [
+        '/api/admin/security/login-history',
+        '/api/admin/staff',
+        '/api/admin/backup',
+        '/api/admin/integrations/health',
+      ]) {
+        assert.equal(
+          (await callCf(env, 'GET', superPath, { headers: { Authorization: `Bearer ${delegatedAuth.token}` } })).status,
+          403
+        );
+        assert.equal(
+          (await callCf(env, 'GET', superPath, { headers: { Authorization: `Bearer ${mgrAuth.token}` } })).status,
+          403
+        );
+        assert.equal(
+          (await callCf(env, 'GET', superPath, { headers: { Authorization: `Bearer ${stuAuth.token}` } })).status,
+          403
+        );
+      }
+      assert.equal(
+        (await callCf(env, 'GET', '/api/admin/students', { headers: { Authorization: `Bearer ${stuAuth.token}` } })).status,
+        403
+      );
+
+      // 5. Post-setup Emergency Recovery
+      assert.equal(
+        (
+          await callCf(env, 'POST', '/api/auth/admin/emergency-recover', {
+            body: {
+              email: 'educationrevolution90@gmail.com',
+              bootstrapKey: 'wrong_cf_bootstrap_key',
+              newPassword: 'CfEmergency#Password2',
+              confirmPassword: 'CfEmergency#Password2',
+            },
+          })
+        ).status,
+        403
+      );
+      assert.equal(
+        (
+          await callCf(env, 'POST', '/api/auth/admin/emergency-recover', {
+            body: {
+              email: 'cfdelegated@eri.edu.in',
+              bootstrapKey: 'cf_phase2_bootstrap_key_2026',
+              newPassword: 'CfEmergency#Password2',
+              confirmPassword: 'CfEmergency#Password2',
+            },
+          })
+        ).status,
+        403
+      );
+      const emergOk = await callCf(env, 'POST', '/api/auth/admin/emergency-recover', {
+        body: {
+          email: 'educationrevolution90@gmail.com',
+          bootstrapKey: 'cf_phase2_bootstrap_key_2026',
+          newPassword: 'CfEmergency#Password2',
+          confirmPassword: 'CfEmergency#Password2',
+        },
+      });
+      assert.equal(emergOk.status, 200);
+      assert.equal(
+        (await callCf(env, 'GET', '/api/auth/session', { headers: { Authorization: `Bearer ${superToken}` } })).status,
+        401
+      );
+
+      const loginEmerg = await callCf(env, 'POST', '/api/auth/login', {
+        body: { email: 'educationrevolution90@gmail.com', password: 'CfEmergency#Password2', roleHint: 'admin' },
+      });
+      assert.equal(loginEmerg.status, 200);
+      const emergToken = ((await loginEmerg.json()) as { token: string }).token;
+
+      // 6. Resend Email OTP forgot-password reset for Super Admin
+      const forgotReq = await callCf(env, 'POST', '/api/auth/forgot-password/request-otp', {
+        body: { email: 'educationrevolution90@gmail.com', roleHint: 'admin' },
+      });
+      assert.equal(forgotReq.status, 200);
+      const forgotChallengeId = ((await forgotReq.json()) as { challengeId: string }).challengeId;
+      const forgotOtp = capturedEmails[capturedEmails.length - 1].otpCode!;
+      const verifyForgot = await callCf(env, 'POST', '/api/auth/forgot-password/verify-otp', {
+        body: {
+          challengeId: forgotChallengeId,
+          email: 'educationrevolution90@gmail.com',
+          otpCode: forgotOtp,
+        },
+      });
+      assert.equal(verifyForgot.status, 200);
+      const { resetToken } = (await verifyForgot.json()) as { resetToken: string };
+      const resetOk = await callCf(env, 'POST', '/api/auth/forgot-password/reset', {
+        body: {
+          resetToken,
+          email: 'educationrevolution90@gmail.com',
+          newPassword: 'CfSuperReset#Password3',
+          confirmPassword: 'CfSuperReset#Password3',
+        },
+      });
+      assert.equal(resetOk.status, 200);
+      assert.equal(
+        (await callCf(env, 'GET', '/api/auth/session', { headers: { Authorization: `Bearer ${emergToken}` } })).status,
+        401
+      );
+
+      // 7. RS256 Firebase-to-Worker Session Exchange
+      const unverifiedToken = await signMockFirebaseJwt({
+        sub: 'fb_cf_unver',
+        email: 'educationrevolution90@gmail.com',
+        email_verified: false,
+      });
+      assert.equal(
+        (
+          await callCf(env, 'POST', '/api/auth/firebase-exchange', {
+            body: { idToken: unverifiedToken },
+          })
+        ).status,
+        403
+      );
+
+      const strangerToken = await signMockFirebaseJwt({
+        sub: 'fb_cf_stranger',
+        email: 'stranger@example.com',
+        email_verified: true,
+      });
+      assert.equal(
+        (
+          await callCf(env, 'POST', '/api/auth/firebase-exchange', {
+            body: { idToken: strangerToken, role: 'super_admin' },
+          })
+        ).status,
+        403
+      );
+
+      const suspendedToken = await signMockFirebaseJwt({
+        sub: 'fb_cf_suspended',
+        email: 'cfsuspended@eri.edu.in',
+        email_verified: true,
+      });
+      assert.equal(
+        (
+          await callCf(env, 'POST', '/api/auth/firebase-exchange', {
+            body: { idToken: suspendedToken },
+          })
+        ).status,
+        403
+      );
+
+      const superFbToken = await signMockFirebaseJwt({
+        sub: 'fb_cf_super',
+        email: 'educationrevolution90@gmail.com',
+        email_verified: true,
+        name: 'Chand Sir CF Super',
+      });
+      const fbExchangeOk = await callCf(env, 'POST', '/api/auth/firebase-exchange', {
+        body: { idToken: superFbToken },
+      });
+      assert.equal(fbExchangeOk.status, 200);
+      const fbCookie = fbExchangeOk.headers.get('set-cookie') || '';
+      assert.ok(fbCookie.includes('eri_session='));
+      assert.ok(fbCookie.includes('HttpOnly'));
+      const fbExchangeJson = (await fbExchangeOk.json()) as { token: string; user: { role: string } };
+      assert.equal(fbExchangeJson.user.role, 'super_admin');
+
+      // 8. Logout All Devices
+      const logoutAll = await callCf(env, 'POST', '/api/auth/logout-all', {
+        headers: { Authorization: `Bearer ${fbExchangeJson.token}` },
+      });
+      assert.equal(logoutAll.status, 200);
+      assert.equal(
+        (await callCf(env, 'GET', '/api/auth/session', { headers: { Authorization: `Bearer ${fbExchangeJson.token}` } })).status,
+        401
+      );
+
+      // Re-login and verify D1 login_history
+      const finalLogin = await callCf(env, 'POST', '/api/auth/login', {
+        body: { email: 'educationrevolution90@gmail.com', password: 'CfSuperReset#Password3', roleHint: 'admin' },
+      });
+      assert.equal(finalLogin.status, 200);
+      const finalToken = ((await finalLogin.json()) as { token: string }).token;
+
+      const histRes = await callCf(env, 'GET', '/api/admin/security/login-history?limit=100', {
+        headers: { Authorization: `Bearer ${finalToken}` },
+      });
+      assert.equal(histRes.status, 200);
+      const histRaw = await histRes.text();
+      assert.ok(!histRaw.includes('CfSuperReset#Password3'));
+      assert.ok(!histRaw.includes('CfEmergency#Password2'));
+      assert.ok(!histRaw.includes('cf_phase2_bootstrap_key_2026'));
+      assert.ok(!histRaw.includes('$pbkdf2-sha256$'));
+
+      const histJson = JSON.parse(histRaw) as {
+        history: Array<{ eventType: string; success: boolean; identifierMasked: string | null }>;
+        total: number;
+      };
+      assert.equal(histJson.total, histJson.history.length);
+      assert.ok(histJson.history.some((r) => r.success && r.eventType === 'LOGIN_SUCCESS'));
+      assert.ok(histJson.history.some((r) => !r.success && r.eventType === 'LOGIN_FAILED'));
+      assert.ok(histJson.history.some((r) => r.success && r.eventType === 'EMERGENCY_RECOVERY_SUCCESS'));
+      assert.ok(histJson.history.some((r) => !r.success && r.eventType === 'EMERGENCY_RECOVERY_FAILED'));
+      assert.ok(histJson.history.some((r) => r.eventType === 'FIREBASE_EXCHANGE_SUCCESS'));
+      assert.ok(histJson.history.some((r) => r.eventType === 'SESSION_REVOKED_ALL'));
     } finally {
       globalThis.fetch = origFetch;
     }

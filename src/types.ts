@@ -15,7 +15,7 @@ export type RouteId =
   | 'science-lab'
   | 'sim-player';
 
-export type UserRole = 'admin' | 'branch_manager' | 'teacher' | 'student' | 'international_student';
+export type UserRole = 'super_admin' | 'admin' | 'branch_manager' | 'teacher' | 'student' | 'international_student';
 export type CurriculumType = 'cbse' | 'icse' | 'igcse' | 'a_level';
 export type BranchId = 'sobhan' | 'allalpatti' | 'online-global';
 export type AccountStatus = 'active' | 'suspended';
@@ -74,6 +74,20 @@ export interface UserAccountProfile {
   authSource?: 'firebase' | 'eri_session';
   permissions?: string[];
   mustChangePassword?: boolean;
+}
+
+export interface LoginHistoryItem {
+  eventId: string;
+  uid: string | null;
+  identifierMasked: string | null;
+  role: string | null;
+  eventType: string;
+  method: string;
+  success: boolean;
+  ipAddress: string | null;
+  userAgent: string | null;
+  details: string | null;
+  createdAt: string;
 }
 
 export type FeatureKey = 'notes' | 'tests' | 'live' | 'labs' | 'videos' | 'recordings';

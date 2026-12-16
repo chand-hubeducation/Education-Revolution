@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useApp } from '../context/AppContext';
 import { IMAGES } from '../data/instituteCatalog';
 import { SafeImage } from '../components/SafeImage';
+import { isAdminOrManagerRole } from '../services/authService';
 import {
   bulkImportQuestionsApi,
   checkPracticeQuestionApi,
@@ -60,8 +61,7 @@ function formatSecondsMmSs(totalSec: number): string {
 export const OnlineExamination: React.FC = () => {
   const { navigate, currentUser, showToast } = useApp();
   const isStaff =
-    currentUser?.role === 'admin' ||
-    currentUser?.role === 'branch_manager' ||
+    isAdminOrManagerRole(currentUser?.role) ||
     currentUser?.role === 'teacher';
 
   const [activeTab, setActiveTab] = useState<ExamTab>('center');
@@ -646,7 +646,7 @@ export const OnlineExamination: React.FC = () => {
   const activeQuestion = activeSession?.questions[currentIdx];
 
   const handleBackToPortal = () => {
-    if (currentUser?.role === 'admin' || currentUser?.role === 'branch_manager') navigate('admin');
+    if (isAdminOrManagerRole(currentUser?.role)) navigate('admin');
     else if (currentUser?.role === 'teacher') navigate('teacher');
     else navigate('student');
   };

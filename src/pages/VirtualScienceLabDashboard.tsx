@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { IMAGES } from '../data/instituteCatalog';
 import { SafeImage } from '../components/SafeImage';
+import { isAdminOrManagerRole } from '../services/authService';
 import { SimulationCatalogItem, SimulationCatalogStats } from '../types';
 import { createSimulationApi, fetchSimulationsApi, updateSimulationApi } from '../services/apiService';
 
@@ -44,9 +45,8 @@ export const VirtualScienceLabDashboard: React.FC = () => {
   const [newDescription, setNewDescription] = useState('');
 
   const isStaff =
-    currentUser?.role === 'admin' ||
-    currentUser?.role === 'teacher' ||
-    currentUser?.role === 'branch_manager';
+    isAdminOrManagerRole(currentUser?.role) ||
+    currentUser?.role === 'teacher';
 
   const loadCatalog = async () => {
     if (!currentUser) return;

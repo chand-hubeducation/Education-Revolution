@@ -21,6 +21,18 @@ import {
 
 export const BOOTSTRAP_ADMIN_EMAIL = 'educationrevolution90@gmail.com';
 
+export function isSuperAdminRole(role?: string | null): boolean {
+  return role === 'super_admin';
+}
+
+export function isAnyAdminRole(role?: string | null): boolean {
+  return role === 'super_admin' || role === 'admin';
+}
+
+export function isAdminOrManagerRole(role?: string | null): boolean {
+  return role === 'super_admin' || role === 'admin' || role === 'branch_manager';
+}
+
 const PUBLIC_ROUTES: RouteId[] = ['home', 'login'];
 const ADMIN_ROUTES: RouteId[] = ['admin', 'admin-students', 'admin-fees'];
 const TEACHER_ROUTES: RouteId[] = ['teacher', 'teacher-analytics'];
@@ -47,12 +59,12 @@ export function canAccessRoute(route: RouteId, user: UserAccountProfile | null):
   }
 
   if (ADMIN_ROUTES.includes(route)) {
-    return user.role === 'admin' || user.role === 'branch_manager'
+    return isAdminOrManagerRole(user.role)
       ? { allowed: true }
       : { allowed: false, reason: 'forbidden' };
   }
   if (TEACHER_ROUTES.includes(route)) {
-    return user.role === 'teacher' || user.role === 'admin' || user.role === 'branch_manager'
+    return user.role === 'teacher' || isAdminOrManagerRole(user.role)
       ? { allowed: true }
       : { allowed: false, reason: 'forbidden' };
   }
@@ -60,7 +72,7 @@ export function canAccessRoute(route: RouteId, user: UserAccountProfile | null):
 }
 
 export function getDefaultRouteForUser(user: UserAccountProfile): RouteId {
-  if (user.role === 'admin' || user.role === 'branch_manager') return 'admin';
+  if (isAdminOrManagerRole(user.role)) return 'admin';
   if (user.role === 'teacher') return 'teacher';
   if (user.role === 'international_student') return 'international';
   return 'student';
@@ -75,11 +87,11 @@ export async function loadOrProvisionUserProfile(
   const isBootstrapAdmin = email.toLowerCase() === BOOTSTRAP_ADMIN_EMAIL && fbUser.emailVerified;
 
   // Check trusted role registries first
-  let resolvedRole: UserRole = isBootstrapAdmin ? 'admin' : 'student';
+  let resolvedRole: UserRole = isBootstrapAdmin ? 'super_admin' : 'student';
 
   try {
     if (isBootstrapAdmin) {
-      resolvedRole = 'admin';
+      resolvedRole = 'super_admin';
       const adminSnap = await getDoc(doc(db, 'admins', uid));
       if (!adminSnap.exists()) {
         await setDoc(doc(db, 'admins', uid), {
@@ -94,7 +106,14 @@ export async function loadOrProvisionUserProfile(
     } else if (fbUser.emailVerified) {
       const adminSnap = await getDoc(doc(db, 'admins', uid));
       if (adminSnap.exists() && adminSnap.data()?.active !== false) {
-        resolvedRole = adminSnap.data()?.branchScope === 'all' ? 'admin' : 'branch_manager';
+        const docRole = adminSnap.data()?.role;
+        if (docRole === 'super_admin') {
+          resolvedRole = 'super_admin';
+        } else if (docRole === 'admin' || adminSnap.data()?.branchScope === 'all') {
+          resolvedRole = 'admin';
+        } else {
+          resolvedRole = 'branch_manager';
+        }
       } else {
         const teacherSnap = await getDoc(doc(db, 'teachers', uid));
         if (teacherSnap.exists() && teacherSnap.data()?.active === true) {
@@ -120,7 +139,10 @@ export async function loadOrProvisionUserProfile(
   if (snap?.exists()) {
     const data = snap.data();
     const profileRole: UserRole =
-      resolvedRole === 'admin' || resolvedRole === 'branch_manager' || resolvedRole === 'teacher'
+      resolvedRole === 'super_admin' ||
+      resolvedRole === 'admin' ||
+      resolvedRole === 'branch_manager' ||
+      resolvedRole === 'teacher'
         ? resolvedRole
         : (data.role as UserRole) || 'student';
 
@@ -144,7 +166,9 @@ export async function loadOrProvisionUserProfile(
   const chosenCurriculum: CurriculumType = onboarding?.curriculum || 'cbse';
   const isIntl = chosenCurriculum === 'igcse' || chosenCurriculum === 'a_level';
   const initialRole: UserRole =
-    resolvedRole === 'admin'
+    resolvedRole === 'super_admin'
+      ? 'super_admin'
+      : resolvedRole === 'admin'
       ? 'admin'
       : resolvedRole === 'branch_manager'
       ? 'branch_manager'
@@ -154,6 +178,9 @@ export async function loadOrProvisionUserProfile(
       ? 'international_student'
       : 'student';
 
+  // Firestore users collection rule expects 'admin' rather than 'super_admin' while admins/{uid} holds role: 'super_admin'
+  const firestoreUserRole = initialRole === 'super_admin' ? 'admin' : initialRole;
+
   const branchId: BranchId =
     onboarding?.branchId || (isIntl ? 'online-global' : 'sobhan');
   const displayName = (fbUser.displayName || email.split('@')[0] || 'ERI Scholar').slice(0, 120);
@@ -161,7 +188,7 @@ export async function loadOrProvisionUserProfile(
   const newProfileDoc = {
     uid,
     displayName,
-    role: initialRole,
+    role: firestoreUserRole,
     curriculum: chosenCurriculum,
     branchId,
     batchId: isIntl ? 'IGCSE-Global' : 'Batch-2026',
@@ -222,6 +249,24 @@ export async function loginWithGoogle(onboarding?: {
   branchId?: BranchId;
 }): Promise<UserAccountProfile> {
   const cred = await signInWithPopup(auth, googleProvider);
+  if (cred.user.emailVerified) {
+    try {
+      const idToken = await cred.user.getIdToken();
+      const { exchangeFirebaseSessionApi } = await import('./apiService');
+      const exchanged = await exchangeFirebaseSessionApi({ idToken, rememberMe: true });
+      return {
+        ...exchanged.user,
+        emailVerified: cred.user.emailVerified,
+        authSource: 'eri_session',
+      };
+    } catch (err) {
+      const status = (err as { status?: number })?.status;
+      if (status === 401 || status === 403) {
+        throw err;
+      }
+      // Fallback to Firestore profile resolution only if backend exchange endpoint is unreachable
+    }
+  }
   return loadOrProvisionUserProfile(cred.user, onboarding);
 }
 

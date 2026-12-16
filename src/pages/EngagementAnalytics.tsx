@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { IMAGES } from '../data/instituteCatalog';
 import { SafeImage } from '../components/SafeImage';
+import { isAdminOrManagerRole } from '../services/authService';
 import { AnalyticsOverviewPayload, BranchId } from '../types';
 import { createAnnouncementV2Api, fetchAnalyticsOverviewApi } from '../services/apiService';
 import { downloadCsvFile } from '../utils/csvExport';
@@ -13,7 +14,8 @@ function isoDaysAgo(days: number): string {
 export const EngagementAnalytics: React.FC = () => {
   const { currentUser, navigate, showToast } = useApp();
   const isRestrictedManager =
-    currentUser?.role === 'branch_manager' && currentUser?.branchScope !== 'all';
+    (currentUser?.role === 'branch_manager' || currentUser?.role === 'admin') &&
+    currentUser?.branchScope !== 'all';
   const defaultBranch = isRestrictedManager ? currentUser?.branchId || 'sobhan' : 'all';
 
   const [fromDate, setFromDate] = useState<string>(() => isoDaysAgo(30));
@@ -154,7 +156,7 @@ export const EngagementAnalytics: React.FC = () => {
   };
 
   const backTarget =
-    currentUser?.role === 'admin' || currentUser?.role === 'branch_manager' ? 'admin' : 'teacher';
+    isAdminOrManagerRole(currentUser?.role) ? 'admin' : 'teacher';
 
   return (
     <div className="min-h-screen bg-light-background text-light-on-background">

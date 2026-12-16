@@ -20,7 +20,7 @@ import { SIMULATIONS_BY_ID, VIRTUAL_LAB_56_SIMULATIONS } from '../shared/simulat
 import { findTimetableConflict, TimetableCandidate } from '../shared/timetableUtils';
 import { AnalyticsDateWindow } from '../shared/analyticsUtils';
 
-export type ServerRole = 'admin' | 'branch_manager' | 'teacher' | 'student' | 'international_student';
+export type ServerRole = 'super_admin' | 'admin' | 'branch_manager' | 'teacher' | 'student' | 'international_student';
 export type ServerBranchId = 'sobhan' | 'allalpatti' | 'online-global';
 export type ServerBranchScope = 'all' | ServerBranchId | 'none';
 export type AdmissionStatusValue =
@@ -95,6 +95,20 @@ export interface PasswordResetRequestRow {
   consumed_at: string | null;
   created_at: string;
   updated_at: string;
+}
+
+export interface LoginHistoryRow {
+  event_id: string;
+  uid: string | null;
+  identifier_masked: string | null;
+  role: string | null;
+  event_type: string;
+  method: string;
+  success: number;
+  ip_address: string | null;
+  user_agent: string | null;
+  details: string | null;
+  created_at: string;
 }
 
 export interface NotificationRow {
@@ -1101,6 +1115,23 @@ export class EriServerStore {
         created_at TEXT NOT NULL
       );
 
+      CREATE TABLE IF NOT EXISTS login_history (
+        event_id TEXT PRIMARY KEY,
+        uid TEXT,
+        identifier_masked TEXT,
+        role TEXT,
+        event_type TEXT NOT NULL,
+        method TEXT NOT NULL,
+        success INTEGER NOT NULL,
+        ip_address TEXT,
+        user_agent TEXT,
+        details TEXT,
+        created_at TEXT NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_login_history_created ON login_history(created_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_login_history_uid ON login_history(uid, created_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_login_history_role ON login_history(role, created_at DESC);
       CREATE INDEX IF NOT EXISTS idx_access_grants_uid ON access_grants(user_uid, status);
       CREATE INDEX IF NOT EXISTS idx_pwr_target_uid ON password_reset_requests(target_uid);
       CREATE INDEX IF NOT EXISTS idx_pwr_status ON password_reset_requests(status);
@@ -1202,6 +1233,9 @@ export class EriServerStore {
         ON otp_challenges(phone_e164, purpose, created_at DESC);
       CREATE INDEX IF NOT EXISTS idx_otp_token
         ON otp_challenges(verification_token);
+      UPDATE auth_accounts
+        SET role = 'super_admin', permissions_json = '["*"]'
+        WHERE uid = 'admin_super_7319785754' AND role = 'admin';
     `);
   }
 
@@ -2391,7 +2425,7 @@ export class EriServerStore {
 
   hasInitializedAdmin(primaryAdminE164: string): boolean {
     const row = this.db
-      .prepare("SELECT uid FROM auth_accounts WHERE role = 'admin' AND phone_e164 = ? AND password_hash IS NOT NULL")
+      .prepare("SELECT uid FROM auth_accounts WHERE role IN ('super_admin', 'admin') AND phone_e164 = ? AND password_hash IS NOT NULL")
       .get(primaryAdminE164);
     return Boolean(row);
   }
@@ -2421,6 +2455,73 @@ export class EriServerStore {
         this.nowIso()
       );
     return logId;
+  }
+
+  recordLoginHistory(params: {
+    uid?: string | null;
+    identifierMasked?: string | null;
+    role?: string | null;
+    eventType: string;
+    method: string;
+    success: boolean;
+    ipAddress?: string | null;
+    userAgent?: string | null;
+    details?: string | null;
+  }): string {
+    const eventId = this.generateId('lhist');
+    this.db
+      .prepare(
+        `INSERT INTO login_history (
+          event_id, uid, identifier_masked, role, event_type, method, success,
+          ip_address, user_agent, details, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        eventId,
+        params.uid ?? null,
+        params.identifierMasked ? String(params.identifierMasked).slice(0, 120) : null,
+        params.role ?? null,
+        String(params.eventType || 'LOGIN').slice(0, 64),
+        String(params.method || 'password').slice(0, 48),
+        params.success ? 1 : 0,
+        params.ipAddress ? String(params.ipAddress).slice(0, 128) : null,
+        params.userAgent ? String(params.userAgent).slice(0, 240) : null,
+        params.details ? String(params.details).slice(0, 300) : null,
+        this.nowIso()
+      );
+    return eventId;
+  }
+
+  listLoginHistory(filters?: { limit?: number; role?: string; success?: 'all' | 'true' | 'false' }) {
+    const limit = Math.max(1, Math.min(250, Math.round(Number(filters?.limit || 100))));
+    const conds: string[] = [];
+    const args: Array<string | number> = [];
+    if (filters?.role && filters.role !== 'all') {
+      conds.push('role = ?');
+      args.push(filters.role);
+    }
+    if (filters?.success === 'true') {
+      conds.push('success = 1');
+    } else if (filters?.success === 'false') {
+      conds.push('success = 0');
+    }
+    const whereClause = conds.length ? `WHERE ${conds.join(' AND ')}` : '';
+    const rows = this.db
+      .prepare(`SELECT * FROM login_history ${whereClause} ORDER BY created_at DESC LIMIT ?`)
+      .all(...args, limit) as unknown as LoginHistoryRow[];
+    return rows.map((r) => ({
+      eventId: r.event_id,
+      uid: r.uid,
+      identifierMasked: r.identifier_masked,
+      role: r.role,
+      eventType: r.event_type,
+      method: r.method,
+      success: Number(r.success) === 1,
+      ipAddress: r.ip_address,
+      userAgent: r.user_agent,
+      details: r.details,
+      createdAt: r.created_at,
+    }));
   }
 
   createNotificationIdempotent(input: {
@@ -2682,7 +2783,8 @@ export class EriServerStore {
     role: string,
     branchScope?: ServerBranchScope
   ) {
-    const scope: ServerBranchScope = role === 'admin' || branchScope === 'all' ? 'all' : branchId;
+    const scope: ServerBranchScope =
+      role === 'super_admin' || role === 'admin' || branchScope === 'all' ? 'all' : branchId;
     const allStudents = this.listStudents(scope, false);
     const allBatches = this.listBatches(scope, false);
     if (role !== 'teacher') {
@@ -3707,12 +3809,12 @@ export class EriServerStore {
   listStaff(branchScope: ServerBranchScope): AuthAccountRow[] {
     if (branchScope === 'all') {
       return this.db
-        .prepare("SELECT * FROM auth_accounts WHERE role IN ('teacher', 'branch_manager') ORDER BY created_at DESC LIMIT 200")
+        .prepare("SELECT * FROM auth_accounts WHERE role IN ('admin', 'branch_manager', 'teacher') ORDER BY created_at DESC LIMIT 200")
         .all() as unknown as AuthAccountRow[];
     }
     return this.db
       .prepare(
-        "SELECT * FROM auth_accounts WHERE role IN ('teacher', 'branch_manager') AND branch_id = ? ORDER BY created_at DESC LIMIT 200"
+        "SELECT * FROM auth_accounts WHERE role IN ('admin', 'branch_manager', 'teacher') AND branch_id = ? ORDER BY created_at DESC LIMIT 200"
       )
       .all(branchScope) as unknown as AuthAccountRow[];
   }
@@ -4156,7 +4258,8 @@ export class EriServerStore {
 
   getTeacherDashboard(teacherUid: string, branchId: ServerBranchId, role: string, branchScope?: ServerBranchScope) {
     const acc = this.getAccountByUid(teacherUid);
-    const scope: ServerBranchScope = role === 'admin' || branchScope === 'all' ? 'all' : branchId;
+    const scope: ServerBranchScope =
+      role === 'super_admin' || role === 'admin' || branchScope === 'all' ? 'all' : branchId;
     const { students: studentsRaw, batches } = this.listTeacherScopedStudents(teacherUid, branchId, role, branchScope);
 
     // Strictly zero financial columns & zero credential hashes
@@ -5288,8 +5391,9 @@ export class EriServerStore {
     mode?: string;
     subject?: string;
   }) {
-    const isStaff = ctx.role === 'admin' || ctx.role === 'branch_manager' || ctx.role === 'teacher';
-    const scope = ctx.role === 'admin' || ctx.branchScope === 'all' ? 'all' : ctx.branchId;
+    const isStaff =
+      ctx.role === 'super_admin' || ctx.role === 'admin' || ctx.role === 'branch_manager' || ctx.role === 'teacher';
+    const scope = ctx.role === 'super_admin' || ctx.role === 'admin' || ctx.branchScope === 'all' ? 'all' : ctx.branchId;
 
     const conds = ['COALESCE(archived, 0) = 0'];
     const args: string[] = [];
@@ -5529,7 +5633,11 @@ export class EriServerStore {
       throw Object.assign(new Error('Exam not found.'), { statusCode: 404 });
     }
     const exam = this.mapExamRow(examRow);
-    const isStaff = userCtx.role === 'admin' || userCtx.role === 'branch_manager' || userCtx.role === 'teacher';
+    const isStaff =
+      userCtx.role === 'super_admin' ||
+      userCtx.role === 'admin' ||
+      userCtx.role === 'branch_manager' ||
+      userCtx.role === 'teacher';
     if (!isStaff) {
       if (exam.publishStatus !== 'published') {
         throw Object.assign(new Error('This exam is currently in draft mode.'), { statusCode: 403 });
@@ -5624,7 +5732,7 @@ export class EriServerStore {
     if (!attemptRow) {
       throw Object.assign(new Error('Exam attempt not found.'), { statusCode: 404 });
     }
-    const isStaff = userCtx.role === 'admin' || userCtx.role === 'teacher';
+    const isStaff = userCtx.role === 'super_admin' || userCtx.role === 'admin' || userCtx.role === 'teacher';
     if (!isStaff && String(attemptRow.student_uid) !== userCtx.uid) {
       throw Object.assign(new Error('Access denied to this exam attempt.'), { statusCode: 403 });
     }
@@ -5701,7 +5809,11 @@ export class EriServerStore {
     if (!attemptRow) {
       throw Object.assign(new Error('Exam attempt not found.'), { statusCode: 404 });
     }
-    const isStaff = userCtx.role === 'admin' || userCtx.role === 'branch_manager' || userCtx.role === 'teacher';
+    const isStaff =
+      userCtx.role === 'super_admin' ||
+      userCtx.role === 'admin' ||
+      userCtx.role === 'branch_manager' ||
+      userCtx.role === 'teacher';
     if (!isStaff && String(attemptRow.student_uid) !== userCtx.uid) {
       throw Object.assign(new Error('Unauthorized attempt submission.'), { statusCode: 403 });
     }
@@ -5832,7 +5944,11 @@ export class EriServerStore {
     userCtx: { uid: string; role: ServerRole; branchId: ServerBranchId; branchScope: ServerBranchScope },
     filters?: { examId?: string; studentUid?: string; evaluationStatus?: string }
   ) {
-    const isStaff = userCtx.role === 'admin' || userCtx.role === 'branch_manager' || userCtx.role === 'teacher';
+    const isStaff =
+      userCtx.role === 'super_admin' ||
+      userCtx.role === 'admin' ||
+      userCtx.role === 'branch_manager' ||
+      userCtx.role === 'teacher';
     const conds: string[] = [];
     const args: string[] = [];
 
@@ -5840,7 +5956,10 @@ export class EriServerStore {
       conds.push('a.student_uid = ?');
       args.push(userCtx.uid);
     } else {
-      const scope = userCtx.role === 'admin' || userCtx.branchScope === 'all' ? 'all' : userCtx.branchId;
+      const scope =
+        userCtx.role === 'super_admin' || userCtx.role === 'admin' || userCtx.branchScope === 'all'
+          ? 'all'
+          : userCtx.branchId;
       if (scope !== 'all') {
         conds.push('a.branch_id = ?');
         args.push(scope);
@@ -5888,11 +6007,21 @@ export class EriServerStore {
       .get(attemptId) as Record<string, unknown> | undefined;
     if (!row) return null;
 
-    const isStaff = userCtx.role === 'admin' || userCtx.role === 'branch_manager' || userCtx.role === 'teacher';
+    const isStaff =
+      userCtx.role === 'super_admin' ||
+      userCtx.role === 'admin' ||
+      userCtx.role === 'branch_manager' ||
+      userCtx.role === 'teacher';
     if (!isStaff && String(row.student_uid) !== userCtx.uid) {
       throw Object.assign(new Error('Access denied to exam attempt review.'), { statusCode: 403 });
     }
-    if (isStaff && userCtx.role !== 'admin' && userCtx.branchScope !== 'all' && String(row.branch_id) !== userCtx.branchId) {
+    if (
+      isStaff &&
+      userCtx.role !== 'super_admin' &&
+      userCtx.role !== 'admin' &&
+      userCtx.branchScope !== 'all' &&
+      String(row.branch_id) !== userCtx.branchId
+    ) {
       throw Object.assign(new Error('Cross-branch exam attempt access denied.'), { statusCode: 403 });
     }
 
@@ -5934,7 +6063,10 @@ export class EriServerStore {
     if (!row) {
       throw Object.assign(new Error('Exam attempt not found.'), { statusCode: 404 });
     }
-    const scope = graderCtx.role === 'admin' || graderCtx.branchScope === 'all' ? 'all' : graderCtx.branchId;
+    const scope =
+      graderCtx.role === 'super_admin' || graderCtx.role === 'admin' || graderCtx.branchScope === 'all'
+        ? 'all'
+        : graderCtx.branchId;
     if (scope !== 'all' && String(row.branch_id) !== scope) {
       throw Object.assign(new Error('Cross-branch exam grading denied.'), { statusCode: 403 });
     }
@@ -6074,13 +6206,14 @@ export class EriServerStore {
     ctx: { role: ServerRole; branchId: ServerBranchId; branchScope: ServerBranchScope },
     filters?: { status?: string; subject?: string }
   ) {
-    const isStaff = ctx.role === 'admin' || ctx.role === 'branch_manager' || ctx.role === 'teacher';
+    const isStaff =
+      ctx.role === 'super_admin' || ctx.role === 'admin' || ctx.role === 'branch_manager' || ctx.role === 'teacher';
     const conds: string[] = [];
     const args: string[] = [];
     if (!isStaff) {
       conds.push('published = 1');
     }
-    const scope = ctx.role === 'admin' || ctx.branchScope === 'all' ? 'all' : ctx.branchId;
+    const scope = ctx.role === 'super_admin' || ctx.role === 'admin' || ctx.branchScope === 'all' ? 'all' : ctx.branchId;
     if (scope !== 'all') {
       conds.push("(branch_id = 'all' OR branch_id = ?)");
       args.push(scope);
@@ -6423,7 +6556,7 @@ export class EriServerStore {
   ) {
     const conds = ['active = 1'];
     const args: string[] = [];
-    const scope = ctx.role === 'admin' || ctx.branchScope === 'all' ? 'all' : ctx.branchId;
+    const scope = ctx.role === 'super_admin' || ctx.role === 'admin' || ctx.branchScope === 'all' ? 'all' : ctx.branchId;
     if (scope !== 'all') {
       conds.push("(branch_id = 'all' OR branch_id = ?)");
       args.push(scope);
@@ -6611,13 +6744,14 @@ export class EriServerStore {
     ctx: { uid?: string; role: ServerRole; branchId: ServerBranchId; branchScope: ServerBranchScope },
     filters?: { classLevel?: string; subject?: string; chapter?: string; topic?: string; materialType?: string; search?: string }
   ) {
-    const isStaff = ctx.role === 'admin' || ctx.role === 'branch_manager' || ctx.role === 'teacher';
+    const isStaff =
+      ctx.role === 'super_admin' || ctx.role === 'admin' || ctx.role === 'branch_manager' || ctx.role === 'teacher';
     const conds = ['COALESCE(archived, 0) = 0'];
     const args: string[] = [];
     if (!isStaff) {
       conds.push("publish_status = 'published'");
     }
-    const scope = ctx.role === 'admin' || ctx.branchScope === 'all' ? 'all' : ctx.branchId;
+    const scope = ctx.role === 'super_admin' || ctx.role === 'admin' || ctx.branchScope === 'all' ? 'all' : ctx.branchId;
     if (scope !== 'all') {
       conds.push("(branch_id = 'all' OR branch_id = ?)");
       args.push(scope);
@@ -6822,13 +6956,20 @@ export class EriServerStore {
     userCtx: { uid: string; role: ServerRole; branchId: ServerBranchId; branchScope: ServerBranchScope },
     filters?: { classLevel?: string; subject?: string; chapter?: string; topic?: string; board?: string; search?: string }
   ) {
-    const isStaff = userCtx.role === 'admin' || userCtx.role === 'branch_manager' || userCtx.role === 'teacher';
+    const isStaff =
+      userCtx.role === 'super_admin' ||
+      userCtx.role === 'admin' ||
+      userCtx.role === 'branch_manager' ||
+      userCtx.role === 'teacher';
     const conds = ['COALESCE(archived, 0) = 0'];
     const args: string[] = [];
     if (!isStaff) {
       conds.push("publish_status = 'published'");
     }
-    const scope = userCtx.role === 'admin' || userCtx.branchScope === 'all' ? 'all' : userCtx.branchId;
+    const scope =
+      userCtx.role === 'super_admin' || userCtx.role === 'admin' || userCtx.branchScope === 'all'
+        ? 'all'
+        : userCtx.branchId;
     if (scope !== 'all') {
       conds.push("(branch_id = 'all' OR branch_id = ?)");
       args.push(scope);
@@ -7077,13 +7218,20 @@ export class EriServerStore {
     userCtx: { uid: string; role: ServerRole; branchId: ServerBranchId; branchScope: ServerBranchScope },
     filters?: { subject?: string; batchId?: string }
   ) {
-    const isStaff = userCtx.role === 'admin' || userCtx.role === 'branch_manager' || userCtx.role === 'teacher';
+    const isStaff =
+      userCtx.role === 'super_admin' ||
+      userCtx.role === 'admin' ||
+      userCtx.role === 'branch_manager' ||
+      userCtx.role === 'teacher';
     const conds = ['COALESCE(archived, 0) = 0'];
     const args: string[] = [];
     if (!isStaff) {
       conds.push("publish_status = 'published'");
     }
-    const scope = userCtx.role === 'admin' || userCtx.branchScope === 'all' ? 'all' : userCtx.branchId;
+    const scope =
+      userCtx.role === 'super_admin' || userCtx.role === 'admin' || userCtx.branchScope === 'all'
+        ? 'all'
+        : userCtx.branchId;
     if (scope !== 'all') {
       conds.push("(branch_id = 'all' OR branch_id = ?)");
       args.push(scope);
@@ -7190,7 +7338,11 @@ export class EriServerStore {
     assignmentId: string,
     userCtx: { uid: string; role: ServerRole }
   ) {
-    const isStaff = userCtx.role === 'admin' || userCtx.role === 'branch_manager' || userCtx.role === 'teacher';
+    const isStaff =
+      userCtx.role === 'super_admin' ||
+      userCtx.role === 'admin' ||
+      userCtx.role === 'branch_manager' ||
+      userCtx.role === 'teacher';
     const rows = isStaff
       ? (this.db
           .prepare('SELECT * FROM assignment_submissions WHERE assignment_id = ? ORDER BY submitted_at DESC')
@@ -7419,7 +7571,8 @@ export class EriServerStore {
     filters?: { subject?: string; classRange?: string; board?: string; mode?: string; difficulty?: string; search?: string }
   ) {
     this.ensureSimulationsCatalogSynced();
-    const isStaff = ctx.role === 'admin' || ctx.role === 'branch_manager' || ctx.role === 'teacher';
+    const isStaff =
+      ctx.role === 'super_admin' || ctx.role === 'admin' || ctx.role === 'branch_manager' || ctx.role === 'teacher';
     const conds = ['COALESCE(archived, 0) = 0'];
     const args: string[] = [];
     if (!isStaff) {
@@ -7588,7 +7741,11 @@ export class EriServerStore {
     userCtx: { uid: string; role: ServerRole },
     simulationId?: string
   ) {
-    const isStaff = userCtx.role === 'admin' || userCtx.role === 'branch_manager' || userCtx.role === 'teacher';
+    const isStaff =
+      userCtx.role === 'super_admin' ||
+      userCtx.role === 'admin' ||
+      userCtx.role === 'branch_manager' ||
+      userCtx.role === 'teacher';
     const conds: string[] = [];
     const args: string[] = [];
     if (simulationId) {
@@ -7751,7 +7908,11 @@ export class EriServerStore {
     filters?: { includeScheduled?: boolean; category?: string; branchId?: string }
   ) {
     const now = this.nowIso();
-    const isStaff = viewer.role === 'admin' || viewer.role === 'branch_manager' || viewer.role === 'teacher';
+    const isStaff =
+      viewer.role === 'super_admin' ||
+      viewer.role === 'admin' ||
+      viewer.role === 'branch_manager' ||
+      viewer.role === 'teacher';
     const wantScheduled = isStaff && Boolean(filters?.includeScheduled);
 
     const conds: string[] = ['archived = 0'];
@@ -7816,13 +7977,17 @@ export class EriServerStore {
 
     for (const u of users) {
       if (u.uid === ann.authorUid) continue;
-      if (ann.branchId !== 'all' && u.branch_id !== ann.branchId && u.role !== 'admin') continue;
+      if (ann.branchId !== 'all' && u.branch_id !== ann.branchId && u.role !== 'super_admin' && u.role !== 'admin') continue;
       if (ann.audience === 'student' && u.role !== 'student' && u.role !== 'international_student') continue;
       if (ann.audience === 'teacher' && u.role !== 'teacher') continue;
 
       const notifId = this.generateId('notif_inapp');
       const linkRoute =
-        u.role === 'teacher' ? 'teacher' : u.role === 'admin' || u.role === 'branch_manager' ? 'admin' : 'student';
+        u.role === 'teacher'
+          ? 'teacher'
+          : u.role === 'super_admin' || u.role === 'admin' || u.role === 'branch_manager'
+          ? 'admin'
+          : 'student';
       insertNotif.run(
         notifId,
         u.uid,

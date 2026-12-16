@@ -3,6 +3,7 @@ import { useApp } from '../context/AppContext';
 import { IMAGES } from '../data/instituteCatalog';
 import { SafeImage } from '../components/SafeImage';
 import { ChangePasswordCard } from '../components/ChangePasswordCard';
+import { isAdminOrManagerRole } from '../services/authService';
 import {
   createAnnouncementV2Api,
   createAssignmentApi,
@@ -97,7 +98,7 @@ export const TeacherPortal: React.FC = () => {
   const [aiDrafts, setAiDrafts] = useState<Omit<QuestionBankItem, 'id' | 'source' | 'status'>[]>([]);
 
   const loadTeacherDashboard = useCallback(async () => {
-    if (!currentUser || (currentUser.role !== 'teacher' && currentUser.role !== 'admin' && currentUser.role !== 'branch_manager')) {
+    if (!currentUser || (currentUser.role !== 'teacher' && !isAdminOrManagerRole(currentUser.role))) {
       return;
     }
     setLoadingDash(true);
@@ -150,7 +151,7 @@ export const TeacherPortal: React.FC = () => {
 
   // Load saved attendance for (dateKey, selectedBatch)
   useEffect(() => {
-    if (!currentUser || (currentUser.role !== 'teacher' && currentUser.role !== 'admin' && currentUser.role !== 'branch_manager')) {
+    if (!currentUser || (currentUser.role !== 'teacher' && !isAdminOrManagerRole(currentUser.role))) {
       return;
     }
     let active = true;

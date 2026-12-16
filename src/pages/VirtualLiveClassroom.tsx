@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useApp } from '../context/AppContext';
 import { IMAGES } from '../data/instituteCatalog';
 import { SafeImage } from '../components/SafeImage';
+import { isAdminOrManagerRole } from '../services/authService';
 import {
   createLiveClassApi,
   deleteLiveClassApi,
@@ -114,8 +115,7 @@ export const VirtualLiveClassroom: React.FC = () => {
   const { navigate, currentUser, integrationStatus, authCapabilities, showToast } = useApp();
   const isStaff =
     currentUser?.role === 'teacher' ||
-    currentUser?.role === 'admin' ||
-    currentUser?.role === 'branch_manager';
+    isAdminOrManagerRole(currentUser?.role);
 
   const [livekitRoomState, setLivekitRoomState] = useState<'idle' | 'connecting' | 'connected'>('idle');
   const [livekitRoleLabel, setLivekitRoleLabel] = useState<string | null>(null);

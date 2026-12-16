@@ -3,6 +3,7 @@ import { useApp } from '../context/AppContext';
 import { IMAGES } from '../data/instituteCatalog';
 import { SafeImage } from './SafeImage';
 import { RouteId } from '../types';
+import { isSuperAdminRole } from '../services/authService';
 
 interface AdminLayoutProps {
   title: string;
@@ -18,9 +19,15 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({ title, subtitle, child
     setActiveBranch,
     currentUser,
     signOut,
+    logoutAllDevices,
     adminNotificationCounts,
   } = useApp();
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [confirmLogoutAll, setConfirmLogoutAll] = useState(false);
+  const [revokingAll, setRevokingAll] = useState(false);
+  const isBranchLocked =
+    currentUser?.role === 'branch_manager' ||
+    (currentUser?.role === 'admin' && currentUser?.branchScope !== 'all');
 
   const navItems: { id: RouteId; label: string; icon: string }[] = [
     { id: 'admin', label: 'Admin Dashboard', icon: 'dashboard' },
@@ -125,6 +132,14 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({ title, subtitle, child
             <span className="material-symbols-outlined text-sm">logout</span>
             <span>Sign Out</span>
           </button>
+          <button
+            type="button"
+            onClick={() => setConfirmLogoutAll(true)}
+            className="w-full min-h-[38px] px-3 rounded-lg border border-light-on-primary/20 text-[11px] font-label text-light-primary-container hover:bg-light-on-primary/10 hover:text-light-on-primary flex items-center justify-center gap-1.5 cursor-pointer"
+          >
+            <span className="material-symbols-outlined text-sm">devices_off</span>
+            <span>Logout All Devices</span>
+          </button>
         </div>
       </aside>
 
@@ -169,22 +184,22 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({ title, subtitle, child
             <select
               value={activeBranch}
               onChange={(e) => setActiveBranch(e.target.value)}
-              disabled={currentUser?.role === 'branch_manager'}
+              disabled={isBranchLocked}
               title={
-                currentUser?.role === 'branch_manager'
-                  ? `Branch Manager access scoped to ${currentUser.branchId}`
+                isBranchLocked
+                  ? `Access scoped to ${currentUser?.branchId}`
                   : 'Select active campus branch'
               }
               className="h-10 max-w-[170px] sm:max-w-none px-2.5 sm:px-3 rounded-lg border border-light-outline-variant bg-light-surface text-xs font-semibold text-light-primary disabled:opacity-75"
             >
-              {currentUser?.role !== 'branch_manager' && <option>All Branches (Sobhan + Allalpatti)</option>}
-              {(currentUser?.role !== 'branch_manager' || currentUser.branchId === 'sobhan') && (
+              {!isBranchLocked && <option>All Branches (Sobhan + Allalpatti)</option>}
+              {(!isBranchLocked || currentUser?.branchId === 'sobhan') && (
                 <option>Sobhan Branch (Deeh Tola)</option>
               )}
-              {(currentUser?.role !== 'branch_manager' || currentUser.branchId === 'allalpatti') && (
+              {(!isBranchLocked || currentUser?.branchId === 'allalpatti') && (
                 <option>Allalpatti Branch</option>
               )}
-              {(currentUser?.role !== 'branch_manager' || currentUser.branchId === 'online-global') && (
+              {(!isBranchLocked || currentUser?.branchId === 'online-global') && (
                 <option>Global Online Wing</option>
               )}
             </select>
@@ -198,9 +213,11 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({ title, subtitle, child
                   {currentUser?.displayName || 'ERI Administrator'}
                 </p>
                 <p className="text-[10px] text-light-on-surface-variant">
-                  {currentUser?.role === 'branch_manager'
-                    ? `Branch Manager (${currentUser.branchId})`
-                    : currentUser?.phoneNumber || currentUser?.email || 'Super Admin'}
+                  {isSuperAdminRole(currentUser?.role)
+                    ? `Super Admin (${currentUser?.phoneNumber || currentUser?.email || 'Root'})`
+                    : currentUser?.role === 'admin'
+                    ? `Admin (${currentUser?.branchScope === 'all' ? 'All Branches' : currentUser?.branchId})`
+                    : `Branch Manager (${currentUser?.branchId || 'scoped'})`}
                 </p>
               </div>
             </div>
@@ -209,6 +226,47 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({ title, subtitle, child
 
         <main className="p-4 sm:p-6 max-w-7xl w-full mx-auto space-y-6">{children}</main>
       </div>
+
+      {confirmLogoutAll && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-4"
+        >
+          <div className="w-full max-w-md rounded-2xl bg-light-surface-container-lowest p-5 space-y-4 shadow-xl border border-light-outline-variant/60">
+            <h3 className="font-display text-base text-light-primary">Logout All Devices?</h3>
+            <p className="text-xs text-light-on-surface-variant leading-relaxed">
+              This will revoke all active session tokens across all browsers and devices for your account, including this current session.
+            </p>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={revokingAll}
+                onClick={() => setConfirmLogoutAll(false)}
+                className="px-4 min-h-[38px] rounded-lg border border-light-outline-variant text-xs font-semibold text-light-primary cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={revokingAll}
+                onClick={async () => {
+                  setRevokingAll(true);
+                  try {
+                    await logoutAllDevices();
+                  } finally {
+                    setRevokingAll(false);
+                    setConfirmLogoutAll(false);
+                  }
+                }}
+                className="px-4 min-h-[38px] rounded-lg bg-light-error text-light-on-error text-xs font-semibold cursor-pointer disabled:opacity-60"
+              >
+                {revokingAll ? 'Revoking...' : 'Confirm Logout All'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

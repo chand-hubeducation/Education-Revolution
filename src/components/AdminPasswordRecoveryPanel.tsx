@@ -12,6 +12,7 @@ import {
   updateAdminTeacher,
 } from '../services/apiService';
 import { BranchId, PasswordResetRequestItem, TeacherAccountSummary } from '../types';
+import { isAdminOrManagerRole, isAnyAdminRole, isSuperAdminRole } from '../services/authService';
 
 const TEACHER_PERMISSION_OPTIONS: Array<{ id: string; label: string }> = [
   { id: 'view_assigned_students', label: 'View Branch Roster' },
@@ -113,14 +114,16 @@ export const AdminPasswordRecoveryPanel: React.FC = () => {
     ])
   );
 
-  const isSuperAdmin = currentUser?.role === 'admin';
-  const isAdminOrManager = currentUser?.role === 'admin' || currentUser?.role === 'branch_manager';
+  const isSuperAdmin = isSuperAdminRole(currentUser?.role);
+  const isAnyAdmin = isAnyAdminRole(currentUser?.role);
+  const isAdminOrManager = isAdminOrManagerRole(currentUser?.role);
   const [staffList, setStaffList] = useState<TeacherAccountSummary[]>([]);
-  const [sRole, setSRole] = useState<'branch_manager' | 'teacher'>('branch_manager');
+  const [sRole, setSRole] = useState<'admin' | 'branch_manager' | 'teacher'>('branch_manager');
   const [sFullName, setSFullName] = useState('');
   const [sEmail, setSEmail] = useState('');
   const [sPhone, setSPhone] = useState('');
   const [sBranch, setSBranch] = useState<BranchId>('sobhan');
+  const [sBranchScope, setSBranchScope] = useState<BranchId | 'all'>('sobhan');
   const [creatingStaff, setCreatingStaff] = useState(false);
 
   const loadData = async () => {
@@ -305,6 +308,7 @@ export const AdminPasswordRecoveryPanel: React.FC = () => {
         phoneNumber: cleanedPhone,
         countryCode: '+91',
         branchId: sBranch,
+        branchScope: sRole === 'admin' ? sBranchScope : sBranch,
       });
       setPreRegisteredNotice({
         title: `${sRole.replace('_', ' ')} Pre-Registered — ${res.staff.displayName}`,
@@ -615,7 +619,7 @@ export const AdminPasswordRecoveryPanel: React.FC = () => {
                 />
                 <select
                   value={tBranch}
-                  disabled={!isSuperAdmin}
+                  disabled={!isAnyAdmin}
                   onChange={(e) => setTBranch(e.target.value as BranchId)}
                   className="min-h-[38px] px-2 rounded-lg border border-light-outline-variant bg-light-surface-container-lowest disabled:opacity-75"
                 >
@@ -847,30 +851,52 @@ export const AdminPasswordRecoveryPanel: React.FC = () => {
           >
             <div>
               <h3 className="font-title text-sm font-bold text-light-primary">
-                Provision Branch Manager &amp; Scoped Staff
+                Provision Delegated Admin, Branch Manager &amp; Scoped Staff
               </h3>
               <p className="text-[11px] text-light-on-surface-variant">
-                Branch Managers can only view &amp; manage enquiries, admissions, students, and resets inside their assigned campus.
+                Super Admin only: provision delegated Admins (without root security/CMS controls), Branch Managers, or Faculty.
               </p>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <select
                 value={sRole}
-                onChange={(e) => setSRole(e.target.value as 'branch_manager' | 'teacher')}
+                onChange={(e) => {
+                  const next = e.target.value as 'admin' | 'branch_manager' | 'teacher';
+                  setSRole(next);
+                  setSBranchScope(next === 'admin' ? 'all' : sBranch);
+                }}
                 className="min-h-[38px] px-2.5 rounded-lg border border-light-outline-variant bg-light-surface-container-lowest font-semibold"
               >
+                <option value="admin">Delegated Admin</option>
                 <option value="branch_manager">Branch Manager</option>
                 <option value="teacher">Teacher / Faculty</option>
               </select>
               <select
                 value={sBranch}
-                onChange={(e) => setSBranch(e.target.value as BranchId)}
+                onChange={(e) => {
+                  const val = e.target.value as BranchId;
+                  setSBranch(val);
+                  if (sRole !== 'admin') setSBranchScope(val);
+                }}
                 className="min-h-[38px] px-2.5 rounded-lg border border-light-outline-variant bg-light-surface-container-lowest font-semibold"
               >
                 <option value="sobhan">Sobhan Campus (HQ)</option>
                 <option value="allalpatti">Allalpatti Campus</option>
                 <option value="online-global">Global Online Wing</option>
               </select>
+              {sRole === 'admin' && (
+                <select
+                  value={sBranchScope}
+                  onChange={(e) => setSBranchScope(e.target.value as BranchId | 'all')}
+                  aria-label="Delegated admin branch scope"
+                  className="sm:col-span-2 min-h-[38px] px-2.5 rounded-lg border border-light-outline-variant bg-light-surface-container-lowest font-semibold"
+                >
+                  <option value="all">Operational Scope: All Branches</option>
+                  <option value="sobhan">Operational Scope: Sobhan Only</option>
+                  <option value="allalpatti">Operational Scope: Allalpatti Only</option>
+                  <option value="online-global">Operational Scope: Global Online Only</option>
+                </select>
+              )}
               <input
                 type="text"
                 required
@@ -1056,7 +1082,7 @@ export const AdminPasswordRecoveryPanel: React.FC = () => {
                 <label className="block font-semibold mb-1">Branch</label>
                 <select
                   value={editTeacher.branchId}
-                  disabled={!isSuperAdmin}
+                  disabled={!isAnyAdmin}
                   onChange={(e) => setEditTeacher({ ...editTeacher, branchId: e.target.value as BranchId })}
                   className="w-full min-h-[38px] px-2 rounded-lg border border-light-outline-variant bg-light-surface"
                 >

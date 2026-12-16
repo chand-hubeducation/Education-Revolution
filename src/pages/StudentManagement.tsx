@@ -3,6 +3,7 @@ import { AdminLayout } from '../components/AdminLayout';
 import { useApp } from '../context/AppContext';
 import { IMAGES } from '../data/instituteCatalog';
 import { SafeImage } from '../components/SafeImage';
+import { isAnyAdminRole } from '../services/authService';
 import {
   approveAdminAdmission,
   convertAdminEnquiryApi,
@@ -65,9 +66,12 @@ export const StudentManagement: React.FC = () => {
     showToast,
   } = useApp();
 
-  const isSuperAdmin = currentUser?.role === 'admin';
+  const isSuperAdmin = isAnyAdminRole(currentUser?.role);
   const defaultBranchId: BranchId =
-    currentUser?.role === 'branch_manager' && currentUser.branchId ? currentUser.branchId : 'sobhan';
+    (currentUser?.role === 'branch_manager' || (currentUser?.role === 'admin' && currentUser?.branchScope !== 'all')) &&
+    currentUser.branchId
+      ? currentUser.branchId
+      : 'sobhan';
 
   const [activeTab, setActiveTab] = useState<ManagementTab>('directory');
   const [search, setSearch] = useState('');

@@ -26,7 +26,13 @@ export function resolveFeatureAccess(params: {
   const { featureKey, globalConfig, studentOverrides, grants = [], user } = params;
 
   // Admin & Teacher always have studio inspection access
-  if (user && (user.role === 'admin' || user.role === 'teacher')) {
+  if (
+    user &&
+    (user.role === 'super_admin' ||
+      user.role === 'admin' ||
+      user.role === 'branch_manager' ||
+      user.role === 'teacher')
+  ) {
     return {
       allowed: true,
       status: 'admin_granted',
