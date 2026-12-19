@@ -73,6 +73,28 @@ import {
 let inMemorySessionToken: string | null = null;
 let inMemoryCsrfToken: string | null = null;
 
+export type SessionReplacedListener = (message: string) => void;
+const sessionReplacedListeners = new Set<SessionReplacedListener>();
+
+export function onSessionReplaced(listener: SessionReplacedListener): () => void {
+  sessionReplacedListeners.add(listener);
+  return () => {
+    sessionReplacedListeners.delete(listener);
+  };
+}
+
+function notifySessionReplaced(message: string) {
+  inMemorySessionToken = null;
+  inMemoryCsrfToken = null;
+  sessionReplacedListeners.forEach((fn) => {
+    try {
+      fn(message);
+    } catch {
+      // ignore subscriber errors
+    }
+  });
+}
+
 export function setApiSessionToken(token: string | null) {
   inMemorySessionToken = token;
 }
@@ -177,7 +199,11 @@ async function apiJson<T>(url: string, init?: RequestInit & { authRequired?: boo
     }
   }
   if (!res.ok) {
-    const err = new Error(String(data.error || data.details || `Request failed (${res.status})`));
+    const errMsg = String(data.error || data.details || `Request failed (${res.status})`);
+    if (res.status === 401 && data.code === 'SESSION_REPLACED') {
+      notifySessionReplaced(errMsg || 'Session expired or replaced by a new device. Please sign in again.');
+    }
+    const err = new Error(errMsg);
     (err as Error & { status?: number; payload?: unknown }).status = res.status;
     (err as Error & { status?: number; payload?: unknown }).payload = data;
     throw err;
@@ -201,19 +227,36 @@ export async function fetchAuthCapabilities(): Promise<AuthCapabilities> {
   return apiJson<AuthCapabilities>('/api/auth/capabilities');
 }
 
-export async function fetchServerSession(): Promise<{ authenticated: boolean; user?: UserAccountProfile }> {
+export async function fetchServerSession(): Promise<{
+  authenticated: boolean;
+  user?: UserAccountProfile;
+  code?: string;
+  error?: string;
+}> {
   const res = await fetch('/api/auth/session', {
     credentials: 'include',
     headers: await getAuthHeaders(false),
   });
   const contentType = (res.headers.get('content-type') || '').toLowerCase();
-  if (!res.ok || !contentType.includes('application/json')) return { authenticated: false };
+  if (!contentType.includes('application/json')) return { authenticated: false };
   try {
     const parsed: unknown = await res.json();
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
       return { authenticated: false };
     }
-    return parsed as { authenticated: boolean; user?: UserAccountProfile };
+    const obj = parsed as {
+      authenticated?: boolean;
+      user?: UserAccountProfile;
+      code?: string;
+      error?: string;
+    };
+    if (!res.ok || !obj.authenticated) {
+      if (res.status === 401 && obj.code === 'SESSION_REPLACED') {
+        notifySessionReplaced(obj.error || 'Session expired or replaced by a new device. Please sign in again.');
+      }
+      return { authenticated: false, code: obj.code, error: obj.error };
+    }
+    return { authenticated: true, user: obj.user };
   } catch {
     return { authenticated: false };
   }

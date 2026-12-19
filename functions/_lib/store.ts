@@ -2475,6 +2475,42 @@ export class EriD1Store {
       .run();
   }
 
+  async rotateSessionTokenVersion(uid: string): Promise<number> {
+    const now = this.nowIso();
+    await this.db
+      .prepare(
+        `UPDATE auth_accounts
+         SET token_version = COALESCE(token_version, 1) + 1, updated_at = ?
+         WHERE uid = ?`
+      )
+      .bind(now, uid)
+      .run();
+    const row = await this.db
+      .prepare('SELECT token_version FROM auth_accounts WHERE uid = ?')
+      .bind(uid)
+      .first<{ token_version: number }>();
+    return Number(row?.token_version || 1);
+  }
+
+  async markEmailVerifiedFromFirebase(uid: string): Promise<void> {
+    const now = this.nowIso();
+    await this.db
+      .prepare(
+        `UPDATE auth_accounts
+         SET email_verified = 1,
+             activation_status = CASE WHEN activation_status = 'pending_activation' THEN 'active' ELSE activation_status END,
+             activated_at = COALESCE(activated_at, ?),
+             updated_at = ?
+         WHERE uid = ?`
+      )
+      .bind(now, now, uid)
+      .run();
+    await this.db
+      .prepare('UPDATE students SET email_verified = 1, updated_at = ? WHERE uid = ?')
+      .bind(now, uid)
+      .run();
+  }
+
   async upgradePasswordHash(uid: string, newArgonHash: string): Promise<void> {
     const now = this.nowIso();
     await this.db

@@ -28,34 +28,44 @@ import { SimulationPlayer3D } from './pages/SimulationPlayer3D';
 const ProtectedGate: React.FC<{
   reason: 'unauthenticated' | 'unverified_email' | 'suspended' | 'forbidden';
 }> = ({ reason }) => {
-  const { route, navigate, setIntendedRoute, setLoginInitialMode, currentUser, firebaseUser, setCurrentUser, signOut, showToast } =
-    useApp();
+  const {
+    route,
+    navigate,
+    setIntendedRoute,
+    setLoginInitialMode,
+    currentUser,
+    firebaseUser,
+    setCurrentUser,
+    signOut,
+    showToast,
+  } = useApp();
 
   const handleResendVerification = async () => {
     if (!firebaseUser) return;
     try {
-      const { sendEmailVerification } = await import('firebase/auth');
-      await sendEmailVerification(firebaseUser);
-      showToast('Verification email re-sent. Please check your inbox.');
+      const { resendFirebaseVerificationEmail } = await import('./services/authService');
+      await resendFirebaseVerificationEmail();
+      showToast('Verification email re-sent. Please check your inbox and spam folder.');
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Unable to send verification email.');
+      const { formatAuthError } = await import('./services/authService');
+      showToast(formatAuthError(err));
     }
   };
 
   const handleRefreshVerification = async () => {
     if (!firebaseUser) return;
     try {
-      await firebaseUser.reload();
-      if (firebaseUser.emailVerified) {
-        const { loadOrProvisionUserProfile } = await import('./services/authService');
-        const profile = await loadOrProvisionUserProfile(firebaseUser);
+      const { refreshFirebaseVerificationAndExchange, formatAuthError } = await import('./services/authService');
+      const profile = await refreshFirebaseVerificationAndExchange(true);
+      if (profile && profile.emailVerified) {
         setCurrentUser(profile);
         showToast('Email verified. Portal unlocked!');
       } else {
-        showToast('Email is still unverified. Click the link sent to your inbox first.');
+        showToast('Email is still unverified. Click the verification link in your inbox or spam folder first.');
       }
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Could not refresh verification status.');
+      const { formatAuthError } = await import('./services/authService');
+      showToast(formatAuthError(err));
     }
   };
 
@@ -86,7 +96,7 @@ const ProtectedGate: React.FC<{
           {reason === 'unauthenticated'
             ? 'Please sign in with your Education Revolution Institute account to access protected academic portals.'
             : reason === 'unverified_email'
-            ? `A verification link was sent to ${currentUser?.email || 'your email'}. Verify your email or complete mobile OTP verification to unlock academic workspaces.`
+            ? `A verification link was sent to ${currentUser?.email || 'your email'}. Open your inbox or spam folder, verify your email, and click "I Verified My Email" to unlock academic workspaces.`
             : reason === 'suspended'
             ? currentUser?.admissionStatus === 'Rejected'
               ? 'Your admission application was marked Rejected. Please contact the Sobhan or Allalpatti administration office.'

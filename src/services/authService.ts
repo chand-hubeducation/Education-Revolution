@@ -1,15 +1,19 @@
 import {
+  applyActionCode,
+  confirmPasswordReset,
   createUserWithEmailAndPassword,
   onAuthStateChanged,
   sendEmailVerification,
+  sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
   updateProfile,
   User,
+  verifyPasswordResetCode,
 } from 'firebase/auth';
 import { doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore';
-import { auth, db, googleProvider } from './firebase';
+import { applyFirebasePersistence, auth, db, googleProvider } from './firebase';
 import { handleFirestoreError, OperationType } from './firestoreErrorHandler';
 import {
   BranchId,
@@ -244,16 +248,27 @@ export function subscribeToAuth(callback: (user: User | null) => void) {
   return onAuthStateChanged(auth, callback);
 }
 
-export async function loginWithGoogle(onboarding?: {
-  curriculum?: CurriculumType;
-  branchId?: BranchId;
-}): Promise<UserAccountProfile> {
+function getFirebaseActionContinueUrl(): string {
+  if (typeof window !== 'undefined' && window.location?.origin) {
+    return `${window.location.origin}/login`;
+  }
+  return 'https://education-revolution-institute.web.app/login';
+}
+
+export async function loginWithGoogle(
+  onboarding?: {
+    curriculum?: CurriculumType;
+    branchId?: BranchId;
+  },
+  rememberMe = true
+): Promise<UserAccountProfile> {
+  await applyFirebasePersistence(rememberMe);
   const cred = await signInWithPopup(auth, googleProvider);
   if (cred.user.emailVerified) {
     try {
       const idToken = await cred.user.getIdToken();
       const { exchangeFirebaseSessionApi } = await import('./apiService');
-      const exchanged = await exchangeFirebaseSessionApi({ idToken, rememberMe: true });
+      const exchanged = await exchangeFirebaseSessionApi({ idToken, rememberMe });
       return {
         ...exchanged.user,
         emailVerified: cred.user.emailVerified,
@@ -270,8 +285,31 @@ export async function loginWithGoogle(onboarding?: {
   return loadOrProvisionUserProfile(cred.user, onboarding);
 }
 
-export async function loginWithEmail(email: string, password: string): Promise<UserAccountProfile> {
+export async function loginWithEmail(
+  email: string,
+  password: string,
+  rememberMe = true
+): Promise<UserAccountProfile> {
+  await applyFirebasePersistence(rememberMe);
   const cred = await signInWithEmailAndPassword(auth, email.trim(), password);
+  if (cred.user.emailVerified) {
+    try {
+      const idToken = await cred.user.getIdToken();
+      const { exchangeFirebaseSessionApi } = await import('./apiService');
+      const exchanged = await exchangeFirebaseSessionApi({ idToken, rememberMe });
+      return {
+        ...exchanged.user,
+        emailVerified: true,
+        authSource: 'eri_session',
+      };
+    } catch (err) {
+      const status = (err as { status?: number })?.status;
+      if (status === 401 || status === 403) {
+        throw err;
+      }
+      // Fallback to Firestore profile resolution only if backend exchange endpoint is unreachable
+    }
+  }
   return loadOrProvisionUserProfile(cred.user);
 }
 
@@ -281,14 +319,91 @@ export async function registerStudentWithEmail(params: {
   password: string;
   curriculum: CurriculumType;
   branchId: BranchId;
+  rememberMe?: boolean;
 }): Promise<UserAccountProfile> {
+  await applyFirebasePersistence(params.rememberMe !== false);
   const cred = await createUserWithEmailAndPassword(auth, params.email.trim(), params.password);
   await updateProfile(cred.user, { displayName: params.displayName.trim() });
-  await sendEmailVerification(cred.user);
+  await sendEmailVerification(cred.user, {
+    url: getFirebaseActionContinueUrl(),
+    handleCodeInApp: false,
+  });
   return loadOrProvisionUserProfile(cred.user, {
     curriculum: params.curriculum,
     branchId: params.branchId,
   });
+}
+
+export async function resendFirebaseVerificationEmail(): Promise<void> {
+  const user = auth.currentUser;
+  if (!user) {
+    throw new Error('Please sign in first to resend your verification email.');
+  }
+  await user.reload();
+  if (user.emailVerified) {
+    return;
+  }
+  await sendEmailVerification(user, {
+    url: getFirebaseActionContinueUrl(),
+    handleCodeInApp: false,
+  });
+}
+
+export async function refreshFirebaseVerificationAndExchange(rememberMe = true): Promise<UserAccountProfile | null> {
+  const user = auth.currentUser;
+  if (!user) return null;
+  await user.reload();
+  if (!user.emailVerified) {
+    return loadOrProvisionUserProfile(user);
+  }
+  try {
+    const idToken = await user.getIdToken(true);
+    const { exchangeFirebaseSessionApi } = await import('./apiService');
+    const exchanged = await exchangeFirebaseSessionApi({ idToken, rememberMe });
+    return {
+      ...exchanged.user,
+      emailVerified: true,
+      authSource: 'eri_session',
+    };
+  } catch (err) {
+    const status = (err as { status?: number })?.status;
+    if (status === 401 || status === 403) {
+      throw err;
+    }
+    return loadOrProvisionUserProfile(user);
+  }
+}
+
+export async function sendFirebasePasswordReset(email: string): Promise<void> {
+  const cleanEmail = email.trim();
+  if (!cleanEmail || !cleanEmail.includes('@')) {
+    throw new Error('Please enter a valid registered email address.');
+  }
+  try {
+    await sendPasswordResetEmail(auth, cleanEmail, {
+      url: getFirebaseActionContinueUrl(),
+      handleCodeInApp: false,
+    });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    // Avoid exposing account existence for user-not-found
+    if (msg.includes('auth/user-not-found')) {
+      return;
+    }
+    throw err;
+  }
+}
+
+export async function verifyFirebaseResetCode(oobCode: string): Promise<string> {
+  return verifyPasswordResetCode(auth, oobCode.trim());
+}
+
+export async function confirmFirebaseReset(oobCode: string, newPassword: string): Promise<void> {
+  await confirmPasswordReset(auth, oobCode.trim(), newPassword);
+}
+
+export async function applyFirebaseEmailAction(oobCode: string): Promise<void> {
+  await applyActionCode(auth, oobCode.trim());
 }
 
 export async function logoutSession(): Promise<void> {
@@ -297,23 +412,42 @@ export async function logoutSession(): Promise<void> {
 
 export function formatAuthError(error: unknown): string {
   const msg = error instanceof Error ? error.message : String(error);
+  const code = (error as { payload?: { code?: string }; code?: string })?.payload?.code || (error as { code?: string })?.code;
+  if (code === 'SESSION_REPLACED' || msg.includes('SESSION_REPLACED') || msg.includes('replaced by a new device')) {
+    return 'Session expired or replaced by a new device. Please sign in again.';
+  }
   if (msg.includes('auth/operation-not-allowed')) {
     return 'This Firebase Auth sign-in provider is not enabled yet in Firebase Console (Authentication → Sign-in method).';
   }
   if (msg.includes('auth/invalid-credential') || msg.includes('auth/wrong-password')) {
-    return 'Invalid email or password. Please verify your credentials or use Google Sign-In.';
+    return 'Invalid credentials. Please check your details and try again.';
+  }
+  if (msg.includes('auth/invalid-email')) {
+    return 'Please enter a valid email address.';
+  }
+  if (msg.includes('auth/user-disabled')) {
+    return 'This account has been suspended or disabled. Please contact institute administration.';
   }
   if (msg.includes('auth/user-not-found')) {
-    return 'No account found with this email. Register first or sign in with Google.';
+    return 'No matching account found. Please verify your registered credentials or contact administration.';
   }
   if (msg.includes('auth/email-already-in-use')) {
     return 'An account with this email already exists. Please sign in instead.';
+  }
+  if (msg.includes('auth/weak-password')) {
+    return 'Password is too weak. Use at least 8 characters with uppercase, lowercase, number, and symbol.';
+  }
+  if (msg.includes('auth/expired-action-code')) {
+    return 'This verification or password reset link has expired. Please request a new email link.';
+  }
+  if (msg.includes('auth/invalid-action-code')) {
+    return 'This verification or password reset link is invalid or has already been used. Please request a new link.';
   }
   if (msg.includes('auth/popup-closed-by-user')) {
     return 'Sign-in popup was closed before completing authentication.';
   }
   if (msg.includes('auth/too-many-requests')) {
-    return 'Too many attempts. Please wait a moment and try again.';
+    return 'Too many attempts. Please wait a few minutes and try again.';
   }
   return msg;
 }

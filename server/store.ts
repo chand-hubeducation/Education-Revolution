@@ -3508,6 +3508,38 @@ export class EriServerStore {
       .run(uid);
   }
 
+  rotateSessionTokenVersion(uid: string): number {
+    const now = this.nowIso();
+    this.db
+      .prepare(
+        `UPDATE auth_accounts
+         SET token_version = COALESCE(token_version, 1) + 1, updated_at = ?
+         WHERE uid = ?`
+      )
+      .run(now, uid);
+    const row = this.db
+      .prepare('SELECT token_version FROM auth_accounts WHERE uid = ?')
+      .get(uid) as { token_version: number } | undefined;
+    return Number(row?.token_version || 1);
+  }
+
+  markEmailVerifiedFromFirebase(uid: string) {
+    const now = this.nowIso();
+    this.db
+      .prepare(
+        `UPDATE auth_accounts
+         SET email_verified = 1,
+             activation_status = CASE WHEN activation_status = 'pending_activation' THEN 'active' ELSE activation_status END,
+             activated_at = COALESCE(activated_at, ?),
+             updated_at = ?
+         WHERE uid = ?`
+      )
+      .run(now, now, uid);
+    this.db
+      .prepare('UPDATE students SET email_verified = 1, updated_at = ? WHERE uid = ?')
+      .run(now, uid);
+  }
+
   upgradePasswordHash(uid: string, newArgonHash: string) {
     const now = this.nowIso();
     this.db

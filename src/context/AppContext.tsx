@@ -84,6 +84,8 @@ import {
   fetchServerSession,
   logoutAllDevicesApi,
   logoutServerSession,
+  onSessionReplaced,
+  setApiSessionToken,
   updateAdminFeatureFlagsApi,
   updateFeeLedgerEntryApi,
 } from '../services/apiService';
@@ -179,6 +181,8 @@ interface AppContextValue {
   publicEnquiries: PublicEnquiryRecord[];
   toast: string | null;
   showToast: (msg: string) => void;
+  sessionNotice: string | null;
+  clearSessionNotice: () => void;
 }
 
 function getCurrentAppRoute(): RouteId {
@@ -262,6 +266,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [examSessions, setExamSessions] = useState<ExamSessionRecord[]>([]);
   const [publicEnquiries, setPublicEnquiries] = useState<PublicEnquiryRecord[]>([]);
   const [toast, setToast] = useState<string | null>(null);
+  const [sessionNotice, setSessionNotice] = useState<string | null>(null);
 
   useEffect(() => {
     const syncRouteFromLocation = () => setRoute(getCurrentAppRoute());
@@ -596,6 +601,77 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       unsub();
     };
   }, []);
+
+  // Single-device session replacement listener + focus/visibility/interval verification
+  useEffect(() => {
+    let handlingReplacement = false;
+    const handleReplaced = async (message: string) => {
+      if (handlingReplacement) return;
+      handlingReplacement = true;
+      setApiSessionToken(null);
+      await logoutSession().catch(() => {});
+      clearClientSessionState();
+      const notice = message || 'Session expired or replaced by a new device. Please sign in again.';
+      setSessionNotice(notice);
+      showToast(notice);
+      navigate('login', { replace: true });
+      window.setTimeout(() => {
+        handlingReplacement = false;
+      }, 1500);
+    };
+
+    const unsubReplaced = onSessionReplaced((msg) => {
+      void handleReplaced(msg);
+    });
+
+    if (!currentUser || currentUser.authSource !== 'eri_session') {
+      return () => {
+        unsubReplaced();
+      };
+    }
+
+    let checkInFlight = false;
+    const verifyActiveSession = async () => {
+      if (checkInFlight) return;
+      checkInFlight = true;
+      try {
+        const res = await fetchServerSession();
+        if (!res.authenticated) {
+          const msg =
+            res.code === 'SESSION_REPLACED'
+              ? res.error || 'Session expired or replaced by a new device. Please sign in again.'
+              : 'Session expired. Please sign in again.';
+          await handleReplaced(msg);
+        }
+      } catch {
+        // Ignore transient network errors so offline hiccups don't forcefully log users out
+      } finally {
+        checkInFlight = false;
+      }
+    };
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void verifyActiveSession();
+      }
+    };
+    const handleFocus = () => {
+      void verifyActiveSession();
+    };
+
+    window.addEventListener('focus', handleFocus);
+    document.addEventListener('visibilitychange', handleVisibility);
+    const intervalId = window.setInterval(() => {
+      void verifyActiveSession();
+    }, 30000);
+
+    return () => {
+      unsubReplaced();
+      window.removeEventListener('focus', handleFocus);
+      document.removeEventListener('visibilitychange', handleVisibility);
+      window.clearInterval(intervalId);
+    };
+  }, [currentUser?.uid, currentUser?.authSource]);
 
   // Poll / load admin notifications, admission applications & server students when admin or branch_manager is signed in
   useEffect(() => {
@@ -1264,6 +1340,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         publicEnquiries,
         toast,
         showToast,
+        sessionNotice,
+        clearSessionNotice: () => setSessionNotice(null),
       }}
     >
       {children}

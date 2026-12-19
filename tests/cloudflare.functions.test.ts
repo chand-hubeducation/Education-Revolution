@@ -3042,11 +3042,18 @@ describe('Phase 3 — Cloudflare Worker D1 Student Auth, Unified Identifiers, Ac
       const dMob = (await lMobile.json()) as { token: string; user: { uid: string; studentId: string } };
       const dEmail = (await lEmail.json()) as { user: { uid: string } };
       const dSid = (await lSid.json()) as { user: { uid: string } };
-      const dRoll = (await lRoll.json()) as { user: { uid: string; studentId: string } };
+      const dRoll = (await lRoll.json()) as { token: string; user: { uid: string; studentId: string } };
       assert.equal(dEmail.user.uid, dMob.user.uid);
       assert.equal(dSid.user.uid, dMob.user.uid);
       assert.equal(dRoll.user.uid, dMob.user.uid);
       assert.equal(dRoll.user.studentId, 'ERI-CF-P301');
+
+      // Single-device enforcement: earlier login token dMob.token was superseded by later logins
+      const supersededRes = await callCf(env, 'GET', '/api/auth/session', {
+        headers: { Authorization: `Bearer ${dMob.token}` },
+      });
+      assert.equal(supersededRes.status, 401);
+      assert.equal(((await supersededRes.json()) as { code?: string }).code, 'SESSION_REPLACED');
 
       // Activate B via Email OTP, confirm ambiguous shared roll fails
       await activateCfAccountViaEmailOtp(env, () => capturedEmails, {
@@ -3078,7 +3085,7 @@ describe('Phase 3 — Cloudflare Worker D1 Student Auth, Unified Identifiers, Ac
       });
 
       const dashRes = await callCf(env, 'GET', '/api/student/dashboard', {
-        headers: { Authorization: `Bearer ${dMob.token}` },
+        headers: { Authorization: `Bearer ${dRoll.token}` },
       });
       assert.equal(dashRes.status, 200);
       const dashJson = (await dashRes.json()) as {
@@ -3102,7 +3109,7 @@ describe('Phase 3 — Cloudflare Worker D1 Student Auth, Unified Identifiers, Ac
         '/api/fees/ledger?studentId=ERI-CF-P302',
       ]) {
         assert.equal(
-          (await callCf(env, 'GET', pathCheck, { headers: { Authorization: `Bearer ${dMob.token}` } })).status,
+          (await callCf(env, 'GET', pathCheck, { headers: { Authorization: `Bearer ${dRoll.token}` } })).status,
           403
         );
       }
@@ -3110,7 +3117,7 @@ describe('Phase 3 — Cloudflare Worker D1 Student Auth, Unified Identifiers, Ac
         assert.equal(
           (
             await callCf(env, 'GET', `/api/fees/receipts/${encodeURIComponent(stuBCreated.receiptNo)}`, {
-              headers: { Authorization: `Bearer ${dMob.token}` },
+              headers: { Authorization: `Bearer ${dRoll.token}` },
             })
           ).status,
           403

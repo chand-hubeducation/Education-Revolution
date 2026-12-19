@@ -148,17 +148,23 @@ function buildSessionCookieHeaders(
   env: CloudflareEnv,
   token: string,
   csrfToken = generateCsrfToken(),
-  ttlSecondsOverride?: number
+  ttlSecondsOverride?: number | null
 ): { headers: string[]; csrfToken: string } {
   const url = new URL(req.url);
   const isHttps = url.protocol === 'https:' || req.headers.get('x-forwarded-proto') === 'https';
-  const ttlSec = ttlSecondsOverride ?? Math.max(1, Math.min(168, Number(env.SESSION_TTL_HOURS || 24))) * 3600;
+  const defaultTtl = Math.max(1, Math.min(168, Number(env.SESSION_TTL_HOURS || 24))) * 3600;
+  const maxAgePart =
+    ttlSecondsOverride === null
+      ? ''
+      : `; Max-Age=${
+          ttlSecondsOverride ? Math.max(3600, Math.min(7 * 24 * 3600, ttlSecondsOverride)) : defaultTtl
+        }`;
   const suffix = isHttps ? 'SameSite=None; Secure; Partitioned' : 'SameSite=Lax';
   return {
     csrfToken,
     headers: [
-      `eri_session=${encodeURIComponent(token)}; Path=/; HttpOnly; Max-Age=${ttlSec}; ${suffix}`,
-      `eri_csrf=${encodeURIComponent(csrfToken)}; Path=/; Max-Age=${ttlSec}; ${suffix}`,
+      `eri_session=${encodeURIComponent(token)}; Path=/; HttpOnly${maxAgePart}; ${suffix}`,
+      `eri_csrf=${encodeURIComponent(csrfToken)}; Path=/${maxAgePart}; ${suffix}`,
     ],
   };
 }
@@ -405,6 +411,7 @@ async function resolveRequestAuth(
 ): Promise<{
   ok: boolean;
   status: number;
+  code?: string;
   error?: string;
   ctx?: AuthenticatedContext;
   decoded?: VerifiedFirebaseToken;
@@ -447,7 +454,12 @@ async function resolveRequestAuth(
       return { ok: false, status: 401, error: 'Session account no longer exists.' };
     }
     if (account.token_version !== sessionPayload.tokenVersion) {
-      return { ok: false, status: 401, error: 'Session has been revoked or expired. Please sign in again.' };
+      return {
+        ok: false,
+        status: 401,
+        code: 'SESSION_REPLACED',
+        error: 'Session expired or replaced by a new device. Please sign in again.',
+      };
     }
     if (account.account_status === 'suspended' || account.admission_status === 'Inactive') {
       return { ok: false, status: 403, error: 'Account is suspended or inactive.' };
@@ -642,7 +654,10 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
     const requireAuth = async (): Promise<{ ctx: AuthenticatedContext } | Response> => {
       const resolved = await resolveRequestAuth(req, env, store);
       if (!resolved.ok || !resolved.ctx) {
-        return jsonResponse({ error: resolved.error || 'Unauthorized' }, resolved.status);
+        return jsonResponse(
+          { error: resolved.error || 'Unauthorized', ...(resolved.code ? { code: resolved.code } : {}) },
+          resolved.status
+        );
       }
       return { ctx: resolved.ctx };
     };
@@ -789,7 +804,10 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
     if (method === 'GET' && path === '/api/auth/session') {
       const resolved = await resolveRequestAuth(req, env, store);
       if (!resolved.ok || !resolved.ctx) {
-        return jsonResponse({ authenticated: false, error: resolved.error }, 401);
+        return jsonResponse(
+          { authenticated: false, error: resolved.error, ...(resolved.code ? { code: resolved.code } : {}) },
+          resolved.status || 401
+        );
       }
       const acc = store ? await store.getAccountByUid(resolved.ctx.uid) : null;
       return jsonResponse({
@@ -887,7 +905,9 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
       const dbStore = await requireDb();
       const ipAddress = getClientIp(req);
       const userAgent = getUserAgent(req);
-      const body = await readJsonBody<{ idToken?: string }>(req).catch(() => ({} as { idToken?: string }));
+      const body = await readJsonBody<{ idToken?: string; rememberMe?: boolean }>(req).catch(
+        () => ({} as { idToken?: string; rememberMe?: boolean })
+      );
       const authHeader = req.headers.get('authorization') || '';
       const bodyToken = typeof body.idToken === 'string' ? body.idToken.trim() : '';
       const bearerToken = authHeader.startsWith('Bearer ') ? authHeader.slice('Bearer '.length).trim() : '';
@@ -997,18 +1017,29 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
           ? existingAcc.branch_scope
           : 'none';
 
+      const shouldRemember = body.rememberMe !== false;
+      if (!existingAcc.email_verified || existingAcc.activation_status === 'pending_activation') {
+        await dbStore.markEmailVerifiedFromFirebase(existingAcc.uid);
+      }
       await dbStore.clearFailedLogins(existingAcc.uid);
-      const token = await signSessionToken(env, {
-        uid: existingAcc.uid,
-        role: resolvedRole,
-        branchId: existingAcc.branch_id,
-        branchScope: effectiveScope,
-        tokenVersion: existingAcc.token_version,
-      });
-      const cookies = buildSessionCookieHeaders(req, env, token);
+      const newTokenVersion = await dbStore.rotateSessionTokenVersion(existingAcc.uid);
+      const freshAcc = (await dbStore.getAccountByUid(existingAcc.uid)) || existingAcc;
+      const ttlSeconds = shouldRemember ? 7 * 24 * 3600 : null;
+      const token = await signSessionToken(
+        env,
+        {
+          uid: freshAcc.uid,
+          role: resolvedRole,
+          branchId: freshAcc.branch_id,
+          branchScope: effectiveScope,
+          tokenVersion: newTokenVersion,
+        },
+        ttlSeconds ?? undefined
+      );
+      const cookies = buildSessionCookieHeaders(req, env, token, undefined, ttlSeconds);
 
       await dbStore.recordLoginHistory({
-        uid: existingAcc.uid,
+        uid: freshAcc.uid,
         identifierMasked: maskIdentifierForLog(cleanEmail),
         role: resolvedRole,
         eventType: 'FIREBASE_EXCHANGE_SUCCESS',
@@ -1016,18 +1047,18 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
         success: true,
         ipAddress,
         userAgent,
-        details: 'Exchanged verified Firebase ID token for signed ERI session cookie.',
+        details: 'Exchanged verified Firebase ID token for signed single-device ERI session cookie.',
       });
       await dbStore.writeAuditLog({
-        actorUid: existingAcc.uid,
+        actorUid: freshAcc.uid,
         actorRole: resolvedRole,
         action: 'FIREBASE_SESSION_EXCHANGED',
-        targetPath: `users/${existingAcc.uid}`,
-        branchId: existingAcc.branch_id,
-        details: `Verified Google/Firebase session synced for ${maskEmailAddress(cleanEmail)}.`,
+        targetPath: `users/${freshAcc.uid}`,
+        branchId: freshAcc.branch_id,
+        details: `Verified Firebase session synced for ${maskEmailAddress(cleanEmail)}.`,
       });
 
-      const userPayload = sanitizeAccount(existingAcc);
+      const userPayload = sanitizeAccount(freshAcc);
       userPayload.role = resolvedRole;
       return jsonResponse(
         {
@@ -1663,6 +1694,7 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
         await dbStore.upgradePasswordHash(account.uid, upgraded);
       }
 
+      const newTokenVersion = await dbStore.rotateSessionTokenVersion(account.uid);
       const freshAccount = (await dbStore.getAccountByUid(account.uid))!;
       const effectiveScope: ServerBranchScope =
         isAnyAdminRole(freshAccount.role)
@@ -1672,7 +1704,8 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
           : freshAccount.role === 'teacher'
           ? freshAccount.branch_scope
           : 'none';
-      const ttlSeconds = rememberMe ? 7 * 24 * 3600 : undefined;
+      const shouldRemember = rememberMe !== false;
+      const ttlSeconds = shouldRemember ? 7 * 24 * 3600 : null;
       const token = await signSessionToken(
         env,
         {
@@ -1680,9 +1713,9 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
           role: freshAccount.role,
           branchId: freshAccount.branch_id,
           branchScope: effectiveScope,
-          tokenVersion: freshAccount.token_version,
+          tokenVersion: newTokenVersion,
         },
-        ttlSeconds
+        ttlSeconds ?? undefined
       );
       const cookies = buildSessionCookieHeaders(req, env, token, undefined, ttlSeconds);
       await dbStore.writeAuditLog({
@@ -1834,10 +1867,12 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
         await dbStore.upgradePasswordHash(account.uid, upgraded);
       }
 
+      const newTokenVersion = await dbStore.rotateSessionTokenVersion(account.uid);
       const freshAccount = (await dbStore.getAccountByUid(account.uid))!;
       const effectiveScope: ServerBranchScope =
         isAnyAdminRole(freshAccount.role) ? freshAccount.branch_scope : freshAccount.branch_id;
-      const ttlSeconds = rememberMe ? 7 * 24 * 3600 : undefined;
+      const shouldRemember = rememberMe !== false;
+      const ttlSeconds = shouldRemember ? 7 * 24 * 3600 : null;
       const token = await signSessionToken(
         env,
         {
@@ -1845,9 +1880,9 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
           role: freshAccount.role,
           branchId: freshAccount.branch_id,
           branchScope: effectiveScope,
-          tokenVersion: freshAccount.token_version,
+          tokenVersion: newTokenVersion,
         },
-        ttlSeconds
+        ttlSeconds ?? undefined
       );
       const cookies = buildSessionCookieHeaders(req, env, token, undefined, ttlSeconds);
       await dbStore.writeAuditLog({
@@ -1990,8 +2025,10 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
         await dbStore.upgradePasswordHash(account.uid, upgraded);
       }
 
+      const newTokenVersion = await dbStore.rotateSessionTokenVersion(account.uid);
       const freshAccount = (await dbStore.getAccountByUid(account.uid))!;
-      const ttlSeconds = rememberMe ? 7 * 24 * 3600 : undefined;
+      const shouldRemember = rememberMe !== false;
+      const ttlSeconds = shouldRemember ? 7 * 24 * 3600 : null;
       const token = await signSessionToken(
         env,
         {
@@ -1999,9 +2036,9 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
           role: 'teacher',
           branchId: freshAccount.branch_id,
           branchScope: freshAccount.branch_scope,
-          tokenVersion: freshAccount.token_version,
+          tokenVersion: newTokenVersion,
         },
-        ttlSeconds
+        ttlSeconds ?? undefined
       );
       const cookies = buildSessionCookieHeaders(req, env, token, undefined, ttlSeconds);
       await dbStore.writeAuditLog({
@@ -2153,8 +2190,10 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
         await dbStore.upgradePasswordHash(account.uid, upgraded);
       }
 
+      const newTokenVersion = await dbStore.rotateSessionTokenVersion(account.uid);
       const freshAccount = (await dbStore.getAccountByUid(account.uid))!;
-      const ttlSeconds = rememberMe ? 7 * 24 * 3600 : undefined;
+      const shouldRemember = rememberMe !== false;
+      const ttlSeconds = shouldRemember ? 7 * 24 * 3600 : null;
       const token = await signSessionToken(
         env,
         {
@@ -2162,9 +2201,9 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
           role: freshAccount.role,
           branchId: freshAccount.branch_id,
           branchScope: 'none',
-          tokenVersion: freshAccount.token_version,
+          tokenVersion: newTokenVersion,
         },
-        ttlSeconds
+        ttlSeconds ?? undefined
       );
       const cookies = buildSessionCookieHeaders(req, env, token, undefined, ttlSeconds);
       await dbStore.writeAuditLog({
@@ -3447,8 +3486,10 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
         await dbStore.upgradePasswordHash(account.uid, upgraded);
       }
 
+      const newTokenVersion = await dbStore.rotateSessionTokenVersion(account.uid);
       const freshAccount = (await dbStore.getAccountByUid(account.uid))!;
-      const ttlSeconds = rememberMe ? 7 * 24 * 3600 : undefined;
+      const shouldRemember = rememberMe !== false;
+      const ttlSeconds = shouldRemember ? 7 * 24 * 3600 : null;
       const token = await signSessionToken(
         env,
         {
@@ -3456,9 +3497,9 @@ export async function onRequest(context: PagesEventContext<CloudflareEnv>): Prom
           role: freshAccount.role,
           branchId: freshAccount.branch_id,
           branchScope: 'none',
-          tokenVersion: freshAccount.token_version,
+          tokenVersion: newTokenVersion,
         },
-        ttlSeconds
+        ttlSeconds ?? undefined
       );
       const cookies = buildSessionCookieHeaders(req, env, token, undefined, ttlSeconds);
       return jsonResponse({ token, csrfToken: cookies.csrfToken, user: sanitizeAccount(freshAccount) }, 200, {

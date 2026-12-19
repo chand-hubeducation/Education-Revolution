@@ -265,15 +265,20 @@ function setSessionCookie(
   req: Request,
   token: string,
   csrfToken = generateCsrfToken(),
-  ttlSecondsOverride?: number
+  ttlSecondsOverride?: number | null
 ): string {
   const isHttps = req.secure || req.headers['x-forwarded-proto'] === 'https';
   const defaultTtl = Math.max(1, Math.min(168, Number(process.env.SESSION_TTL_HOURS || 24))) * 3600;
-  const ttlSec = ttlSecondsOverride ? Math.max(3600, Math.min(7 * 24 * 3600, ttlSecondsOverride)) : defaultTtl;
+  const maxAgePart =
+    ttlSecondsOverride === null
+      ? ''
+      : `; Max-Age=${
+          ttlSecondsOverride ? Math.max(3600, Math.min(7 * 24 * 3600, ttlSecondsOverride)) : defaultTtl
+        }`;
   const suffix = isHttps ? 'SameSite=None; Secure; Partitioned' : 'SameSite=Lax';
   res.setHeader('Set-Cookie', [
-    `eri_session=${encodeURIComponent(token)}; Path=/; HttpOnly; Max-Age=${ttlSec}; ${suffix}`,
-    `eri_csrf=${encodeURIComponent(csrfToken)}; Path=/; Max-Age=${ttlSec}; ${suffix}`,
+    `eri_session=${encodeURIComponent(token)}; Path=/; HttpOnly${maxAgePart}; ${suffix}`,
+    `eri_csrf=${encodeURIComponent(csrfToken)}; Path=/${maxAgePart}; ${suffix}`,
   ]);
   return csrfToken;
 }
@@ -480,6 +485,7 @@ export function createServerApp(options?: {
   async function resolveRequestAuth(req: AuthedRequest): Promise<{
     ok: boolean;
     status: number;
+    code?: string;
     error?: string;
     ctx?: AuthenticatedContext;
     decoded?: DecodedIdToken;
@@ -520,7 +526,12 @@ export function createServerApp(options?: {
         return { ok: false, status: 401, error: 'Session account no longer exists.' };
       }
       if (account.token_version !== sessionPayload.tokenVersion) {
-        return { ok: false, status: 401, error: 'Session has been revoked or expired. Please sign in again.' };
+        return {
+          ok: false,
+          status: 401,
+          code: 'SESSION_REPLACED',
+          error: 'Session expired or replaced by a new device. Please sign in again.',
+        };
       }
       if (account.account_status === 'suspended' || account.admission_status === 'Inactive') {
         return { ok: false, status: 403, error: 'Account is suspended or inactive.' };
@@ -619,7 +630,10 @@ export function createServerApp(options?: {
     }
     const resolved = await resolveRequestAuth(req);
     if (!resolved.ok || !resolved.ctx) {
-      return res.status(resolved.status).json({ error: resolved.error || 'Unauthorized' });
+      return res.status(resolved.status).json({
+        error: resolved.error || 'Unauthorized',
+        ...(resolved.code ? { code: resolved.code } : {}),
+      });
     }
     req.authUser = resolved.decoded;
     req.authCtx = resolved.ctx;
@@ -816,7 +830,11 @@ export function createServerApp(options?: {
   app.get('/api/auth/session', async (req: AuthedRequest, res) => {
     const resolved = await resolveRequestAuth(req);
     if (!resolved.ok || !resolved.ctx) {
-      return res.status(401).json({ authenticated: false, error: resolved.error });
+      return res.status(resolved.status || 401).json({
+        authenticated: false,
+        error: resolved.error,
+        ...(resolved.code ? { code: resolved.code } : {}),
+      });
     }
     const acc = store.getAccountByUid(resolved.ctx.uid);
     return res.json({
@@ -1003,18 +1021,28 @@ export function createServerApp(options?: {
           ? existingAcc.branch_scope
           : 'none';
 
+      const shouldRemember = req.body?.rememberMe !== false;
+      if (!existingAcc.email_verified || existingAcc.activation_status === 'pending_activation') {
+        store.markEmailVerifiedFromFirebase(existingAcc.uid);
+      }
       store.clearFailedLogins(existingAcc.uid);
-      const token = signSessionToken({
-        uid: existingAcc.uid,
-        role: resolvedRole,
-        branchId: existingAcc.branch_id,
-        branchScope: effectiveScope,
-        tokenVersion: existingAcc.token_version,
-      });
-      const csrfToken = setSessionCookie(res, req, token);
+      const newTokenVersion = store.rotateSessionTokenVersion(existingAcc.uid);
+      const freshAcc = store.getAccountByUid(existingAcc.uid) || existingAcc;
+      const ttlSeconds = shouldRemember ? 7 * 24 * 3600 : null;
+      const token = signSessionToken(
+        {
+          uid: freshAcc.uid,
+          role: resolvedRole,
+          branchId: freshAcc.branch_id,
+          branchScope: effectiveScope,
+          tokenVersion: newTokenVersion,
+        },
+        ttlSeconds ?? undefined
+      );
+      const csrfToken = setSessionCookie(res, req, token, undefined, ttlSeconds);
 
       store.recordLoginHistory({
-        uid: existingAcc.uid,
+        uid: freshAcc.uid,
         identifierMasked: maskIdentifierForLog(cleanEmail),
         role: resolvedRole,
         eventType: 'FIREBASE_EXCHANGE_SUCCESS',
@@ -1022,18 +1050,18 @@ export function createServerApp(options?: {
         success: true,
         ipAddress,
         userAgent,
-        details: 'Exchanged verified Firebase ID token for signed ERI session cookie.',
+        details: 'Exchanged verified Firebase ID token for signed single-device ERI session cookie.',
       });
       store.writeAuditLog({
-        actorUid: existingAcc.uid,
+        actorUid: freshAcc.uid,
         actorRole: resolvedRole,
         action: 'FIREBASE_SESSION_EXCHANGED',
-        targetPath: `users/${existingAcc.uid}`,
-        branchId: existingAcc.branch_id,
-        details: `Verified Google/Firebase session synced for ${maskEmailAddress(cleanEmail)}.`,
+        targetPath: `users/${freshAcc.uid}`,
+        branchId: freshAcc.branch_id,
+        details: `Verified Firebase session synced for ${maskEmailAddress(cleanEmail)}.`,
       });
 
-      const userPayload = sanitizeAccount(existingAcc);
+      const userPayload = sanitizeAccount(freshAcc);
       userPayload.role = resolvedRole;
       return res.json({
         exchanged: true,
@@ -1629,6 +1657,7 @@ export function createServerApp(options?: {
         store.upgradePasswordHash(account.uid, upgraded);
       }
 
+      const newTokenVersion = store.rotateSessionTokenVersion(account.uid);
       const freshAccount = store.getAccountByUid(account.uid)!;
       const effectiveScope: ServerBranchScope =
         isAnyAdminRole(freshAccount.role)
@@ -1638,16 +1667,17 @@ export function createServerApp(options?: {
           : freshAccount.role === 'teacher'
           ? freshAccount.branch_scope
           : 'none';
-      const ttlSeconds = rememberMe ? 7 * 24 * 3600 : undefined;
+      const shouldRemember = rememberMe !== false;
+      const ttlSeconds = shouldRemember ? 7 * 24 * 3600 : null;
       const token = signSessionToken(
         {
           uid: freshAccount.uid,
           role: freshAccount.role,
           branchId: freshAccount.branch_id,
           branchScope: effectiveScope,
-          tokenVersion: freshAccount.token_version,
+          tokenVersion: newTokenVersion,
         },
-        ttlSeconds
+        ttlSeconds ?? undefined
       );
       const csrfToken = setSessionCookie(res, req, token, undefined, ttlSeconds);
       store.writeAuditLog({
@@ -1791,19 +1821,21 @@ export function createServerApp(options?: {
         store.upgradePasswordHash(account.uid, upgraded);
       }
 
+      const newTokenVersion = store.rotateSessionTokenVersion(account.uid);
       const freshAccount = store.getAccountByUid(account.uid)!;
       const effectiveScope: ServerBranchScope =
         isAnyAdminRole(freshAccount.role) ? freshAccount.branch_scope : freshAccount.branch_id;
-      const ttlSeconds = rememberMe ? 7 * 24 * 3600 : undefined;
+      const shouldRemember = rememberMe !== false;
+      const ttlSeconds = shouldRemember ? 7 * 24 * 3600 : null;
       const token = signSessionToken(
         {
           uid: freshAccount.uid,
           role: freshAccount.role,
           branchId: freshAccount.branch_id,
           branchScope: effectiveScope,
-          tokenVersion: freshAccount.token_version,
+          tokenVersion: newTokenVersion,
         },
-        ttlSeconds
+        ttlSeconds ?? undefined
       );
       const csrfToken = setSessionCookie(res, req, token, undefined, ttlSeconds);
       store.writeAuditLog({
@@ -1937,17 +1969,19 @@ export function createServerApp(options?: {
         store.upgradePasswordHash(account.uid, upgraded);
       }
 
+      const newTokenVersion = store.rotateSessionTokenVersion(account.uid);
       const freshAccount = store.getAccountByUid(account.uid)!;
-      const ttlSeconds = rememberMe ? 7 * 24 * 3600 : undefined;
+      const shouldRemember = rememberMe !== false;
+      const ttlSeconds = shouldRemember ? 7 * 24 * 3600 : null;
       const token = signSessionToken(
         {
           uid: freshAccount.uid,
           role: 'teacher',
           branchId: freshAccount.branch_id,
           branchScope: freshAccount.branch_scope,
-          tokenVersion: freshAccount.token_version,
+          tokenVersion: newTokenVersion,
         },
-        ttlSeconds
+        ttlSeconds ?? undefined
       );
       const csrfToken = setSessionCookie(res, req, token, undefined, ttlSeconds);
       store.writeAuditLog({
@@ -2087,17 +2121,19 @@ export function createServerApp(options?: {
         store.upgradePasswordHash(account.uid, upgraded);
       }
 
+      const newTokenVersion = store.rotateSessionTokenVersion(account.uid);
       const freshAccount = store.getAccountByUid(account.uid)!;
-      const ttlSeconds = rememberMe ? 7 * 24 * 3600 : undefined;
+      const shouldRemember = rememberMe !== false;
+      const ttlSeconds = shouldRemember ? 7 * 24 * 3600 : null;
       const token = signSessionToken(
         {
           uid: freshAccount.uid,
           role: freshAccount.role,
           branchId: freshAccount.branch_id,
           branchScope: 'none',
-          tokenVersion: freshAccount.token_version,
+          tokenVersion: newTokenVersion,
         },
-        ttlSeconds
+        ttlSeconds ?? undefined
       );
       const csrfToken = setSessionCookie(res, req, token, undefined, ttlSeconds);
 
@@ -3345,17 +3381,19 @@ export function createServerApp(options?: {
         store.upgradePasswordHash(account.uid, upgraded);
       }
 
+      const newTokenVersion = store.rotateSessionTokenVersion(account.uid);
       const freshAccount = store.getAccountByUid(account.uid)!;
-      const ttlSeconds = rememberMe ? 7 * 24 * 3600 : undefined;
+      const shouldRemember = rememberMe !== false;
+      const ttlSeconds = shouldRemember ? 7 * 24 * 3600 : null;
       const token = signSessionToken(
         {
           uid: freshAccount.uid,
           role: freshAccount.role,
           branchId: freshAccount.branch_id,
           branchScope: 'none',
-          tokenVersion: freshAccount.token_version,
+          tokenVersion: newTokenVersion,
         },
-        ttlSeconds
+        ttlSeconds ?? undefined
       );
       const csrfToken = setSessionCookie(res, req, token, undefined, ttlSeconds);
 

@@ -2,10 +2,14 @@ import { RouteId } from '../types';
 
 export type LoginPortalHint = 'student' | 'teacher' | 'admin';
 
+export type FirebaseActionMode = 'resetPassword' | 'verifyEmail' | 'recoverEmail';
+
 export interface ParsedAppLocation {
   route: RouteId;
   loginPortalHint?: LoginPortalHint;
   resetToken?: string;
+  actionMode?: FirebaseActionMode;
+  oobCode?: string;
 }
 
 const VALID_ROUTES: RouteId[] = [
@@ -84,54 +88,65 @@ export function parseRouteFromUrl(pathname: string, hash = '', search = ''): Par
 
   const queryParams = extractQueryParams(search, hashQuery);
   const resetToken = queryParams.get('resetToken')?.trim() || undefined;
+  const rawMode = queryParams.get('mode')?.trim();
+  const oobCode = queryParams.get('oobCode')?.trim() || undefined;
+  const actionMode: FirebaseActionMode | undefined =
+    rawMode === 'resetPassword' || rawMode === 'verifyEmail' || rawMode === 'recoverEmail' ? rawMode : undefined;
+
   const portalParam = queryParams.get('portal')?.trim().toLowerCase();
   const queryPortalHint: LoginPortalHint | undefined =
     portalParam === 'admin' || portalParam === 'teacher' || portalParam === 'student'
       ? portalParam
       : undefined;
 
+  const hasFirebaseAction = Boolean(actionMode && oobCode);
+
+  const buildLoc = (
+    route: RouteId,
+    loginPortalHint?: LoginPortalHint
+  ): ParsedAppLocation => ({
+    route,
+    loginPortalHint,
+    resetToken,
+    ...(actionMode ? { actionMode } : {}),
+    ...(oobCode ? { oobCode } : {}),
+  });
+
   if (hashRouteCandidate) {
     if (hashRouteCandidate === 'admin/login') {
-      return { route: 'login', loginPortalHint: 'admin', resetToken };
+      return buildLoc('login', 'admin');
     }
     if (hashRouteCandidate === 'teacher/login') {
-      return { route: 'login', loginPortalHint: 'teacher', resetToken };
+      return buildLoc('login', 'teacher');
     }
     if (hashRouteCandidate === 'student/login') {
-      return { route: 'login', loginPortalHint: 'student', resetToken };
+      return buildLoc('login', 'student');
     }
     const mappedFromHash = PATH_TO_ROUTE_MAP[`/${hashRouteCandidate}`];
     if (mappedFromHash) {
-      return {
-        route: mappedFromHash.route,
-        loginPortalHint: mappedFromHash.loginPortalHint || queryPortalHint,
-        resetToken,
-      };
+      return buildLoc(
+        hasFirebaseAction ? 'login' : mappedFromHash.route,
+        mappedFromHash.loginPortalHint || queryPortalHint
+      );
     }
     if (VALID_ROUTES.includes(hashRouteCandidate as RouteId)) {
-      return {
-        route: hashRouteCandidate as RouteId,
-        loginPortalHint: queryPortalHint,
-        resetToken,
-      };
+      return buildLoc(
+        hasFirebaseAction ? 'login' : (hashRouteCandidate as RouteId),
+        queryPortalHint
+      );
     }
   }
 
   const normalizedPath = normalizePath(pathname);
   const mappedPath = PATH_TO_ROUTE_MAP[normalizedPath];
   if (mappedPath) {
-    return {
-      route: mappedPath.route,
-      loginPortalHint: mappedPath.loginPortalHint || queryPortalHint,
-      resetToken,
-    };
+    return buildLoc(
+      hasFirebaseAction ? 'login' : mappedPath.route,
+      mappedPath.loginPortalHint || queryPortalHint
+    );
   }
 
-  return {
-    route: 'home',
-    loginPortalHint: queryPortalHint,
-    resetToken,
-  };
+  return buildLoc(hasFirebaseAction ? 'login' : 'home', queryPortalHint);
 }
 
 export function routeToPath(

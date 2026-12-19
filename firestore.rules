@@ -120,13 +120,21 @@ service cloud.firestore {
 
     function isValidPrivateInfo(data, userId) {
       return data.keys().hasAll(['uid', 'email', 'updatedAt'])
-      && data.keys().hasOnly(['uid', 'email', 'phone', 'guardianName', 'address', 'whatsappOptIn', 'updatedAt'])
+      && data.keys().hasOnly([
+        'uid', 'email', 'phone', 'guardianName', 'fatherName', 'board', 'district', 'state',
+        'address', 'whatsappOptIn', 'registrationDate', 'updatedAt'
+      ])
       && data.uid is string && data.uid == userId && isValidId(data.uid)
       && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
       && (!('phone' in data) || (data.phone is string && data.phone.size() <= 32))
       && (!('guardianName' in data) || (data.guardianName is string && data.guardianName.size() <= 120))
+      && (!('fatherName' in data) || (data.fatherName is string && data.fatherName.size() <= 120))
+      && (!('board' in data) || (data.board is string && data.board.size() <= 40))
+      && (!('district' in data) || (data.district is string && data.district.size() <= 80))
+      && (!('state' in data) || (data.state is string && data.state.size() <= 80))
       && (!('address' in data) || (data.address is string && data.address.size() <= 300))
       && (!('whatsappOptIn' in data) || data.whatsappOptIn is bool)
+      && (!('registrationDate' in data) || (data.registrationDate is string && data.registrationDate.size() <= 64))
       && data.updatedAt is timestamp;
     }
 
@@ -170,10 +178,11 @@ service cloud.firestore {
       ])
       && data.keys().hasOnly([
         'studentId', 'uid', 'rollNo', 'admissionNumber', 'name', 'classLevel', 'batch', 'branch',
-        'branchId', 'curriculum', 'guardian', 'phone', 'attendance',
+        'branchId', 'curriculum', 'guardian', 'fatherName', 'board', 'district', 'state',
+        'phone', 'attendance',
         'enrollmentStatus', 'feeStatus', 'feeAmount', 'feePaid', 'feeDue',
         'paymentMethod', 'lastPaidDate', 'receiptNo', 'avatar',
-        'academicSession', 'admissionStatus', 'activationStatus', 'activatedAt',
+        'academicSession', 'admissionStatus', 'activationStatus', 'activatedAt', 'registrationDate',
         'phoneVerified', 'registrationMethod',
         'createdAt', 'updatedAt'
       ])
@@ -188,12 +197,17 @@ service cloud.firestore {
       && data.branchId in ['sobhan', 'allalpatti', 'online-global']
       && data.curriculum in ['cbse', 'icse', 'igcse', 'a_level']
       && (!('guardian' in data) || (data.guardian is string && data.guardian.size() <= 120))
+      && (!('fatherName' in data) || (data.fatherName is string && data.fatherName.size() <= 120))
+      && (!('board' in data) || (data.board is string && data.board.size() <= 40))
+      && (!('district' in data) || (data.district is string && data.district.size() <= 80))
+      && (!('state' in data) || (data.state is string && data.state.size() <= 80))
       && (!('phone' in data) || (data.phone is string && data.phone.size() <= 32))
       && (!('attendance' in data) || (data.attendance is string && data.attendance.size() <= 20))
       && (!('academicSession' in data) || (data.academicSession is string && data.academicSession.size() <= 32))
       && (!('admissionStatus' in data) || data.admissionStatus in ['New Enquiry', 'OTP Verified', 'Registration Completed', 'Pending Approval', 'Admitted', 'Rejected', 'Inactive'])
       && (!('activationStatus' in data) || data.activationStatus in ['pending_activation', 'active', 'suspended'])
       && (!('activatedAt' in data) || (data.activatedAt is string && data.activatedAt.size() <= 64))
+      && (!('registrationDate' in data) || (data.registrationDate is string && data.registrationDate.size() <= 64))
       && (!('phoneVerified' in data) || data.phoneVerified is bool)
       && (!('registrationMethod' in data) || (data.registrationMethod is string && data.registrationMethod.size() <= 48))
       && data.enrollmentStatus in ['enrolled', 'pending_review', 'suspended']

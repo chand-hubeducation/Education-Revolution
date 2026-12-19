@@ -50,11 +50,13 @@ export interface UserAccountProfile {
   academicSession?: string;
   learningMode?: string;
   guardianName?: string;
+  fatherName?: string;
   motherName?: string;
   dob?: string;
   gender?: string;
   address?: string;
   admissionDate?: string;
+  registrationDate?: string;
   assignedTeacherUid?: string | null;
   qualification?: string;
   joiningDate?: string;
@@ -138,11 +140,13 @@ export interface StudentRecord {
   phoneVerified?: boolean;
   emailVerified?: boolean;
   guardian: string;
+  fatherName?: string;
   motherName?: string;
   dob?: string;
   gender?: string;
   address?: string;
   admissionDate?: string;
+  registrationDate?: string;
   assignedTeacherUid?: string | null;
   phone: string;
   attendance: string;
