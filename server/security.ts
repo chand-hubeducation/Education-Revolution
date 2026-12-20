@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import bcrypt from 'bcryptjs';
+import { DEFAULT_TEACHER_PERMISSIONS } from '../shared/teacherPermissions';
 
 export const PRIMARY_ADMIN_DIGITS = '7319785754';
 export const PRIMARY_ADMIN_COUNTRY_CODE = '+91';
@@ -171,15 +172,7 @@ const DEFAULT_PERMISSIONS_BY_ROLE: Record<SecurityRole, string[]> = {
     'view_branch_analytics',
     'change_own_password',
   ],
-  teacher: [
-    'view_assigned_students',
-    'mark_attendance',
-    'publish_announcements',
-    'manage_materials',
-    'host_live_class',
-    'generate_questions',
-    'change_own_password',
-  ],
+  teacher: [...DEFAULT_TEACHER_PERMISSIONS],
   student: ['view_self_profile', 'view_learning_portal', 'take_exams', 'change_own_password'],
   international_student: ['view_self_profile', 'view_learning_portal', 'take_exams', 'change_own_password'],
 };
@@ -273,6 +266,7 @@ export interface SessionTokenPayload {
   branchId: 'sobhan' | 'allalpatti' | 'online-global';
   branchScope: 'all' | 'sobhan' | 'allalpatti' | 'online-global' | 'none';
   tokenVersion: number;
+  sid?: string;
   iat: number;
   exp: number;
 }
@@ -395,7 +389,7 @@ export function maskEmailAddress(email: string | null | undefined): string {
   return `${visible}***@${domain}`;
 }
 
-function escapeHtmlText(raw: string): string {
+export function escapeHtmlText(raw: string): string {
   return raw
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')

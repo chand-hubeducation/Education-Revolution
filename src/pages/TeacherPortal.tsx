@@ -3,6 +3,7 @@ import { useApp } from '../context/AppContext';
 import { IMAGES } from '../data/instituteCatalog';
 import { SafeImage } from '../components/SafeImage';
 import { ChangePasswordCard } from '../components/ChangePasswordCard';
+import { ActiveSessionsCard } from '../components/ActiveSessionsCard';
 import { isAdminOrManagerRole } from '../services/authService';
 import {
   createAnnouncementV2Api,
@@ -1109,8 +1110,9 @@ export const TeacherPortal: React.FC = () => {
             )}
           </section>
 
-          <div className="lg:col-span-6">
+          <div className="lg:col-span-6 space-y-4">
             <ChangePasswordCard />
+            <ActiveSessionsCard />
           </div>
         </div>
       </main>

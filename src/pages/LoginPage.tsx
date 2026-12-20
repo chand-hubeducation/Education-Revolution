@@ -27,8 +27,10 @@ import {
   loginInternationalStudent,
   loginTeacherWithPassword,
   registerInternationalStudent,
+  requestAdminSetupOtp,
   requestPasswordResetApi,
   setupSuperAdmin,
+  verifyAdminSetupOtp,
 } from '../services/apiService';
 import { FirebaseActionMode, parseRouteFromUrl } from '../utils/routing';
 import { CurriculumType } from '../types';
@@ -224,10 +226,20 @@ export const LoginPage: React.FC = () => {
   }>({ loaded: false, initialized: true, maskedMobile: '+91 ******5754' });
   const [adminMode, setAdminMode] = useState<'signin' | 'forgot'>('signin');
   const [adminPhone, setAdminPhone] = useState('7319785754');
-  const [adminFullName, setAdminFullName] = useState('ERI Super Administrator');
+  const [adminLoginIdentifier, setAdminLoginIdentifier] = useState('');
+  const [adminFullName, setAdminFullName] = useState('Chand Sir');
+  const [adminSetupMethod, setAdminSetupMethod] = useState<'email_otp' | 'alternative'>('email_otp');
+  const [adminSetupStep, setAdminSetupStep] = useState<'email' | 'otp' | 'password'>('email');
+  const [adminSetupEmail, setAdminSetupEmail] = useState('educationrevolution90@gmail.com');
+  const [adminSetupChallengeId, setAdminSetupChallengeId] = useState('');
+  const [adminSetupMaskedEmail, setAdminSetupMaskedEmail] = useState('');
+  const [adminSetupOtp, setAdminSetupOtp] = useState('');
+  const [adminSetupToken, setAdminSetupToken] = useState('');
+  const [adminSetupCooldown, setAdminSetupCooldown] = useState(0);
   const [adminPassword, setAdminPassword] = useState('');
   const [adminConfirmPassword, setAdminConfirmPassword] = useState('');
   const [showAdminPassword, setShowAdminPassword] = useState(false);
+  const [showAdminConfirmPassword, setShowAdminConfirmPassword] = useState(false);
   const [adminBootstrapKey, setAdminBootstrapKey] = useState('');
   const [adminRecoveryMethod, setAdminRecoveryMethod] = useState<'firebase_email' | 'emergency_key'>('firebase_email');
   const [emergencyIdentifier, setEmergencyIdentifier] = useState('educationrevolution90@gmail.com');
@@ -251,6 +263,14 @@ export const LoginPage: React.FC = () => {
         setAdminStatus((prev) => ({ ...prev, loaded: true }));
       });
   }, []);
+
+  useEffect(() => {
+    if (adminSetupCooldown <= 0) return;
+    const timer = window.setInterval(() => {
+      setAdminSetupCooldown((sec) => (sec > 1 ? sec - 1 : 0));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [adminSetupCooldown]);
 
   // Process Firebase Auth Email Action Links (?mode=resetPassword|verifyEmail&oobCode=...)
   useEffect(() => {
@@ -771,6 +791,57 @@ export const LoginPage: React.FC = () => {
     }
   };
 
+  const handleAdminSendSetupOtp = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+    clearFeedback();
+    const cleanEmail = adminSetupEmail.trim().toLowerCase();
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      setAuthError('Enter the authorized Super Admin Gmail address.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const res = await requestAdminSetupOtp({ email: cleanEmail });
+      setAdminSetupChallengeId(res.challengeId);
+      setAdminSetupMaskedEmail(res.maskedEmail);
+      setAdminSetupOtp('');
+      setAdminSetupToken('');
+      setAdminSetupCooldown(res.cooldownSeconds || 60);
+      setAdminSetupStep('otp');
+      setInfoNotice(`6-digit verification code sent to ${res.maskedEmail}. Expires in 5 minutes.`);
+    } catch (err) {
+      setAuthError(formatAuthError(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleAdminVerifySetupOtp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    clearFeedback();
+    const cleanOtp = adminSetupOtp.replace(/\D/g, '').slice(0, 6);
+    if (!adminSetupChallengeId || cleanOtp.length !== 6) {
+      setAuthError('Enter the 6-digit verification code sent to your authorized Gmail.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const res = await verifyAdminSetupOtp({
+        email: adminSetupEmail.trim().toLowerCase(),
+        challengeId: adminSetupChallengeId,
+        otpCode: cleanOtp,
+      });
+      setAdminSetupToken(res.setupToken);
+      setAdminSetupMaskedEmail(res.maskedEmail);
+      setAdminSetupStep('password');
+      setInfoNotice(`Verified ${res.maskedEmail}. Create your permanent Super Admin password below.`);
+    } catch (err) {
+      setAuthError(formatAuthError(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleAdminSetupSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     clearFeedback();
@@ -783,6 +854,38 @@ export const LoginPage: React.FC = () => {
     }
     if (adminPassword !== adminConfirmPassword) {
       setAuthError('Password and Confirm Password do not match.');
+      return;
+    }
+
+    if (adminSetupMethod === 'email_otp') {
+      if (!adminSetupToken) {
+        setAuthError('Verify the 6-digit Gmail OTP first to unlock permanent password setup.');
+        setAdminSetupStep('email');
+        return;
+      }
+      setBusy(true);
+      try {
+        const cleanDigits = adminPhone.replace(/\D/g, '');
+        const res = await setupSuperAdmin({
+          email: adminSetupEmail.trim().toLowerCase(),
+          countryCode: '+91',
+          phoneNumber: cleanDigits || undefined,
+          fullName: adminFullName.trim() || 'Chand Sir',
+          password: adminPassword,
+          confirmPassword: adminConfirmPassword,
+          setupToken: adminSetupToken,
+          rememberMe,
+        });
+        setAdminStatus((prev) => ({ ...prev, loaded: true, initialized: true, maskedMobile: '+91 ******5754' }));
+        setAdminSetupToken('');
+        setAdminSetupOtp('');
+        setAdminSetupChallengeId('');
+        completeSignIn(res.user, 'Super Admin account activated and signed in.');
+      } catch (err) {
+        setAuthError(formatAuthError(err));
+      } finally {
+        setBusy(false);
+      }
       return;
     }
 
@@ -809,11 +912,12 @@ export const LoginPage: React.FC = () => {
       const res = await setupSuperAdmin({
         countryCode: '+91',
         phoneNumber: adminPhone.replace(/\D/g, ''),
-        fullName: adminFullName.trim() || 'ERI Super Administrator',
+        fullName: adminFullName.trim() || 'Chand Sir',
         password: adminPassword,
         confirmPassword: adminConfirmPassword,
         bootstrapKey: hasKey ? adminBootstrapKey.trim() : undefined,
         firebaseIdToken,
+        rememberMe,
       });
       setAdminStatus((prev) => ({ ...prev, loaded: true, initialized: true, maskedMobile: '+91 ******5754' }));
       completeSignIn(res.user, 'Super Admin account initialized and signed in.');
@@ -827,9 +931,9 @@ export const LoginPage: React.FC = () => {
   const handleAdminMobileLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     clearFeedback();
-    const trimmed = adminPhone.trim();
+    const trimmed = adminLoginIdentifier.trim();
     if (!trimmed || !adminPassword) {
-      setAuthError('Enter administrator mobile number or email and password.');
+      setAuthError('Enter administrator email address (or verified mobile number) and password.');
       return;
     }
     setBusy(true);
@@ -2044,12 +2148,16 @@ export const LoginPage: React.FC = () => {
                         </select>
                         <input
                           type="text"
+                          autoComplete="username"
                           value={teacherIdentifier}
                           onChange={(e) => setTeacherIdentifier(e.target.value)}
-                          placeholder="10-digit mobile or faculty@gmail.com"
+                          placeholder="faculty@gmail.com or verified mobile"
                           className="flex-1 min-h-[44px] px-3 rounded-lg border border-light-outline-variant bg-light-surface text-sm"
                         />
                       </div>
+                      <p className="text-[11px] text-light-on-surface-variant mt-1">
+                        Mobile sign-in requires a verified mobile number; registered email works anytime.
+                      </p>
                     </div>
                     <div>
                       <div className="flex items-center justify-between mb-1">
@@ -2069,6 +2177,7 @@ export const LoginPage: React.FC = () => {
                       <div className="relative">
                         <input
                           type={showTeacherPassword ? 'text' : 'password'}
+                          autoComplete="current-password"
                           value={teacherPassword}
                           onChange={(e) => setTeacherPassword(e.target.value)}
                           placeholder="Enter faculty password"
@@ -2245,123 +2354,437 @@ export const LoginPage: React.FC = () => {
               </div>
 
               {!adminStatus.initialized ? (
-                <form onSubmit={handleAdminSetupSubmit} className="space-y-3 text-xs">
-                  <div>
-                    <label className="block font-label font-semibold text-light-primary mb-1">
-                      Authorized Super Admin Mobile (+91)
-                    </label>
-                    <div className="flex gap-2">
-                      <span className="min-h-[44px] px-3 rounded-lg border border-light-outline-variant bg-light-surface-container flex items-center font-mono font-bold">
-                        +91
-                      </span>
-                      <input
-                        type="tel"
-                        value={adminPhone}
-                        onChange={(e) => setAdminPhone(e.target.value.replace(/\D/g, ''))}
-                        className="flex-1 min-h-[44px] px-3 rounded-lg border border-light-outline-variant bg-light-surface font-mono text-sm"
-                      />
+                <div className="space-y-3 text-xs">
+                  <div className="grid grid-cols-2 gap-1.5 rounded-lg bg-light-surface-container-low p-1 border border-light-outline-variant/60">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAdminSetupMethod('email_otp');
+                        clearFeedback();
+                      }}
+                      className={`min-h-[36px] px-2 rounded-md font-label text-[11px] font-bold transition cursor-pointer ${
+                        adminSetupMethod === 'email_otp'
+                          ? 'bg-light-primary text-light-on-primary shadow-sm'
+                          : 'text-light-on-surface-variant hover:text-light-primary'
+                      }`}
+                    >
+                      Gmail OTP Setup
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAdminSetupMethod('alternative');
+                        clearFeedback();
+                      }}
+                      className={`min-h-[36px] px-2 rounded-md font-label text-[11px] font-bold transition cursor-pointer ${
+                        adminSetupMethod === 'alternative'
+                          ? 'bg-light-primary text-light-on-primary shadow-sm'
+                          : 'text-light-on-surface-variant hover:text-light-primary'
+                      }`}
+                    >
+                      Google / Bootstrap Key
+                    </button>
+                  </div>
+
+                  {adminSetupMethod === 'email_otp' ? (
+                    <div className="space-y-3">
+                      <div className="grid grid-cols-3 gap-1.5 text-[10px] font-label font-semibold">
+                        {[
+                          { id: 'email', label: '1. Gmail' },
+                          { id: 'otp', label: '2. Verify OTP' },
+                          { id: 'password', label: '3. Password' },
+                        ].map((s) => {
+                          const isActive = adminSetupStep === s.id;
+                          const isDone =
+                            (s.id === 'email' && (adminSetupStep === 'otp' || adminSetupStep === 'password')) ||
+                            (s.id === 'otp' && adminSetupStep === 'password');
+                          return (
+                            <div
+                              key={s.id}
+                              className={`py-1.5 px-2 rounded-md text-center border ${
+                                isActive
+                                  ? 'bg-light-primary/10 border-light-primary text-light-primary'
+                                  : isDone
+                                  ? 'bg-success-container/50 border-success/40 text-on-success-container'
+                                  : 'bg-light-surface-container-low border-light-outline-variant/50 text-light-outline'
+                              }`}
+                            >
+                              {isDone ? `✓ ${s.label}` : s.label}
+                            </div>
+                          );
+                        })}
+                      </div>
+
+                      {adminStatus.methods && !adminStatus.methods.emailOtp && (
+                        <div className="rounded-lg bg-warning-container/50 border border-warning/40 p-3 space-y-1">
+                          <p className="font-semibold text-light-primary">Email OTP service not configured yet</p>
+                          <p className="text-[11px] text-light-on-surface-variant">
+                            Configure <code className="font-mono">RESEND_API_KEY</code> and{' '}
+                            <code className="font-mono">NOTIFY_FROM_EMAIL</code> on the server to receive Gmail OTPs, or
+                            switch to the <strong>Google / Bootstrap Key</strong> tab.
+                          </p>
+                        </div>
+                      )}
+
+                      {adminSetupStep === 'email' && (
+                        <form onSubmit={handleAdminSendSetupOtp} className="space-y-3">
+                          <div>
+                            <label className="block font-label font-semibold text-light-primary mb-1">
+                              Authorized Super Admin Gmail
+                            </label>
+                            <input
+                              type="email"
+                              required
+                              autoComplete="email"
+                              value={adminSetupEmail}
+                              onChange={(e) => setAdminSetupEmail(e.target.value)}
+                              placeholder="educationrevolution90@gmail.com"
+                              className="w-full min-h-[44px] px-3 rounded-lg border border-light-outline-variant bg-light-surface font-mono text-sm"
+                            />
+                            <p className="text-[11px] text-light-on-surface-variant mt-1">
+                              We will send a single-use 6-digit OTP to verify institute ownership ({adminStatus.maskedAdminEmail || 'ed***@gmail.com'}).
+                            </p>
+                          </div>
+                          <button
+                            type="submit"
+                            disabled={busy}
+                            className="w-full min-h-[44px] rounded-lg bg-light-primary text-light-on-primary font-label text-xs font-bold hover:bg-light-secondary disabled:opacity-60 cursor-pointer"
+                          >
+                            {busy ? 'Sending 6-Digit OTP...' : 'Send 6-Digit OTP to Gmail'}
+                          </button>
+                        </form>
+                      )}
+
+                      {adminSetupStep === 'otp' && (
+                        <form onSubmit={handleAdminVerifySetupOtp} className="space-y-3">
+                          <div className="rounded-lg bg-light-surface-container-low border border-light-outline-variant/60 p-3 flex items-center justify-between gap-2">
+                            <div className="min-w-0">
+                              <p className="font-semibold text-light-primary truncate">
+                                OTP sent to {adminSetupMaskedEmail || adminStatus.maskedAdminEmail || 'authorized Gmail'}
+                              </p>
+                              <p className="text-[11px] text-light-on-surface-variant">
+                                Check inbox or spam. Code expires in 5 minutes (max 5 attempts).
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setAdminSetupStep('email');
+                                setAdminSetupOtp('');
+                                clearFeedback();
+                              }}
+                              className="text-[11px] font-label font-semibold text-light-secondary hover:underline shrink-0 cursor-pointer"
+                            >
+                              Change Email
+                            </button>
+                          </div>
+                          <div>
+                            <label className="block font-label font-semibold text-light-primary mb-1">
+                              Enter 6-Digit OTP Code
+                            </label>
+                            <input
+                              type="text"
+                              inputMode="numeric"
+                              autoComplete="one-time-code"
+                              maxLength={6}
+                              required
+                              value={adminSetupOtp}
+                              onChange={(e) => setAdminSetupOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                              placeholder="000000"
+                              className="w-full min-h-[48px] px-3 rounded-lg border border-light-outline-variant bg-light-surface font-mono text-lg tracking-[0.4em] text-center font-bold"
+                            />
+                          </div>
+                          <button
+                            type="submit"
+                            disabled={busy || adminSetupOtp.length !== 6}
+                            className="w-full min-h-[44px] rounded-lg bg-light-primary text-light-on-primary font-label text-xs font-bold hover:bg-light-secondary disabled:opacity-60 cursor-pointer"
+                          >
+                            {busy ? 'Verifying OTP...' : 'Verify OTP & Unlock Password Setup'}
+                          </button>
+                          <div className="flex items-center justify-between text-[11px]">
+                            <span className="text-light-on-surface-variant">Didn&apos;t receive the code?</span>
+                            <button
+                              type="button"
+                              disabled={busy || adminSetupCooldown > 0}
+                              onClick={() => void handleAdminSendSetupOtp()}
+                              className="font-label font-semibold text-light-secondary hover:underline disabled:text-light-outline disabled:no-underline cursor-pointer"
+                            >
+                              {adminSetupCooldown > 0 ? `Resend OTP in ${adminSetupCooldown}s` : 'Resend OTP'}
+                            </button>
+                          </div>
+                        </form>
+                      )}
+
+                      {adminSetupStep === 'password' && (
+                        <form onSubmit={handleAdminSetupSubmit} className="space-y-3">
+                          <div className="rounded-lg bg-success-container/50 border border-success/40 p-3 flex items-center justify-between gap-2 text-on-success-container">
+                            <span className="font-semibold">
+                              ✓ Gmail verified ({adminSetupMaskedEmail || adminStatus.maskedAdminEmail}). Set permanent password.
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setAdminSetupStep('email');
+                                setAdminSetupToken('');
+                                setAdminSetupChallengeId('');
+                                setAdminSetupOtp('');
+                                clearFeedback();
+                              }}
+                              className="text-[11px] font-semibold underline shrink-0 cursor-pointer"
+                            >
+                              Restart
+                            </button>
+                          </div>
+                          <div>
+                            <label className="block font-label font-semibold text-light-primary mb-1">
+                              Owner Full Name
+                            </label>
+                            <input
+                              type="text"
+                              value={adminFullName}
+                              onChange={(e) => setAdminFullName(e.target.value)}
+                              className="w-full min-h-[44px] px-3 rounded-lg border border-light-outline-variant bg-light-surface text-sm"
+                            />
+                          </div>
+                          <div>
+                            <label className="block font-label font-semibold text-light-primary mb-1">
+                              Authorized Mobile Confirmation (+91, optional)
+                            </label>
+                            <div className="flex gap-2">
+                              <span className="min-h-[44px] px-3 rounded-lg border border-light-outline-variant bg-light-surface-container flex items-center font-mono font-bold">
+                                +91
+                              </span>
+                              <input
+                                type="tel"
+                                value={adminPhone}
+                                onChange={(e) => setAdminPhone(e.target.value.replace(/\D/g, ''))}
+                                placeholder="7319785754"
+                                className="flex-1 min-h-[44px] px-3 rounded-lg border border-light-outline-variant bg-light-surface font-mono text-sm"
+                              />
+                            </div>
+                          </div>
+                          <div>
+                            <label className="block font-label font-semibold text-light-primary mb-1">
+                              Create Permanent Super Admin Password
+                            </label>
+                            <div className="relative">
+                              <input
+                                type={showAdminPassword ? 'text' : 'password'}
+                                required
+                                autoComplete="new-password"
+                                value={adminPassword}
+                                onChange={(e) => setAdminPassword(e.target.value)}
+                                placeholder="8+ chars (upper, lower, digit & symbol)"
+                                className="w-full min-h-[44px] px-3 pr-11 rounded-lg border border-light-outline-variant bg-light-surface text-sm"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => setShowAdminPassword((v) => !v)}
+                                className="absolute right-2 top-1/2 -translate-y-1/2 min-w-[36px] min-h-[36px] flex items-center justify-center text-light-outline cursor-pointer"
+                                aria-label="Toggle password visibility"
+                              >
+                                <span className="material-symbols-outlined text-lg">
+                                  {showAdminPassword ? 'visibility_off' : 'visibility'}
+                                </span>
+                              </button>
+                            </div>
+                            <p className="text-[11px] text-light-on-surface-variant mt-1">
+                              Strength: <strong>{adminPwStrength.label}</strong>
+                            </p>
+                          </div>
+                          <div>
+                            <label className="block font-label font-semibold text-light-primary mb-1">
+                              Confirm Permanent Password
+                            </label>
+                            <div className="relative">
+                              <input
+                                type={showAdminConfirmPassword ? 'text' : 'password'}
+                                required
+                                autoComplete="new-password"
+                                value={adminConfirmPassword}
+                                onChange={(e) => setAdminConfirmPassword(e.target.value)}
+                                placeholder="Re-enter permanent password"
+                                className="w-full min-h-[44px] px-3 pr-11 rounded-lg border border-light-outline-variant bg-light-surface text-sm"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => setShowAdminConfirmPassword((v) => !v)}
+                                className="absolute right-2 top-1/2 -translate-y-1/2 min-w-[36px] min-h-[36px] flex items-center justify-center text-light-outline cursor-pointer"
+                                aria-label="Toggle confirm password visibility"
+                              >
+                                <span className="material-symbols-outlined text-lg">
+                                  {showAdminConfirmPassword ? 'visibility_off' : 'visibility'}
+                                </span>
+                              </button>
+                            </div>
+                          </div>
+                          <label className="flex items-center gap-2 text-[11px] text-light-on-surface-variant cursor-pointer select-none">
+                            <input
+                              type="checkbox"
+                              checked={rememberMe}
+                              onChange={(e) => setRememberMe(e.target.checked)}
+                              className="h-4 w-4 rounded border-light-outline-variant accent-light-primary"
+                            />
+                            <span>Remember me on this device (7 days)</span>
+                          </label>
+                          <button
+                            type="submit"
+                            disabled={busy}
+                            className="w-full min-h-[44px] rounded-lg bg-light-primary text-light-on-primary font-label text-xs font-bold hover:bg-light-secondary disabled:opacity-60 cursor-pointer"
+                          >
+                            {busy ? 'Activating Super Admin Account...' : 'Activate Super Admin Account'}
+                          </button>
+                        </form>
+                      )}
                     </div>
-                  </div>
-                  <div>
-                    <label className="block font-label font-semibold text-light-primary mb-1">
-                      Administrator Display Name
-                    </label>
-                    <input
-                      type="text"
-                      value={adminFullName}
-                      onChange={(e) => setAdminFullName(e.target.value)}
-                      className="w-full min-h-[44px] px-3 rounded-lg border border-light-outline-variant bg-light-surface text-sm"
-                    />
-                  </div>
-                  <div>
-                    <label className="block font-label font-semibold text-light-primary mb-1">
-                      Create Super Admin Password (8+ chars, upper, lower, digit &amp; symbol)
-                    </label>
-                    <div className="relative">
-                      <input
-                        type={showAdminPassword ? 'text' : 'password'}
-                        value={adminPassword}
-                        onChange={(e) => setAdminPassword(e.target.value)}
-                        placeholder="8+ chars (upper, lower, digit & symbol)"
-                        className="w-full min-h-[44px] px-3 pr-11 rounded-lg border border-light-outline-variant bg-light-surface text-sm"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowAdminPassword((v) => !v)}
-                        className="absolute right-2 top-1/2 -translate-y-1/2 min-w-[36px] min-h-[36px] flex items-center justify-center text-light-outline cursor-pointer"
-                        aria-label="Toggle password visibility"
-                      >
-                        <span className="material-symbols-outlined text-lg">
-                          {showAdminPassword ? 'visibility_off' : 'visibility'}
+                  ) : (
+                    <form onSubmit={handleAdminSetupSubmit} className="space-y-3 text-xs">
+                      <div>
+                        <label className="block font-label font-semibold text-light-primary mb-1">
+                          Authorized Super Admin Mobile (+91)
+                        </label>
+                        <div className="flex gap-2">
+                          <span className="min-h-[44px] px-3 rounded-lg border border-light-outline-variant bg-light-surface-container flex items-center font-mono font-bold">
+                            +91
+                          </span>
+                          <input
+                            type="tel"
+                            value={adminPhone}
+                            onChange={(e) => setAdminPhone(e.target.value.replace(/\D/g, ''))}
+                            className="flex-1 min-h-[44px] px-3 rounded-lg border border-light-outline-variant bg-light-surface font-mono text-sm"
+                          />
+                        </div>
+                      </div>
+                      <div>
+                        <label className="block font-label font-semibold text-light-primary mb-1">
+                          Administrator Display Name
+                        </label>
+                        <input
+                          type="text"
+                          value={adminFullName}
+                          onChange={(e) => setAdminFullName(e.target.value)}
+                          className="w-full min-h-[44px] px-3 rounded-lg border border-light-outline-variant bg-light-surface text-sm"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-label font-semibold text-light-primary mb-1">
+                          Create Super Admin Password (8+ chars, upper, lower, digit &amp; symbol)
+                        </label>
+                        <div className="relative">
+                          <input
+                            type={showAdminPassword ? 'text' : 'password'}
+                            value={adminPassword}
+                            onChange={(e) => setAdminPassword(e.target.value)}
+                            placeholder="8+ chars (upper, lower, digit & symbol)"
+                            className="w-full min-h-[44px] px-3 pr-11 rounded-lg border border-light-outline-variant bg-light-surface text-sm"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowAdminPassword((v) => !v)}
+                            className="absolute right-2 top-1/2 -translate-y-1/2 min-w-[36px] min-h-[36px] flex items-center justify-center text-light-outline cursor-pointer"
+                            aria-label="Toggle password visibility"
+                          >
+                            <span className="material-symbols-outlined text-lg">
+                              {showAdminPassword ? 'visibility_off' : 'visibility'}
+                            </span>
+                          </button>
+                        </div>
+                        <p className="text-[11px] text-light-on-surface-variant mt-1">
+                          Strength: <strong>{adminPwStrength.label}</strong>
+                        </p>
+                      </div>
+                      <div>
+                        <label className="block font-label font-semibold text-light-primary mb-1">Confirm Password</label>
+                        <input
+                          type="password"
+                          value={adminConfirmPassword}
+                          onChange={(e) => setAdminConfirmPassword(e.target.value)}
+                          placeholder="Confirm password"
+                          className="w-full min-h-[44px] px-3 rounded-lg border border-light-outline-variant bg-light-surface text-sm"
+                        />
+                      </div>
+
+                      <div className="rounded-xl bg-light-surface-container-low border border-light-outline-variant/60 p-3 space-y-2">
+                        <span className="font-semibold text-light-primary block">
+                          Server Ownership Verification ({adminStatus.maskedAdminEmail || 'ed***@gmail.com'})
                         </span>
+                        <p className="text-[11px] text-light-on-surface-variant">
+                          Sign in via Google ({adminStatus.maskedAdminEmail || 'educationrevolution90@gmail.com'}) below OR
+                          enter your server <code className="font-mono">ADMIN_BOOTSTRAP_KEY</code>:
+                        </p>
+                        <input
+                          type="password"
+                          value={adminBootstrapKey}
+                          onChange={(e) => setAdminBootstrapKey(e.target.value)}
+                          placeholder="Enter server ADMIN_BOOTSTRAP_KEY (optional if Google signed in)"
+                          className="w-full min-h-[42px] px-3 rounded-lg border border-light-outline-variant bg-light-surface font-mono text-xs"
+                        />
+                      </div>
+
+                      <label className="flex items-center gap-2 text-[11px] text-light-on-surface-variant cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          checked={rememberMe}
+                          onChange={(e) => setRememberMe(e.target.checked)}
+                          className="h-4 w-4 rounded border-light-outline-variant accent-light-primary"
+                        />
+                        <span>Remember me on this device (7 days)</span>
+                      </label>
+
+                      <button
+                        type="submit"
+                        disabled={busy}
+                        className="w-full min-h-[44px] rounded-lg bg-light-primary text-light-on-primary font-label text-xs font-bold hover:bg-light-secondary disabled:opacity-60 cursor-pointer"
+                      >
+                        {busy ? 'Creating Secure Hash...' : 'Verify & Initialize Super Admin Account'}
                       </button>
-                    </div>
-                    <p className="text-[11px] text-light-on-surface-variant mt-1">
-                      Strength: <strong>{adminPwStrength.label}</strong>
-                    </p>
-                  </div>
-                  <div>
-                    <label className="block font-label font-semibold text-light-primary mb-1">Confirm Password</label>
-                    <input
-                      type="password"
-                      value={adminConfirmPassword}
-                      onChange={(e) => setAdminConfirmPassword(e.target.value)}
-                      placeholder="Confirm password"
-                      className="w-full min-h-[44px] px-3 rounded-lg border border-light-outline-variant bg-light-surface text-sm"
-                    />
-                  </div>
-
-                  <div className="rounded-xl bg-light-surface-container-low border border-light-outline-variant/60 p-3 space-y-2">
-                    <span className="font-semibold text-light-primary block">
-                      Server Ownership Verification ({adminStatus.maskedAdminEmail || 'ed***@gmail.com'})
-                    </span>
-                    <p className="text-[11px] text-light-on-surface-variant">
-                      Sign in via Google ({adminStatus.maskedAdminEmail || 'educationrevolution90@gmail.com'}) below OR
-                      enter your server <code className="font-mono">ADMIN_BOOTSTRAP_KEY</code>:
-                    </p>
-                    <input
-                      type="password"
-                      value={adminBootstrapKey}
-                      onChange={(e) => setAdminBootstrapKey(e.target.value)}
-                      placeholder="Enter server ADMIN_BOOTSTRAP_KEY (optional if Google signed in)"
-                      className="w-full min-h-[42px] px-3 rounded-lg border border-light-outline-variant bg-light-surface font-mono text-xs"
-                    />
-                  </div>
-
-                  <button
-                    type="submit"
-                    disabled={busy}
-                    className="w-full min-h-[44px] rounded-lg bg-light-primary text-light-on-primary font-label text-xs font-bold hover:bg-light-secondary disabled:opacity-60 cursor-pointer"
-                  >
-                    {busy ? 'Creating Secure Hash...' : 'Verify & Initialize Super Admin Account'}
-                  </button>
-                </form>
+                    </form>
+                  )}
+                </div>
               ) : adminMode === 'signin' ? (
                 <form onSubmit={handleAdminMobileLogin} className="space-y-3 text-xs">
                   <div>
                     <label className="block font-label font-semibold text-light-primary mb-1">
-                      Admin Mobile (+91) or Email
+                      Admin Email or Verified Mobile (+91)
                     </label>
                     <div className="flex gap-2">
                       <span className="min-h-[44px] px-3 rounded-lg border border-light-outline-variant bg-light-surface-container flex items-center font-mono font-bold">
-                        +91 / ID
+                        ID / +91
                       </span>
                       <input
                         type="text"
-                        value={adminPhone}
-                        onChange={(e) => setAdminPhone(e.target.value)}
-                        placeholder="7319785754 or educationrevolution90@gmail.com"
+                        autoComplete="username"
+                        value={adminLoginIdentifier}
+                        onChange={(e) => setAdminLoginIdentifier(e.target.value)}
+                        placeholder="educationrevolution90@gmail.com or verified mobile"
                         className="flex-1 min-h-[44px] px-3 rounded-lg border border-light-outline-variant bg-light-surface font-mono text-sm"
                       />
                     </div>
+                    <p className="text-[11px] text-light-on-surface-variant mt-1">
+                      Mobile sign-in requires a verified mobile number; use your authorized Gmail anytime.
+                    </p>
                   </div>
                   <div>
-                    <label className="block font-label font-semibold text-light-primary mb-1">
-                      Administrator Password
-                    </label>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="block font-label font-semibold text-light-primary">
+                        Administrator Password
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAdminMode('forgot');
+                          if (adminLoginIdentifier.includes('@')) setForgotEmail(adminLoginIdentifier.trim());
+                          clearFeedback();
+                        }}
+                        className="text-[11px] font-semibold text-light-secondary hover:underline cursor-pointer"
+                      >
+                        Forgot Password?
+                      </button>
+                    </div>
                     <div className="relative">
                       <input
                         type={showAdminPassword ? 'text' : 'password'}
+                        autoComplete="current-password"
                         value={adminPassword}
                         onChange={(e) => setAdminPassword(e.target.value)}
                         placeholder="Enter administrator password"

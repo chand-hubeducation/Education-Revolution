@@ -9,4 +9,7 @@ coverage/
 /data/
 *.sqlite
 *.sqlite3
-
+*.sqlite-wal
+*.sqlite-shm
+.dev.vars
+.dev.vars.*

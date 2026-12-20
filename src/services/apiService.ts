@@ -37,6 +37,7 @@ import {
   LiveClassSessionRecord,
   LiveKitTokenResponse,
   LiveWhiteboardState,
+  ActiveSessionItem,
   LoginHistoryItem,
   ModuleFeatureKey,
   PasswordResetRequestItem,
@@ -61,13 +62,16 @@ import {
   StudyMaterialV2Record,
   SubmitPublicEnquiryPayload,
   TeacherAccountSummary,
+  TeacherActivitySummary,
   TeacherDashboardPayload,
+  TeacherLifecycleAction,
   TeacherStudentRosterItem,
   TimetableSlotRecord,
   UserAccountProfile,
   VideoLectureV2Record,
   WhiteboardPageData,
 } from '../types';
+import { MaterialStorageStatus } from '../../shared/notesUtils';
 
 // Stored strictly in JS memory for active SPA session; cross-reload persistence uses HttpOnly cookie.
 let inMemorySessionToken: string | null = null;
@@ -200,8 +204,11 @@ async function apiJson<T>(url: string, init?: RequestInit & { authRequired?: boo
   }
   if (!res.ok) {
     const errMsg = String(data.error || data.details || `Request failed (${res.status})`);
-    if (res.status === 401 && data.code === 'SESSION_REPLACED') {
-      notifySessionReplaced(errMsg || 'Session expired or replaced by a new device. Please sign in again.');
+    if (
+      res.status === 401 &&
+      (data.code === 'SESSION_REPLACED' || data.code === 'SESSION_REVOKED' || data.code === 'SESSION_EXPIRED')
+    ) {
+      notifySessionReplaced(errMsg || 'Session expired or revoked. Please sign in again.');
     }
     const err = new Error(errMsg);
     (err as Error & { status?: number; payload?: unknown }).status = res.status;
@@ -251,8 +258,11 @@ export async function fetchServerSession(): Promise<{
       error?: string;
     };
     if (!res.ok || !obj.authenticated) {
-      if (res.status === 401 && obj.code === 'SESSION_REPLACED') {
-        notifySessionReplaced(obj.error || 'Session expired or replaced by a new device. Please sign in again.');
+      if (
+        res.status === 401 &&
+        (obj.code === 'SESSION_REPLACED' || obj.code === 'SESSION_REVOKED' || obj.code === 'SESSION_EXPIRED')
+      ) {
+        notifySessionReplaced(obj.error || 'Session expired or revoked. Please sign in again.');
       }
       return { authenticated: false, code: obj.code, error: obj.error };
     }
@@ -342,6 +352,72 @@ export async function fetchAdminLoginHistoryApi(params?: {
   return apiJson(`/api/admin/security/login-history${q}`, { authRequired: true });
 }
 
+export async function fetchMySessionsApi(includeRevoked = false): Promise<{
+  sessions: ActiveSessionItem[];
+  total: number;
+  currentSessionId: string | null;
+}> {
+  const q = includeRevoked ? '?includeRevoked=true' : '';
+  return apiJson(`/api/auth/sessions${q}`, { authRequired: true });
+}
+
+export async function revokeMySessionApi(sessionId: string): Promise<{
+  revoked: boolean;
+  alreadyRevoked: boolean;
+  isCurrent: boolean;
+}> {
+  return apiJson(`/api/auth/sessions/${encodeURIComponent(sessionId)}/revoke`, {
+    method: 'POST',
+    authRequired: true,
+    body: JSON.stringify({}),
+  });
+}
+
+export async function fetchAdminSessionsApi(params?: {
+  uid?: string;
+  role?: string;
+  includeRevoked?: boolean;
+  limit?: number;
+}): Promise<{
+  sessions: ActiveSessionItem[];
+  total: number;
+  currentSessionId: string | null;
+}> {
+  const sp = new URLSearchParams();
+  if (params?.uid) sp.set('uid', params.uid);
+  if (params?.role && params.role !== 'all') sp.set('role', params.role);
+  if (params?.includeRevoked) sp.set('includeRevoked', 'true');
+  if (params?.limit) sp.set('limit', String(params.limit));
+  const q = sp.toString() ? `?${sp.toString()}` : '';
+  return apiJson(`/api/admin/security/sessions${q}`, { authRequired: true });
+}
+
+export async function revokeAdminSessionApi(sessionId: string): Promise<{
+  revoked: boolean;
+  alreadyRevoked: boolean;
+  isCurrent: boolean;
+}> {
+  return apiJson(`/api/admin/security/sessions/${encodeURIComponent(sessionId)}/revoke`, {
+    method: 'POST',
+    authRequired: true,
+    body: JSON.stringify({}),
+  });
+}
+
+export async function revokeAllAdminSessionsApi(uid?: string): Promise<{
+  revoked: boolean;
+  sessionsRevoked: boolean;
+  targetUid: string;
+  revokedCount: number;
+  isCurrentUser: boolean;
+}> {
+  return apiJson('/api/admin/security/sessions/revoke-all', {
+    method: 'POST',
+    authRequired: true,
+    body: JSON.stringify(uid ? { uid } : {}),
+  });
+}
+
 export async function fetchIntegrationStatus(): Promise<IntegrationStatus> {
   return apiJson<IntegrationStatus>('/api/integrations/status', { authRequired: true });
 }
@@ -395,7 +471,8 @@ export async function fetchAdminStatus(): Promise<{
 }
 
 export async function requestAdminSetupOtp(params: {
-  phoneNumber: string;
+  email?: string;
+  phoneNumber?: string;
   countryCode?: string;
 }): Promise<{
   sent: boolean;
@@ -410,16 +487,37 @@ export async function requestAdminSetupOtp(params: {
   });
 }
 
+export async function verifyAdminSetupOtp(params: {
+  email?: string;
+  phoneNumber?: string;
+  countryCode?: string;
+  challengeId: string;
+  otpCode: string;
+}): Promise<{
+  verified: boolean;
+  setupToken: string;
+  maskedEmail: string;
+  expiresInSeconds: number;
+}> {
+  return apiJson('/api/auth/admin/setup/verify-otp', {
+    method: 'POST',
+    body: JSON.stringify(params),
+  });
+}
+
 export async function setupSuperAdmin(params: {
-  phoneNumber: string;
-  countryCode: string;
+  email?: string;
+  phoneNumber?: string;
+  countryCode?: string;
   fullName: string;
   password: string;
   confirmPassword: string;
+  setupToken?: string;
   challengeId?: string;
   otpCode?: string;
   bootstrapKey?: string;
   firebaseIdToken?: string;
+  rememberMe?: boolean;
 }): Promise<{ token: string; csrfToken?: string; user: UserAccountProfile }> {
   const res = await apiJson<{ token: string; csrfToken?: string; user: UserAccountProfile }>('/api/auth/admin/setup', {
     method: 'POST',
@@ -1273,8 +1371,18 @@ export async function rejectAdminPasswordReset(
   });
 }
 
-export async function fetchAdminTeachers(): Promise<{ teachers: TeacherAccountSummary[] }> {
-  return apiJson('/api/admin/teachers', { authRequired: true });
+export async function fetchAdminTeachers(options?: {
+  includeArchived?: boolean;
+}): Promise<{ teachers: TeacherAccountSummary[] }> {
+  const qs = options?.includeArchived === false ? '?includeArchived=false' : '';
+  return apiJson(`/api/admin/teachers${qs}`, { authRequired: true });
+}
+
+export async function fetchAdminTeacherDetail(uid: string): Promise<{
+  teacher: TeacherAccountSummary;
+  activity: TeacherActivitySummary;
+}> {
+  return apiJson(`/api/admin/teachers/${encodeURIComponent(uid)}`, { authRequired: true });
 }
 
 export async function createAdminTeacher(payload: {
@@ -1316,7 +1424,8 @@ export async function updateAdminTeacher(
     assignedClasses?: string[];
     assignedBatches?: string[];
     permissions?: string[];
-    accountStatus?: 'active' | 'suspended';
+    accountStatus?: 'active' | 'suspended' | 'deactivated' | 'archived';
+    statusReason?: string;
   }
 ): Promise<{ updated: boolean; teacher: TeacherAccountSummary }> {
   return apiJson(`/api/admin/teachers/${encodeURIComponent(uid)}`, {
@@ -1324,6 +1433,88 @@ export async function updateAdminTeacher(
     authRequired: true,
     body: JSON.stringify(payload),
   });
+}
+
+export async function transitionAdminTeacherStatus(
+  uid: string,
+  action: TeacherLifecycleAction,
+  reason?: string
+): Promise<{
+  updated: boolean;
+  action: string;
+  status: TeacherAccountSummary['accountStatus'];
+  sessionsRevoked: number;
+  historyPreserved: boolean;
+  teacher: TeacherAccountSummary;
+}> {
+  return apiJson(`/api/admin/teachers/${encodeURIComponent(uid)}/status`, {
+    method: 'POST',
+    authRequired: true,
+    body: JSON.stringify({ action, reason }),
+  });
+}
+
+export async function issueAdminTeacherPasswordReset(
+  uid: string,
+  reason?: string
+): Promise<{
+  issued: boolean;
+  requestId: string;
+  teacherUid: string;
+  resetToken: string;
+  resetPath: string;
+  expiresAt: number;
+  emailSent: boolean;
+  emailStatus?: 'sent' | 'failed' | 'not_configured' | 'skipped_no_email';
+  emailError?: string;
+}> {
+  return apiJson(`/api/admin/teachers/${encodeURIComponent(uid)}/reset-password`, {
+    method: 'POST',
+    authRequired: true,
+    body: JSON.stringify({ reason }),
+  });
+}
+
+export async function fetchAdminTeacherSessions(
+  uid: string,
+  includeRevoked = true
+): Promise<{ uid: string; sessions: ActiveSessionItem[]; total: number }> {
+  const qs = includeRevoked ? '?includeRevoked=true' : '?includeRevoked=false';
+  return apiJson(`/api/admin/teachers/${encodeURIComponent(uid)}/sessions${qs}`, {
+    authRequired: true,
+  });
+}
+
+export async function revokeAdminTeacherSession(
+  uid: string,
+  sessionId: string
+): Promise<{ revoked: boolean; sessionId: string; uid: string }> {
+  return apiJson(
+    `/api/admin/teachers/${encodeURIComponent(uid)}/sessions/${encodeURIComponent(sessionId)}/revoke`,
+    {
+      method: 'POST',
+      authRequired: true,
+    }
+  );
+}
+
+export async function revokeAllAdminTeacherSessions(
+  uid: string
+): Promise<{ revoked: boolean; revokedCount: number; uid: string }> {
+  return apiJson(`/api/admin/teachers/${encodeURIComponent(uid)}/sessions/revoke-all`, {
+    method: 'POST',
+    authRequired: true,
+  });
+}
+
+export async function fetchAdminTeacherLoginHistory(
+  uid: string,
+  limit = 50
+): Promise<{ uid: string; history: LoginHistoryItem[]; total: number }> {
+  return apiJson(
+    `/api/admin/teachers/${encodeURIComponent(uid)}/login-history?limit=${encodeURIComponent(String(limit))}`,
+    { authRequired: true }
+  );
 }
 
 export async function fetchTeacherStudents(): Promise<{ students: TeacherStudentRosterItem[] }> {
@@ -2165,23 +2356,39 @@ export async function uploadMediaWithProgressApi(
   });
 }
 
+export async function fetchMaterialStorageStatusApi(): Promise<MaterialStorageStatus> {
+  return apiJson('/api/materials/storage-status', { authRequired: true });
+}
+
 export async function fetchStudyMaterialsApi(filters?: {
   classLevel?: string;
+  board?: string;
   subject?: string;
   chapter?: string;
   topic?: string;
   materialType?: string;
   search?: string;
+  publishStatus?: 'published' | 'draft';
+  includeArchived?: boolean;
+  archivedOnly?: boolean;
 }): Promise<{ materials: StudyMaterialV2Record[] }> {
   const sp = new URLSearchParams();
   if (filters?.classLevel && !filters.classLevel.startsWith('All')) sp.set('classLevel', filters.classLevel);
+  if (filters?.board && !filters.board.startsWith('All')) sp.set('board', filters.board);
   if (filters?.subject && !filters.subject.startsWith('All')) sp.set('subject', filters.subject);
   if (filters?.chapter && !filters.chapter.startsWith('All')) sp.set('chapter', filters.chapter);
   if (filters?.topic && !filters.topic.startsWith('All')) sp.set('topic', filters.topic);
   if (filters?.materialType && !filters.materialType.startsWith('All')) sp.set('materialType', filters.materialType);
   if (filters?.search) sp.set('search', filters.search);
+  if (filters?.publishStatus) sp.set('publishStatus', filters.publishStatus);
+  if (filters?.includeArchived) sp.set('includeArchived', 'true');
+  if (filters?.archivedOnly) sp.set('archivedOnly', 'true');
   const q = sp.toString() ? `?${sp.toString()}` : '';
   return apiJson(`/api/materials${q}`, { authRequired: true });
+}
+
+export async function fetchStudyMaterialByIdApi(materialId: string): Promise<{ material: StudyMaterialV2Record }> {
+  return apiJson(`/api/materials/${encodeURIComponent(materialId)}`, { authRequired: true });
 }
 
 export async function createStudyMaterialApi(payload: {
@@ -2193,8 +2400,10 @@ export async function createStudyMaterialApi(payload: {
   subject: string;
   chapter?: string;
   topic?: string;
+  teacherName?: string;
   materialType: 'PDF Notes' | 'JPG Diagram' | 'Worksheet';
   fileUrl?: string;
+  thumbnailUrl?: string;
   fileDataUrl?: string | null;
   mimeType?: string | null;
   fileSizeLabel?: string;
@@ -2214,12 +2423,21 @@ export async function updateStudyMaterialApi(
   materialId: string,
   payload: Partial<{
     title: string;
+    branchId: BranchId | 'all';
     classLevel: string;
+    board: string;
+    batchId: string;
     subject: string;
     chapter: string;
     topic: string;
+    teacherName: string;
     materialType: 'PDF Notes' | 'JPG Diagram' | 'Worksheet';
     fileUrl: string;
+    thumbnailUrl: string;
+    fileDataUrl: string | null;
+    mimeType: string | null;
+    fileSizeLabel: string;
+    pagesLabel: string;
     previewText: string;
     publishStatus: 'published' | 'draft';
     accessMode: 'free' | 'enrolled' | 'paid';
@@ -2232,11 +2450,68 @@ export async function updateStudyMaterialApi(
   });
 }
 
-export async function deleteStudyMaterialApi(materialId: string): Promise<{ deleted: boolean }> {
-  return apiJson(`/api/materials/${encodeURIComponent(materialId)}`, {
+export async function restoreStudyMaterialApi(
+  materialId: string
+): Promise<{ restored: boolean; material: StudyMaterialV2Record }> {
+  return apiJson(`/api/materials/${encodeURIComponent(materialId)}/restore`, {
+    method: 'POST',
+    authRequired: true,
+  });
+}
+
+export async function deleteStudyMaterialApi(
+  materialId: string,
+  options?: { permanent?: boolean }
+): Promise<{ deleted: boolean; archived?: boolean; permanent?: boolean }> {
+  const q = options?.permanent ? '?permanent=true' : '';
+  return apiJson(`/api/materials/${encodeURIComponent(materialId)}${q}`, {
     method: 'DELETE',
     authRequired: true,
   });
+}
+
+function parseContentDispositionFilename(headerVal: string | null): string | null {
+  if (!headerVal) return null;
+  const utfMatch = headerVal.match(/filename\*\s*=\s*UTF-8''([^;\s]+)/i);
+  if (utfMatch?.[1]) {
+    try {
+      return decodeURIComponent(utfMatch[1]).replace(/[/\\]/g, '_');
+    } catch {
+      // fall through
+    }
+  }
+  const plainMatch = headerVal.match(/filename\s*=\s*(?:"([^"]+)"|([^;\s]+))/i);
+  const raw = plainMatch?.[1] || plainMatch?.[2];
+  return raw ? raw.replace(/[/\\]/g, '_').trim() : null;
+}
+
+export async function downloadStudyMaterialBlobApi(
+  materialId: string,
+  inline = false
+): Promise<{ blob: Blob; contentType: string; filename: string }> {
+  const authHeaders = await getAuthHeaders(true);
+  delete authHeaders['Content-Type'];
+  const q = inline ? '?inline=true' : '';
+  const res = await fetch(`/api/materials/${encodeURIComponent(materialId)}/download${q}`, {
+    method: 'GET',
+    credentials: 'include',
+    headers: authHeaders,
+  });
+  if (!res.ok) {
+    let message = `Unable to download study material (${res.status}).`;
+    try {
+      const errJson = (await res.json()) as { error?: string; message?: string };
+      if (errJson?.error) message = errJson.error;
+      else if (errJson?.message) message = errJson.message;
+    } catch {
+      // ignore non-JSON error body
+    }
+    throw new Error(message);
+  }
+  const blob = await res.blob();
+  const contentType = (res.headers.get('content-type') || blob.type || 'application/octet-stream').toLowerCase();
+  const filename = parseContentDispositionFilename(res.headers.get('content-disposition')) || 'ERI_Study_Note.pdf';
+  return { blob, contentType, filename };
 }
 
 export async function fetchVideoLecturesApi(filters?: {
@@ -2246,6 +2521,9 @@ export async function fetchVideoLecturesApi(filters?: {
   topic?: string;
   board?: string;
   search?: string;
+  publishStatus?: 'published' | 'draft';
+  includeArchived?: boolean;
+  archivedOnly?: boolean;
 }): Promise<{ videos: VideoLectureV2Record[] }> {
   const sp = new URLSearchParams();
   if (filters?.classLevel && !filters.classLevel.startsWith('All')) sp.set('classLevel', filters.classLevel);
@@ -2254,8 +2532,15 @@ export async function fetchVideoLecturesApi(filters?: {
   if (filters?.topic && !filters.topic.startsWith('All')) sp.set('topic', filters.topic);
   if (filters?.board && !filters.board.startsWith('All')) sp.set('board', filters.board);
   if (filters?.search) sp.set('search', filters.search);
+  if (filters?.publishStatus) sp.set('publishStatus', filters.publishStatus);
+  if (filters?.includeArchived) sp.set('includeArchived', 'true');
+  if (filters?.archivedOnly) sp.set('archivedOnly', 'true');
   const q = sp.toString() ? `?${sp.toString()}` : '';
   return apiJson(`/api/videos${q}`, { authRequired: true });
+}
+
+export async function fetchVideoLectureByIdApi(videoId: string): Promise<{ video: VideoLectureV2Record }> {
+  return apiJson(`/api/videos/${encodeURIComponent(videoId)}`, { authRequired: true });
 }
 
 export async function createVideoLectureApi(payload: {
@@ -2287,14 +2572,18 @@ export async function updateVideoLectureApi(
   videoId: string,
   payload: Partial<{
     title: string;
+    branchId: BranchId | 'all';
+    batchId: string;
     classLevel: string;
     board: string;
     subject: string;
     chapter: string;
     topic: string;
+    teacherName: string;
     duration: string;
     videoUrl: string;
     thumbnailUrl: string;
+    objectives: string[];
     notesSummary: string;
     publishStatus: 'published' | 'draft';
     accessMode: 'free' | 'enrolled' | 'paid';
@@ -2307,9 +2596,18 @@ export async function updateVideoLectureApi(
   });
 }
 
-export async function deleteVideoLectureApi(videoId: string): Promise<{ deleted: boolean }> {
+export async function deleteVideoLectureApi(videoId: string): Promise<{ deleted: boolean; archived?: boolean }> {
   return apiJson(`/api/videos/${encodeURIComponent(videoId)}`, {
     method: 'DELETE',
+    authRequired: true,
+  });
+}
+
+export async function restoreVideoLectureApi(
+  videoId: string
+): Promise<{ restored: boolean; video: VideoLectureV2Record }> {
+  return apiJson(`/api/videos/${encodeURIComponent(videoId)}/restore`, {
+    method: 'POST',
     authRequired: true,
   });
 }

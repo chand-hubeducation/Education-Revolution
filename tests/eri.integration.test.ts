@@ -707,11 +707,19 @@ describe('Module 11 — Strict Password Privacy, Argon2id Auth, Email OTP Activa
       });
       assert.equal(replayOnboard.status, 400);
 
-      // Normal teacher login uses mobile + password with zero OTP
-      const teacherLogin = await fetch(`${baseUrl}/api/auth/teacher/login`, {
+      // Unverified teacher mobile login is rejected (403 PHONE_NOT_VERIFIED); email + password works with zero OTP
+      const unverifiedTeacherMobile = await fetch(`${baseUrl}/api/auth/teacher/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ phoneNumber: '9811122233', countryCode: '+91', password: 'TeacherPass@2026' }),
+      });
+      assert.equal(unverifiedTeacherMobile.status, 403);
+      assert.equal(((await unverifiedTeacherMobile.json()) as { code: string }).code, 'PHONE_NOT_VERIFIED');
+
+      const teacherLogin = await fetch(`${baseUrl}/api/auth/teacher/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: 'yusuf.sobhan@eri.edu.in', password: 'TeacherPass@2026' }),
       });
       assert.equal(teacherLogin.status, 200);
       const teacherAuth = (await teacherLogin.json()) as { token: string };
@@ -1020,7 +1028,7 @@ describe('Module 11 — Strict Password Privacy, Argon2id Auth, Email OTP Activa
         await fetch(`${baseUrl}/api/auth/login`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ phoneNumber: '7319785754', countryCode: '+91', password: 'AdminRecovered@2026', roleHint: 'admin' }),
+          body: JSON.stringify({ email: 'educationrevolution90@gmail.com', password: 'AdminRecovered@2026', roleHint: 'admin' }),
         })
       ).json()) as { token: string };
       adminSetup.token = freshAdminLogin.token;
@@ -1946,13 +1954,25 @@ describe('Master Upgrade Phase 1 — Branch Manager RBAC, Email OTP Activation, 
         password: 'ManagerInitialPass@2026',
       });
 
-      // 4. Branch Manager signs in with mobile + password (zero OTP) -> changes password -> old token revoked
-      const mgrLoginRes = await fetch(`${baseUrl}/api/auth/login`, {
+      // 4. Branch Manager unverified mobile is rejected; email + password succeeds (zero OTP) -> changes password -> old token revoked
+      const unverifiedMgrMobile = await fetch(`${baseUrl}/api/auth/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           phoneNumber: '9822200011',
           countryCode: '+91',
+          password: 'ManagerInitialPass@2026',
+          roleHint: 'admin',
+        }),
+      });
+      assert.equal(unverifiedMgrMobile.status, 403);
+      assert.equal(((await unverifiedMgrMobile.json()) as { code: string }).code, 'PHONE_NOT_VERIFIED');
+
+      const mgrLoginRes = await fetch(`${baseUrl}/api/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: 'manager.allalpatti@eri.edu.in',
           password: 'ManagerInitialPass@2026',
           roleHint: 'admin',
         }),
@@ -4696,8 +4716,9 @@ describe('Phase 2 — Clean Path Routing, Super Admin RBAC, Emergency Recovery, 
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ phoneNumber: '7319785754', countryCode: '+91', password: 'SuperInit#Password1', roleHint: 'admin' }),
       });
-      assert.equal(mobileLogin.status, 200);
-      const superToken = ((await mobileLogin.json()) as { token: string }).token;
+      assert.equal(mobileLogin.status, 403);
+      assert.equal(((await mobileLogin.json()) as { code: string }).code, 'PHONE_NOT_VERIFIED');
+      const superToken = emailLoginJson.token;
 
       const badLogin = await fetch(`${baseUrl}/api/auth/login`, {
         method: 'POST',

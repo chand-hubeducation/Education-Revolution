@@ -614,8 +614,14 @@ describe('Cloudflare Pages Functions Backend Audit & Parity', () => {
         password: 'FacultyEdgePass@2026',
       });
 
-      const tLogin = await callCf(env, 'POST', '/api/auth/teacher/login', {
+      const unverifiedTeacher = await callCf(env, 'POST', '/api/auth/teacher/login', {
         body: { phoneNumber: '9811122334', countryCode: '+91', password: 'FacultyEdgePass@2026' },
+      });
+      assert.equal(unverifiedTeacher.status, 403);
+      assert.equal(((await unverifiedTeacher.json()) as { code: string }).code, 'PHONE_NOT_VERIFIED');
+
+      const tLogin = await callCf(env, 'POST', '/api/auth/teacher/login', {
+        body: { email: 'faculty.edge@eri.edu.in', password: 'FacultyEdgePass@2026' },
       });
       assert.equal(tLogin.status, 200);
       const tToken = ((await tLogin.json()) as { token: string }).token;
@@ -886,8 +892,14 @@ describe('Cloudflare Pages Functions Backend Audit & Parity', () => {
         password: 'CfManagerPass@2026',
       });
 
-      const mgrLoginRes = await callCf(env, 'POST', '/api/auth/login', {
+      const mgrUnverifiedMobileRes = await callCf(env, 'POST', '/api/auth/login', {
         body: { phoneNumber: '9822233445', countryCode: '+91', password: 'CfManagerPass@2026', roleHint: 'admin' },
+      });
+      assert.equal(mgrUnverifiedMobileRes.status, 403);
+      assert.equal(((await mgrUnverifiedMobileRes.json()) as { code?: string }).code, 'PHONE_NOT_VERIFIED');
+
+      const mgrLoginRes = await callCf(env, 'POST', '/api/auth/login', {
+        body: { email: 'cf.manager@eri.edu.in', password: 'CfManagerPass@2026', roleHint: 'admin' },
       });
       assert.equal(mgrLoginRes.status, 200);
       const mgrToken = ((await mgrLoginRes.json()) as { token: string }).token;
@@ -1044,11 +1056,17 @@ describe('Cloudflare Pages Functions Backend Audit & Parity', () => {
         password: 'CfTeacherP3Pass@2026',
       });
 
-      const cfTLogin = (await (
-        await callCf(env, 'POST', '/api/auth/teacher/login', {
-          body: { phoneNumber: '9833344556', countryCode: '+91', password: 'CfTeacherP3Pass@2026' },
-        })
-      ).json()) as { token: string };
+      const cfTUnverified = await callCf(env, 'POST', '/api/auth/teacher/login', {
+        body: { phoneNumber: '9833344556', countryCode: '+91', password: 'CfTeacherP3Pass@2026' },
+      });
+      assert.equal(cfTUnverified.status, 403);
+      assert.equal(((await cfTUnverified.json()) as { code?: string }).code, 'PHONE_NOT_VERIFIED');
+
+      const cfTLoginRes = await callCf(env, 'POST', '/api/auth/teacher/login', {
+        body: { email: 'cf.teacher.p3@eri.edu.in', password: 'CfTeacherP3Pass@2026' },
+      });
+      assert.equal(cfTLoginRes.status, 200);
+      const cfTLogin = (await cfTLoginRes.json()) as { token: string };
 
       const cfTDash = await callCf(env, 'GET', '/api/teacher/dashboard', {
         headers: { Authorization: `Bearer ${cfTLogin.token}` },
@@ -2550,18 +2568,20 @@ describe('Cloudflare ERP Stage 5 — Portals Own-Scope, Timetable Conflicts, Bra
       const setupJson = (await setupRes.json()) as { token: string; user: { role: string } };
       assert.equal(setupJson.user.role, 'super_admin');
 
-      // 2. Super Admin login via Email + Password & Mobile + Password; wrong password -> 401
+      // 2. Super Admin login via Email + Password; unverified Mobile rejected (403 PHONE_NOT_VERIFIED); wrong password -> 401
       const emailLogin = await callCf(env, 'POST', '/api/auth/login', {
         body: { email: 'educationrevolution90@gmail.com', password: 'CfSuperInit#Password1', roleHint: 'admin' },
       });
       assert.equal(emailLogin.status, 200);
-      assert.equal(((await emailLogin.json()) as { user: { role: string } }).user.role, 'super_admin');
+      const emailLoginJson = (await emailLogin.json()) as { token: string; user: { role: string } };
+      assert.equal(emailLoginJson.user.role, 'super_admin');
 
       const mobileLogin = await callCf(env, 'POST', '/api/auth/login', {
         body: { phoneNumber: '7319785754', countryCode: '+91', password: 'CfSuperInit#Password1', roleHint: 'admin' },
       });
-      assert.equal(mobileLogin.status, 200);
-      const superToken = ((await mobileLogin.json()) as { token: string }).token;
+      assert.equal(mobileLogin.status, 403);
+      assert.equal(((await mobileLogin.json()) as { code: string }).code, 'PHONE_NOT_VERIFIED');
+      const superToken = emailLoginJson.token;
 
       assert.equal(
         (

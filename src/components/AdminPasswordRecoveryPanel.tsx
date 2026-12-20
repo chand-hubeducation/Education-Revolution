@@ -7,23 +7,45 @@ import {
   fetchAdminPasswordResets,
   fetchAdminStaffApi,
   fetchAdminTeachers,
+  issueAdminTeacherPasswordReset,
   rejectAdminPasswordReset,
+  transitionAdminTeacherStatus,
   updateAdminStaffApi,
   updateAdminTeacher,
 } from '../services/apiService';
-import { BranchId, PasswordResetRequestItem, TeacherAccountSummary } from '../types';
+import {
+  BranchId,
+  PasswordResetRequestItem,
+  TeacherAccountSummary,
+  TeacherLifecycleAction,
+} from '../types';
 import { isAdminOrManagerRole, isAnyAdminRole, isSuperAdminRole } from '../services/authService';
+import {
+  getAccountStatusLabel,
+  TEACHER_PERMISSION_CATALOG,
+} from '../../shared/teacherPermissions';
+import {
+  TeacherHistoryModal,
+  TeacherLifecycleConfirmModal,
+  TeacherResetPasswordModal,
+  TeacherSessionsModal,
+} from './TeacherLifecycleModals';
 
-const TEACHER_PERMISSION_OPTIONS: Array<{ id: string; label: string }> = [
-  { id: 'view_assigned_students', label: 'View Branch Roster' },
-  { id: 'mark_attendance', label: 'Mark Attendance' },
-  { id: 'publish_announcements', label: 'Publish Notices' },
-  { id: 'manage_assignments', label: 'Assign Homework' },
-  { id: 'manage_exams', label: 'Manage CBT Exams' },
-  { id: 'generate_questions', label: 'AI Question Bank' },
-  { id: 'host_live_class', label: 'Host Live Class' },
-  { id: 'manage_library', label: 'Study Library' },
-];
+const TEACHER_PERMISSION_OPTIONS = TEACHER_PERMISSION_CATALOG;
+
+function accountStatusBadge(status: TeacherAccountSummary['accountStatus']): string {
+  switch (status) {
+    case 'active':
+      return 'bg-success-container text-on-success-container';
+    case 'suspended':
+      return 'bg-warning-container text-on-warning-container';
+    case 'deactivated':
+    case 'archived':
+      return 'bg-light-error-container text-light-on-error-container';
+    default:
+      return 'bg-light-surface-container text-light-outline';
+  }
+}
 
 function resetStatusBadge(status: PasswordResetRequestItem['status']): string {
   switch (status) {
@@ -52,7 +74,10 @@ export const AdminPasswordRecoveryPanel: React.FC = () => {
     token: string;
     urlPath: string;
     expiresAt: number;
+    emailStatus?: 'sent' | 'failed' | 'not_configured' | 'skipped_no_email';
+    emailError?: string;
   } | null>(null);
+  const [showIssuedLink, setShowIssuedLink] = useState(false);
 
   // Ephemeral notice shown after pre-registering a passwordless account
   const [preRegisteredNotice, setPreRegisteredNotice] = useState<{
@@ -89,8 +114,22 @@ export const AdminPasswordRecoveryPanel: React.FC = () => {
     branchId: BranchId;
     assignedClasses: string[];
     assignedBatches: string[];
+    permissions: string[];
   } | null>(null);
   const [savingTeacher, setSavingTeacher] = useState(false);
+
+  // Phase 5 teacher lifecycle filters & modals (Super Admin exclusive)
+  const [teacherStatusFilter, setTeacherStatusFilter] = useState<
+    'all' | 'active' | 'suspended' | 'deactivated' | 'archived'
+  >('all');
+  const [showArchivedTeachers, setShowArchivedTeachers] = useState(true);
+  const [lifecycleTarget, setLifecycleTarget] = useState<{
+    teacher: TeacherAccountSummary;
+    action: TeacherLifecycleAction;
+  } | null>(null);
+  const [resetPasswordTarget, setResetPasswordTarget] = useState<TeacherAccountSummary | null>(null);
+  const [sessionsTarget, setSessionsTarget] = useState<TeacherAccountSummary | null>(null);
+  const [historyTarget, setHistoryTarget] = useState<TeacherAccountSummary | null>(null);
 
   const availableClassOptions = Array.from(
     new Set([
@@ -132,7 +171,7 @@ export const AdminPasswordRecoveryPanel: React.FC = () => {
     try {
       const [pwrRes, tchRes, stfRes] = await Promise.all([
         fetchAdminPasswordResets(),
-        fetchAdminTeachers(),
+        fetchAdminTeachers({ includeArchived: isSuperAdmin }),
         isSuperAdmin ? fetchAdminStaffApi() : Promise.resolve({ staff: [] }),
       ]);
       setRequests(pwrRes.requests);
@@ -150,6 +189,10 @@ export const AdminPasswordRecoveryPanel: React.FC = () => {
       setTBranch(currentUser.branchId);
     }
     void loadData();
+    return () => {
+      setIssuedSecretLink(null);
+      setShowIssuedLink(false);
+    };
   }, [currentUser?.uid, currentUser?.role, currentUser?.branchId]);
 
   if (!isAdminOrManager) return null;
@@ -159,6 +202,7 @@ export const AdminPasswordRecoveryPanel: React.FC = () => {
     try {
       const res = await approveAdminPasswordReset(req.request_id);
       const fullUrl = `${window.location.origin}${res.resetPath}`;
+      setShowIssuedLink(false);
       setIssuedSecretLink({
         title: `One-Time Password Reset Link for ${req.full_name || req.identifier_submitted}`,
         token: res.resetToken,
@@ -251,6 +295,7 @@ export const AdminPasswordRecoveryPanel: React.FC = () => {
         branchScope: editTeacher.branchId,
         assignedClasses: editTeacher.assignedClasses,
         assignedBatches: editTeacher.assignedBatches,
+        permissions: editTeacher.permissions,
       });
       showToast(`Updated faculty profile for ${editTeacher.fullName}.`);
       setEditTeacher(null);
@@ -262,15 +307,51 @@ export const AdminPasswordRecoveryPanel: React.FC = () => {
     }
   };
 
-  const handleToggleTeacherStatus = async (teacher: TeacherAccountSummary) => {
+  const handleConfirmLifecycleAction = async (reason: string) => {
+    if (!lifecycleTarget) return;
+    const { teacher, action } = lifecycleTarget;
     setBusyId(teacher.uid);
     try {
-      const nextStatus = teacher.accountStatus === 'active' ? 'suspended' : 'active';
-      await updateAdminTeacher(teacher.uid, { accountStatus: nextStatus });
-      showToast(`${teacher.displayName} marked ${nextStatus}.`);
+      const res = await transitionAdminTeacherStatus(teacher.uid, action, reason || undefined);
+      const revokedNote =
+        res.sessionsRevoked > 0 ? ` (${res.sessionsRevoked} active session(s) signed out)` : '';
+      showToast(`${teacher.displayName} is now ${getAccountStatusLabel(res.status)}${revokedNote}.`);
+      setLifecycleTarget(null);
       await loadData();
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Unable to update teacher account.');
+      showToast(err instanceof Error ? err.message : 'Unable to update teacher status.');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleConfirmTeacherResetPassword = async (reason: string) => {
+    if (!resetPasswordTarget) return;
+    const target = resetPasswordTarget;
+    setBusyId(target.uid);
+    try {
+      const res = await issueAdminTeacherPasswordReset(target.uid, reason || undefined);
+      const fullUrl = `${window.location.origin}${res.resetPath}`;
+      setShowIssuedLink(false);
+      setIssuedSecretLink({
+        title: `One-Time Teacher Password Reset Link for ${target.displayName}`,
+        token: res.resetToken,
+        urlPath: fullUrl,
+        expiresAt: res.expiresAt,
+        emailStatus: res.emailStatus ?? (res.emailSent ? 'sent' : 'not_configured'),
+        emailError: res.emailError,
+      });
+      const deliveryMsg =
+        res.emailSent && res.emailStatus !== 'failed'
+          ? 'Single-use 30-minute reset link generated and emailed to teacher.'
+          : res.emailStatus === 'failed'
+          ? 'Reset link generated, but email delivery failed. Share securely.'
+          : 'Single-use 30-minute reset link generated (email not configured). Share securely.';
+      showToast(deliveryMsg);
+      setResetPasswordTarget(null);
+      await loadData();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Unable to issue teacher password reset link.');
     } finally {
       setBusyId(null);
     }
@@ -413,16 +494,43 @@ export const AdminPasswordRecoveryPanel: React.FC = () => {
       {issuedSecretLink && (
         <div className="rounded-xl bg-light-primary-container/35 border border-light-secondary/50 p-4 space-y-2.5 text-xs">
           <div className="flex items-start justify-between gap-2">
-            <div>
-              <p className="font-title text-sm font-bold text-light-primary">{issuedSecretLink.title}</p>
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="font-title text-sm font-bold text-light-primary">{issuedSecretLink.title}</p>
+                <span className="px-2 py-0.5 rounded-full bg-warning-container text-on-warning-container font-label text-[10px] font-semibold">
+                  Single-use · Expires in 30 min
+                </span>
+              </div>
               <p className="text-[11px] text-light-on-surface-variant">
-                Share this link securely with the verified owner. It is shown once, hashed via SHA-256 on the server,
-                and expires at {new Date(issuedSecretLink.expiresAt).toLocaleString()}.
+                Shown once in memory only (never stored locally, hashed via SHA-256 on the server). Valid for a single
+                password reset until <strong>{new Date(issuedSecretLink.expiresAt).toLocaleString()}</strong>.
               </p>
+              {issuedSecretLink.emailStatus && (
+                <p
+                  className={`text-[11px] font-medium ${
+                    issuedSecretLink.emailStatus === 'sent'
+                      ? 'text-on-success-container'
+                      : issuedSecretLink.emailStatus === 'failed'
+                      ? 'text-light-error'
+                      : 'text-light-on-surface-variant'
+                  }`}
+                >
+                  {issuedSecretLink.emailStatus === 'sent'
+                    ? 'Email delivery: Sent to teacher email via Resend.'
+                    : issuedSecretLink.emailStatus === 'failed'
+                    ? `Email delivery: Failed${issuedSecretLink.emailError ? ` (${issuedSecretLink.emailError})` : ''}. Share the link securely yourself.`
+                    : issuedSecretLink.emailStatus === 'skipped_no_email'
+                    ? 'Email delivery: Skipped (no email on file). Share the link securely.'
+                    : 'Email delivery: Not configured on server. Share the link securely.'}
+                </p>
+              )}
             </div>
             <button
               type="button"
-              onClick={() => setIssuedSecretLink(null)}
+              onClick={() => {
+                setIssuedSecretLink(null);
+                setShowIssuedLink(false);
+              }}
               className="text-light-outline hover:text-light-primary cursor-pointer"
               aria-label="Dismiss one-time link"
             >
@@ -431,11 +539,21 @@ export const AdminPasswordRecoveryPanel: React.FC = () => {
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <input
-              type="text"
+              type={showIssuedLink ? 'text' : 'password'}
               readOnly
+              autoComplete="off"
+              spellCheck={false}
+              aria-label="Single-use password reset link"
               value={issuedSecretLink.urlPath}
               className="flex-1 min-w-[220px] min-h-[38px] px-2.5 rounded-lg border border-light-outline-variant bg-light-surface font-mono text-[11px]"
             />
+            <button
+              type="button"
+              onClick={() => setShowIssuedLink((prev) => !prev)}
+              className="px-3 min-h-[38px] rounded-lg border border-light-outline-variant font-label font-semibold text-light-primary cursor-pointer"
+            >
+              {showIssuedLink ? 'Hide' : 'Reveal'}
+            </button>
             <button
               type="button"
               onClick={() => copyText(issuedSecretLink.urlPath, 'One-time link')}
@@ -542,8 +660,9 @@ export const AdminPasswordRecoveryPanel: React.FC = () => {
           )}
         </div>
 
-        {/* Right: Passwordless Teacher Onboarding & Permissions */}
+        {/* Right: Passwordless Teacher Onboarding & Lifecycle Controls */}
         <div className="lg:col-span-6 space-y-4">
+          {isSuperAdmin ? (
           <form
             onSubmit={handleCreateTeacher}
             className="rounded-xl border border-light-outline-variant/60 bg-light-surface p-4 space-y-3 text-xs"
@@ -588,16 +707,14 @@ export const AdminPasswordRecoveryPanel: React.FC = () => {
                   aria-label="Joining Date"
                   className="flex-1 min-h-[38px] px-2.5 rounded-lg border border-light-outline-variant bg-light-surface-container-lowest"
                 />
-                {isSuperAdmin && (
-                  <input
-                    type="number"
-                    min={0}
-                    value={tSalary}
-                    onChange={(e) => setTSalary(e.target.value)}
-                    placeholder="Salary ₹/mo (Admin)"
-                    className="w-36 min-h-[38px] px-2.5 rounded-lg border border-light-outline-variant bg-light-surface-container-lowest"
-                  />
-                )}
+                <input
+                  type="number"
+                  min={0}
+                  value={tSalary}
+                  onChange={(e) => setTSalary(e.target.value)}
+                  placeholder="Salary ₹/mo (Admin)"
+                  className="w-36 min-h-[38px] px-2.5 rounded-lg border border-light-outline-variant bg-light-surface-container-lowest"
+                />
               </div>
               <input
                 type="email"
@@ -619,9 +736,8 @@ export const AdminPasswordRecoveryPanel: React.FC = () => {
                 />
                 <select
                   value={tBranch}
-                  disabled={!isAnyAdmin}
                   onChange={(e) => setTBranch(e.target.value as BranchId)}
-                  className="min-h-[38px] px-2 rounded-lg border border-light-outline-variant bg-light-surface-container-lowest disabled:opacity-75"
+                  className="min-h-[38px] px-2 rounded-lg border border-light-outline-variant bg-light-surface-container-lowest"
                 >
                   <option value="sobhan">Sobhan</option>
                   <option value="allalpatti">Allalpatti</option>
@@ -694,6 +810,7 @@ export const AdminPasswordRecoveryPanel: React.FC = () => {
                   return (
                     <label
                       key={perm.id}
+                      title={perm.description}
                       className="flex items-center gap-1.5 p-1.5 rounded border border-light-outline-variant/50 bg-light-surface-container-lowest cursor-pointer text-[11px]"
                     >
                       <input
@@ -720,31 +837,111 @@ export const AdminPasswordRecoveryPanel: React.FC = () => {
               {creatingTeacher ? 'Pre-Registering Faculty...' : 'Pre-Register Faculty (Gmail OTP Activation)'}
             </button>
           </form>
+          ) : (
+            <div className="rounded-xl border border-light-outline-variant/60 bg-light-surface p-3.5 text-xs text-light-on-surface-variant">
+              Faculty lifecycle actions (create, edit, suspend, deactivate, archive, permissions, password reset, and
+              session revocation) are restricted exclusively to the Super Admin.
+            </div>
+          )}
 
           {/* Existing Teachers Directory */}
-          <div className="space-y-2 text-xs">
-            <h3 className="font-title text-sm font-bold text-light-primary">
-              Faculty Directory ({teachers.length})
-            </h3>
+          <div className="space-y-2.5 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="font-title text-sm font-bold text-light-primary">
+                Faculty Directory ({teachers.length})
+              </h3>
+              {isSuperAdmin && (
+                <label className="inline-flex items-center gap-1.5 text-[11px] text-light-on-surface-variant cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={showArchivedTeachers}
+                    onChange={(e) => setShowArchivedTeachers(e.target.checked)}
+                  />
+                  <span>Show archived</span>
+                </label>
+              )}
+            </div>
+
+            {isSuperAdmin && (
+              <div className="flex flex-wrap gap-1.5">
+                {(['all', 'active', 'suspended', 'deactivated', 'archived'] as const).map((st) => (
+                  <button
+                    key={st}
+                    type="button"
+                    onClick={() => setTeacherStatusFilter(st)}
+                    className={`px-2.5 py-1 rounded-md border text-[10px] font-semibold capitalize cursor-pointer ${
+                      teacherStatusFilter === st
+                        ? 'bg-light-primary text-light-on-primary border-light-primary'
+                        : 'bg-light-surface border-light-outline-variant text-light-on-surface-variant'
+                    }`}
+                  >
+                    {st}
+                  </button>
+                ))}
+              </div>
+            )}
+
             {teachers.length === 0 ? (
               <p className="text-[11px] text-light-on-surface-variant">
                 No backend-provisioned faculty accounts yet. Use the form above to pre-register a teacher.
               </p>
             ) : (
-              <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
-                {teachers.map((t) => (
+              <div className="space-y-2 max-h-96 overflow-y-auto pr-1">
+                {teachers
+                  .filter((t) => {
+                    if (!showArchivedTeachers && t.accountStatus === 'archived' && teacherStatusFilter !== 'archived') {
+                      return false;
+                    }
+                    if (teacherStatusFilter !== 'all' && t.accountStatus !== teacherStatusFilter) {
+                      return false;
+                    }
+                    return true;
+                  })
+                  .map((t) => (
                   <div
                     key={t.uid}
                     className="rounded-lg border border-light-outline-variant/60 bg-light-surface p-3 space-y-2"
                   >
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <p className="font-bold text-light-primary">{t.displayName}</p>
-                        <p className="text-[11px] text-light-on-surface-variant">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <p className="font-bold text-light-primary">{t.displayName}</p>
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${accountStatusBadge(
+                              t.accountStatus
+                            )}`}
+                          >
+                            {getAccountStatusLabel(t.accountStatus)}
+                          </span>
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                              t.activationStatus !== 'pending_activation' && t.hasPasswordSet
+                                ? 'bg-light-primary-container text-light-on-primary-container'
+                                : 'bg-warning-container text-on-warning-container'
+                            }`}
+                          >
+                            {t.activationStatus === 'pending_activation'
+                              ? 'Pending Gmail OTP'
+                              : t.hasPasswordSet
+                              ? 'Password Active'
+                              : 'Setup Pending'}
+                          </span>
+                          {isSuperAdmin && typeof t.activeSessionCount === 'number' && t.activeSessionCount > 0 && (
+                            <span className="px-2 py-0.5 rounded-full bg-light-secondary-container text-light-on-secondary-container font-mono text-[10px] font-semibold">
+                              {t.activeSessionCount} active device{t.activeSessionCount === 1 ? '' : 's'}
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-[11px] text-light-on-surface-variant mt-0.5">
                           {t.subject || 'Faculty'} • {t.branchId} • {t.phoneNumber || t.email}
                           {t.qualification ? ` • ${t.qualification}` : ''}
                           {t.joiningDate ? ` • Joined ${t.joiningDate}` : ''}
                         </p>
+                        {t.statusReason && (
+                          <p className="text-[10px] text-light-outline mt-0.5">
+                            Status note: {t.statusReason}
+                          </p>
+                        )}
                         {((t.assignedClasses && t.assignedClasses.length > 0) ||
                           (t.assignedBatches && t.assignedBatches.length > 0) ||
                           (isSuperAdmin && typeof t.salary === 'number')) && (
@@ -767,61 +964,115 @@ export const AdminPasswordRecoveryPanel: React.FC = () => {
                           </div>
                         )}
                       </div>
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <span
-                          className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
-                            t.activationStatus !== 'pending_activation' && t.hasPasswordSet
-                              ? 'bg-success-container text-on-success-container'
-                              : 'bg-warning-container text-on-warning-container'
-                          }`}
-                        >
-                          {t.activationStatus === 'pending_activation'
-                            ? 'Pending Gmail OTP'
-                            : t.hasPasswordSet
-                            ? 'Password Active'
-                            : 'Setup Pending'}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setEditTeacher({
-                              uid: t.uid,
-                              fullName: t.displayName,
-                              subject: t.subject || '',
-                              qualification: t.qualification || '',
-                              joiningDate: t.joiningDate || '',
-                              salary: typeof t.salary === 'number' ? String(t.salary) : '',
-                              branchId: t.branchId,
-                              assignedClasses: t.assignedClasses || [],
-                              assignedBatches: t.assignedBatches || [],
-                            })
-                          }
-                          className="px-2 py-0.5 rounded border border-light-outline-variant text-[10px] font-semibold text-light-primary hover:bg-light-surface-container cursor-pointer"
-                        >
-                          Edit
-                        </button>
-                        <button
-                          type="button"
-                          disabled={busyId === t.uid}
-                          onClick={() => void handleToggleTeacherStatus(t)}
-                          className={`px-2 py-0.5 rounded text-[10px] font-semibold cursor-pointer ${
-                            t.accountStatus === 'active'
-                              ? 'border border-light-error/40 text-light-error'
-                              : 'bg-success text-on-success'
-                          }`}
-                        >
-                          {t.accountStatus === 'active' ? 'Suspend' : 'Reactivate'}
-                        </button>
-                      </div>
+
+                      {isSuperAdmin && (
+                        <div className="flex flex-wrap items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setEditTeacher({
+                                uid: t.uid,
+                                fullName: t.displayName,
+                                subject: t.subject || '',
+                                qualification: t.qualification || '',
+                                joiningDate: t.joiningDate || '',
+                                salary: typeof t.salary === 'number' ? String(t.salary) : '',
+                                branchId: t.branchId,
+                                assignedClasses: t.assignedClasses || [],
+                                assignedBatches: t.assignedBatches || [],
+                                permissions: t.permissions || [],
+                              })
+                            }
+                            className="px-2 py-0.5 rounded border border-light-outline-variant text-[10px] font-semibold text-light-primary hover:bg-light-surface-container cursor-pointer"
+                          >
+                            Edit
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setSessionsTarget(t)}
+                            className="px-2 py-0.5 rounded border border-light-outline-variant text-[10px] font-semibold text-light-primary hover:bg-light-surface-container cursor-pointer"
+                          >
+                            Sessions
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setHistoryTarget(t)}
+                            className="px-2 py-0.5 rounded border border-light-outline-variant text-[10px] font-semibold text-light-primary hover:bg-light-surface-container cursor-pointer"
+                          >
+                            History
+                          </button>
+                          {t.accountStatus === 'active' && (
+                            <button
+                              type="button"
+                              disabled={busyId === t.uid}
+                              onClick={() => setResetPasswordTarget(t)}
+                              className="px-2 py-0.5 rounded border border-light-secondary/60 text-[10px] font-semibold text-light-secondary hover:bg-light-secondary-container/30 cursor-pointer disabled:opacity-60"
+                            >
+                              Reset Password
+                            </button>
+                          )}
+                          {t.accountStatus === 'active' ? (
+                            <>
+                              <button
+                                type="button"
+                                disabled={busyId === t.uid}
+                                onClick={() => setLifecycleTarget({ teacher: t, action: 'suspend' })}
+                                className="px-2 py-0.5 rounded border border-warning/60 text-on-warning-container bg-warning-container/40 text-[10px] font-semibold cursor-pointer"
+                              >
+                                Suspend
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busyId === t.uid}
+                                onClick={() => setLifecycleTarget({ teacher: t, action: 'deactivate' })}
+                                className="px-2 py-0.5 rounded border border-light-error/40 text-light-error text-[10px] font-semibold cursor-pointer"
+                              >
+                                Deactivate
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busyId === t.uid}
+                                onClick={() => setLifecycleTarget({ teacher: t, action: 'archive' })}
+                                className="px-2 py-0.5 rounded border border-light-error/50 text-light-error text-[10px] font-semibold cursor-pointer"
+                              >
+                                Archive
+                              </button>
+                            </>
+                          ) : (
+                            <>
+                              <button
+                                type="button"
+                                disabled={busyId === t.uid}
+                                onClick={() => setLifecycleTarget({ teacher: t, action: 'reactivate' })}
+                                className="px-2 py-0.5 rounded bg-success text-on-success text-[10px] font-semibold cursor-pointer"
+                              >
+                                Reactivate
+                              </button>
+                              {t.accountStatus !== 'archived' && (
+                                <button
+                                  type="button"
+                                  disabled={busyId === t.uid}
+                                  onClick={() => setLifecycleTarget({ teacher: t, action: 'archive' })}
+                                  className="px-2 py-0.5 rounded border border-light-error/50 text-light-error text-[10px] font-semibold cursor-pointer"
+                                >
+                                  Archive
+                                </button>
+                              )}
+                            </>
+                          )}
+                        </div>
+                      )}
                     </div>
+
                     <div className="flex flex-wrap gap-1">
-                      {TEACHER_PERMISSION_OPTIONS.slice(0, 4).map((p) => {
+                      {TEACHER_PERMISSION_OPTIONS.map((p) => {
                         const enabled = (t.permissions || []).includes(p.id);
-                        return (
+                        return isSuperAdmin ? (
                           <button
                             key={p.id}
                             type="button"
                             disabled={busyId === t.uid}
+                            title={p.description}
                             onClick={() => void handleToggleTeacherPermission(t, p.id)}
                             className={`px-2 py-0.5 rounded text-[10px] font-semibold cursor-pointer ${
                               enabled
@@ -831,6 +1082,17 @@ export const AdminPasswordRecoveryPanel: React.FC = () => {
                           >
                             {p.label}
                           </button>
+                        ) : (
+                          <span
+                            key={p.id}
+                            className={`px-2 py-0.5 rounded text-[10px] font-semibold ${
+                              enabled
+                                ? 'bg-light-primary-container text-light-on-primary-container'
+                                : 'bg-light-surface-container text-light-outline'
+                            }`}
+                          >
+                            {p.label}
+                          </span>
                         );
                       })}
                     </div>
@@ -1162,6 +1424,35 @@ export const AdminPasswordRecoveryPanel: React.FC = () => {
                 })}
               </div>
             </div>
+            <div className="space-y-1">
+              <p className="font-semibold">Granular Permissions</p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                {TEACHER_PERMISSION_OPTIONS.map((perm) => {
+                  const checked = editTeacher.permissions.includes(perm.id);
+                  return (
+                    <label
+                      key={perm.id}
+                      title={perm.description}
+                      className="flex items-center gap-1.5 p-1.5 rounded border border-light-outline-variant/50 bg-light-surface cursor-pointer text-[11px]"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() =>
+                          setEditTeacher({
+                            ...editTeacher,
+                            permissions: checked
+                              ? editTeacher.permissions.filter((p) => p !== perm.id)
+                              : [...editTeacher.permissions, perm.id],
+                          })
+                        }
+                      />
+                      <span>{perm.label}</span>
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
             <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"
@@ -1180,6 +1471,42 @@ export const AdminPasswordRecoveryPanel: React.FC = () => {
             </div>
           </form>
         </div>
+      )}
+
+      {lifecycleTarget && (
+        <TeacherLifecycleConfirmModal
+          teacher={lifecycleTarget.teacher}
+          action={lifecycleTarget.action}
+          busy={busyId === lifecycleTarget.teacher.uid}
+          onCancel={() => setLifecycleTarget(null)}
+          onConfirm={(reason) => void handleConfirmLifecycleAction(reason)}
+        />
+      )}
+
+      {resetPasswordTarget && (
+        <TeacherResetPasswordModal
+          teacher={resetPasswordTarget}
+          busy={busyId === resetPasswordTarget.uid}
+          onCancel={() => setResetPasswordTarget(null)}
+          onConfirm={(reason) => void handleConfirmTeacherResetPassword(reason)}
+        />
+      )}
+
+      {sessionsTarget && (
+        <TeacherSessionsModal
+          teacher={sessionsTarget}
+          onClose={() => setSessionsTarget(null)}
+          onChanged={() => void loadData()}
+          showToast={showToast}
+        />
+      )}
+
+      {historyTarget && (
+        <TeacherHistoryModal
+          teacher={historyTarget}
+          onClose={() => setHistoryTarget(null)}
+          showToast={showToast}
+        />
       )}
     </section>
   );

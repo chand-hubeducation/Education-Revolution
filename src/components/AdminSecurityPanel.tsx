@@ -1,8 +1,13 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useApp } from '../context/AppContext';
-import { fetchAdminLoginHistoryApi } from '../services/apiService';
+import {
+  fetchAdminLoginHistoryApi,
+  fetchAdminSessionsApi,
+  revokeAdminSessionApi,
+  revokeAllAdminSessionsApi,
+} from '../services/apiService';
 import { isSuperAdminRole } from '../services/authService';
-import { LoginHistoryItem } from '../types';
+import { ActiveSessionItem, LoginHistoryItem } from '../types';
 
 function eventBadgeClass(success: boolean, eventType: string): string {
   if (!success) return 'bg-light-error-container text-light-on-error-container';
@@ -23,7 +28,14 @@ function formatEventLabel(eventType: string): string {
     case 'firebase_exchange':
       return 'Google Session Sync';
     case 'logout_all':
+    case 'SESSION_REVOKED_ALL':
       return 'Logout All Devices';
+    case 'SESSION_LOGOUT':
+      return 'Device Sign-Out';
+    case 'SESSION_REVOKED':
+      return 'Session Revoked';
+    case 'SESSION_REVOKED_BY_ADMIN':
+      return 'Admin Revoked Session';
     case 'password_reset':
       return 'Password Reset';
     case 'password_change':
@@ -33,8 +45,20 @@ function formatEventLabel(eventType: string): string {
   }
 }
 
+function sessionStatusBadge(status: ActiveSessionItem['status']): string {
+  if (status === 'active') return 'bg-success-container text-on-success-container';
+  if (status === 'revoked') return 'bg-light-error-container text-light-on-error-container';
+  return 'bg-light-surface-container text-light-on-surface-variant';
+}
+
+function sessionDeviceIcon(type: ActiveSessionItem['deviceType']): string {
+  if (type === 'mobile') return 'smartphone';
+  if (type === 'tablet') return 'tablet';
+  return 'laptop_mac';
+}
+
 export const AdminSecurityPanel: React.FC = () => {
-  const { currentUser, logoutAllDevices, showToast } = useApp();
+  const { currentUser, signOut, logoutAllDevices, showToast } = useApp();
   const isSuperAdmin = isSuperAdminRole(currentUser?.role);
 
   const [history, setHistory] = useState<LoginHistoryItem[]>([]);
@@ -44,6 +68,13 @@ export const AdminSecurityPanel: React.FC = () => {
   const [roleFilter, setRoleFilter] = useState<string>('all');
   const [statusFilter, setStatusFilter] = useState<'all' | 'true' | 'false'>('all');
   const [limit, setLimit] = useState<number>(25);
+
+  const [sessions, setSessions] = useState<ActiveSessionItem[]>([]);
+  const [sessionsLoading, setSessionsLoading] = useState(false);
+  const [sessionsError, setSessionsError] = useState<string | null>(null);
+  const [sessionRoleFilter, setSessionRoleFilter] = useState<string>('all');
+  const [includeRevokedSessions, setIncludeRevokedSessions] = useState(false);
+  const [busySessionId, setBusySessionId] = useState<string | null>(null);
 
   const [confirmLogoutAllOpen, setConfirmLogoutAllOpen] = useState(false);
   const [revokingAll, setRevokingAll] = useState(false);
@@ -67,11 +98,68 @@ export const AdminSecurityPanel: React.FC = () => {
     }
   }, [isSuperAdmin, limit, roleFilter, statusFilter]);
 
+  const loadSessions = useCallback(async () => {
+    if (!isSuperAdmin) return;
+    setSessionsLoading(true);
+    setSessionsError(null);
+    try {
+      const res = await fetchAdminSessionsApi({
+        role: sessionRoleFilter,
+        includeRevoked: includeRevokedSessions,
+        limit: 100,
+      });
+      setSessions(res.sessions || []);
+    } catch (err) {
+      setSessionsError(err instanceof Error ? err.message : 'Unable to load active sessions.');
+    } finally {
+      setSessionsLoading(false);
+    }
+  }, [isSuperAdmin, sessionRoleFilter, includeRevokedSessions]);
+
   useEffect(() => {
     void loadHistory();
   }, [loadHistory]);
 
+  useEffect(() => {
+    void loadSessions();
+  }, [loadSessions]);
+
   if (!isSuperAdmin) return null;
+
+  const handleRevokeSession = async (session: ActiveSessionItem) => {
+    setBusySessionId(session.sessionId);
+    try {
+      const res = await revokeAdminSessionApi(session.sessionId);
+      if (res.isCurrent) {
+        showToast('Current session revoked. Signed out.');
+        await signOut();
+        return;
+      }
+      showToast(`Revoked session on ${session.deviceLabel}.`);
+      await Promise.all([loadSessions(), loadHistory()]);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Unable to revoke session.');
+    } finally {
+      setBusySessionId(null);
+    }
+  };
+
+  const handleRevokeUserAllSessions = async (uid: string, label: string) => {
+    setBusySessionId(`all:${uid}`);
+    try {
+      const res = await revokeAllAdminSessionsApi(uid);
+      if (res.isCurrentUser) {
+        await signOut();
+        return;
+      }
+      showToast(`Revoked all active sessions for ${label} (${res.revokedCount}).`);
+      await Promise.all([loadSessions(), loadHistory()]);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Unable to revoke user sessions.');
+    } finally {
+      setBusySessionId(null);
+    }
+  };
 
   const handleConfirmLogoutAll = async () => {
     setRevokingAll(true);
@@ -108,12 +196,15 @@ export const AdminSecurityPanel: React.FC = () => {
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            disabled={loading}
-            onClick={() => void loadHistory()}
+            disabled={loading || sessionsLoading}
+            onClick={() => {
+              void loadSessions();
+              void loadHistory();
+            }}
             className="px-3 min-h-[38px] rounded-lg border border-light-outline-variant text-xs font-label font-semibold text-light-primary hover:bg-light-surface-container cursor-pointer inline-flex items-center gap-1"
           >
             <span className="material-symbols-outlined text-base">refresh</span>
-            <span>{loading ? 'Loading...' : 'Refresh Log'}</span>
+            <span>{loading || sessionsLoading ? 'Loading...' : 'Refresh'}</span>
           </button>
           <button
             type="button"
@@ -124,6 +215,154 @@ export const AdminSecurityPanel: React.FC = () => {
             <span>Logout All Devices</span>
           </button>
         </div>
+      </div>
+
+      {/* Active Device Sessions */}
+      <div className="rounded-xl border border-light-outline-variant/50 bg-light-surface p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <span className="material-symbols-outlined text-base text-light-secondary">devices</span>
+            <h3 className="font-title text-sm font-bold text-light-primary">
+              Active Device Sessions
+            </h3>
+            <span className="font-mono text-[11px] text-light-on-surface-variant">
+              ({sessions.length})
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <select
+              aria-label="Filter active sessions by role"
+              value={sessionRoleFilter}
+              onChange={(e) => setSessionRoleFilter(e.target.value)}
+              className="h-8 px-2 rounded-lg border border-light-outline-variant bg-light-surface-container-lowest font-semibold text-light-primary"
+            >
+              <option value="all">All Roles</option>
+              <option value="super_admin">Super Admin</option>
+              <option value="admin">Delegated Admin</option>
+              <option value="branch_manager">Branch Manager</option>
+              <option value="teacher">Teacher</option>
+            </select>
+            <label className="inline-flex items-center gap-1.5 text-[11px] text-light-on-surface-variant cursor-pointer">
+              <input
+                type="checkbox"
+                checked={includeRevokedSessions}
+                onChange={(e) => setIncludeRevokedSessions(e.target.checked)}
+                className="rounded border-light-outline-variant"
+              />
+              <span>Show revoked &amp; expired</span>
+            </label>
+          </div>
+        </div>
+
+        {sessionsError && (
+          <div className="rounded-lg bg-light-error-container text-light-on-error-container px-3 py-2 text-xs font-semibold">
+            {sessionsError}
+          </div>
+        )}
+
+        {sessions.length === 0 ? (
+          <div className="rounded-lg border border-dashed border-light-outline-variant p-4 text-center text-xs text-light-on-surface-variant">
+            {sessionsLoading ? 'Loading active device sessions...' : 'No sessions matched the selected filter.'}
+          </div>
+        ) : (
+          <div className="overflow-x-auto max-h-72 overflow-y-auto border border-light-outline-variant/40 rounded-lg">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead className="sticky top-0 bg-light-surface-container-low text-light-on-surface-variant border-b border-light-outline-variant/60">
+                <tr>
+                  <th className="py-2 px-3">Device</th>
+                  <th className="py-2 px-3">Account</th>
+                  <th className="py-2 px-3">Role</th>
+                  <th className="py-2 px-3">Status</th>
+                  <th className="py-2 px-3">Last Active / IP</th>
+                  <th className="py-2 px-3">Expires</th>
+                  <th className="py-2 px-3 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-light-outline-variant/40 bg-light-surface-container-lowest">
+                {sessions.map((s) => (
+                  <tr key={s.sessionId}>
+                    <td className="py-2 px-3 whitespace-nowrap">
+                      <div className="flex items-center gap-2">
+                        <span className="material-symbols-outlined text-base text-light-primary">
+                          {sessionDeviceIcon(s.deviceType)}
+                        </span>
+                        <div>
+                          <div className="font-semibold text-light-primary flex items-center gap-1.5">
+                            <span>{s.deviceLabel}</span>
+                            {s.isCurrent && (
+                              <span className="px-1.5 py-0.5 rounded bg-success-container text-on-success-container font-label text-[9px] font-bold uppercase">
+                                This Device
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[10px] text-light-on-surface-variant">
+                            {s.authMethod.replace(/_/g, ' ')}
+                          </div>
+                        </div>
+                      </div>
+                    </td>
+                    <td className="py-2 px-3 whitespace-nowrap">
+                      <div className="font-semibold text-light-primary">{s.fullName || s.uid}</div>
+                      <div className="font-mono text-[10px] text-light-on-surface-variant">
+                        {s.emailMasked || s.uid}
+                      </div>
+                    </td>
+                    <td className="py-2 px-3 whitespace-nowrap">
+                      <span className="px-2 py-0.5 rounded bg-light-surface-container font-label text-[10px] font-semibold uppercase text-light-primary">
+                        {s.role.replace(/_/g, ' ')}
+                      </span>
+                    </td>
+                    <td className="py-2 px-3 whitespace-nowrap">
+                      <span
+                        className={`px-2 py-0.5 rounded font-label text-[10px] font-bold uppercase ${sessionStatusBadge(
+                          s.status
+                        )}`}
+                      >
+                        {s.status}
+                      </span>
+                    </td>
+                    <td className="py-2 px-3 text-[11px] text-light-on-surface-variant whitespace-nowrap">
+                      <div>{new Date(s.lastSeenAt).toLocaleString()}</div>
+                      <div className="font-mono text-[10px]">{s.ipAddressMasked || 'Masked IP'}</div>
+                    </td>
+                    <td className="py-2 px-3 font-mono text-[10px] text-light-on-surface-variant whitespace-nowrap">
+                      {new Date(s.expiresAt).toLocaleString()}
+                    </td>
+                    <td className="py-2 px-3 text-right whitespace-nowrap">
+                      {s.status === 'active' ? (
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            disabled={busySessionId === s.sessionId}
+                            onClick={() => void handleRevokeSession(s)}
+                            className="px-2.5 min-h-[28px] rounded-md border border-light-error/40 text-light-error hover:bg-light-error-container/50 text-[11px] font-label font-semibold cursor-pointer disabled:opacity-60"
+                          >
+                            {busySessionId === s.sessionId ? 'Revoking...' : 'Revoke'}
+                          </button>
+                          {!s.isCurrent && (
+                            <button
+                              type="button"
+                              disabled={busySessionId === `all:${s.uid}`}
+                              onClick={() => void handleRevokeUserAllSessions(s.uid, s.fullName || s.role)}
+                              className="px-2 min-h-[28px] rounded-md border border-light-outline-variant text-light-on-surface-variant hover:text-light-error text-[10px] font-label font-semibold cursor-pointer disabled:opacity-60"
+                              title="Revoke all sessions for this user"
+                            >
+                              Revoke All
+                            </button>
+                          )}
+                        </div>
+                      ) : (
+                        <span className="text-[10px] text-light-on-surface-variant">
+                          {s.revokeReason ? s.revokeReason.replace(/_/g, ' ') : s.status}
+                        </span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
 
       {/* Filters */}

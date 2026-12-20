@@ -18,7 +18,7 @@ export type RouteId =
 export type UserRole = 'super_admin' | 'admin' | 'branch_manager' | 'teacher' | 'student' | 'international_student';
 export type CurriculumType = 'cbse' | 'icse' | 'igcse' | 'a_level';
 export type BranchId = 'sobhan' | 'allalpatti' | 'online-global';
-export type AccountStatus = 'active' | 'suspended';
+export type AccountStatus = 'active' | 'suspended' | 'deactivated' | 'archived';
 export type EnrollmentStatus = 'enrolled' | 'pending_review' | 'suspended';
 export type AdmissionStatus =
   | 'New Enquiry'
@@ -90,6 +90,29 @@ export interface LoginHistoryItem {
   userAgent: string | null;
   details: string | null;
   createdAt: string;
+}
+
+export interface ActiveSessionItem {
+  sessionId: string;
+  uid: string;
+  fullName?: string;
+  emailMasked?: string | null;
+  role: string;
+  branchId?: string;
+  authMethod: string;
+  deviceLabel: string;
+  deviceType: 'desktop' | 'mobile' | 'tablet' | 'unknown';
+  browser: string;
+  os: string;
+  ipAddressMasked: string | null;
+  rememberMe: boolean;
+  createdAt: string;
+  lastSeenAt: string;
+  expiresAt: string;
+  revokedAt: string | null;
+  revokeReason: string | null;
+  status: 'active' | 'revoked' | 'expired';
+  isCurrent: boolean;
 }
 
 export type FeatureKey = 'notes' | 'tests' | 'live' | 'labs' | 'videos' | 'recordings';
@@ -666,10 +689,30 @@ export interface PasswordResetRequestItem {
   email: string | null;
 }
 
+export type TeacherLifecycleAction = 'activate' | 'suspend' | 'reactivate' | 'deactivate' | 'archive';
+
+export interface TeacherActivitySummary {
+  assignedStudents: number;
+  attendanceMarked: number;
+  assignmentsCreated: number;
+  materialsUploaded: number;
+  videosUploaded: number;
+  examsCreated: number;
+  liveClassesHosted: number;
+  announcementsPublished: number;
+  activeSessions: number;
+  totalSessions: number;
+}
+
 export interface TeacherAccountSummary extends UserAccountProfile {
   hasPasswordSet: boolean;
   passwordUpdatedAt?: string | null;
   salary?: number | null;
+  archivedAt?: string | null;
+  deactivatedAt?: string | null;
+  statusReason?: string | null;
+  statusUpdatedByUid?: string | null;
+  activeSessionCount?: number;
 }
 
 export interface TeacherStudentRosterItem {
@@ -1493,6 +1536,7 @@ export interface StudyMaterialV2Record {
   topic: string;
   materialType: 'PDF Notes' | 'JPG Diagram' | 'Worksheet';
   fileUrl: string;
+  thumbnailUrl?: string;
   fileDataUrl?: string | null;
   mimeType?: string | null;
   fileSizeLabel: string;

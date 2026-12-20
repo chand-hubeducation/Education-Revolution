@@ -638,7 +638,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const res = await fetchServerSession();
         if (!res.authenticated) {
           const msg =
-            res.code === 'SESSION_REPLACED'
+            res.code === 'SESSION_REVOKED'
+              ? res.error || 'This session has been revoked. Please sign in again.'
+              : res.code === 'SESSION_EXPIRED'
+              ? res.error || 'Your session has expired. Please sign in again.'
+              : res.code === 'SESSION_REPLACED'
               ? res.error || 'Session expired or replaced by a new device. Please sign in again.'
               : 'Session expired. Please sign in again.';
           await handleReplaced(msg);

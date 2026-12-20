@@ -111,9 +111,13 @@ export interface AuthAccountRow {
   phone_verified: number;
   email_verified: number;
   admission_status: AdmissionStatusValue;
-  account_status: 'active' | 'suspended';
+  account_status: 'active' | 'suspended' | 'deactivated' | 'archived';
   activation_status?: 'pending_activation' | 'active' | 'suspended';
   activated_at?: string | null;
+  archived_at?: string | null;
+  deactivated_at?: string | null;
+  status_reason?: string | null;
+  status_updated_by_uid?: string | null;
   token_version: number;
   failed_login_attempts?: number;
   last_failed_login_at?: string | null;
@@ -227,5 +231,52 @@ export interface LoginHistoryRow {
   user_agent: string | null;
   details: string | null;
   created_at: string;
+}
+
+export interface UserSessionRow {
+  session_id: string;
+  uid: string;
+  role: string;
+  token_version: number;
+  auth_method: string;
+  device_label: string;
+  device_type: 'desktop' | 'mobile' | 'tablet' | 'unknown';
+  browser: string;
+  os: string;
+  ip_address: string | null;
+  user_agent: string | null;
+  remember_me: number;
+  created_at: string;
+  last_seen_at: string;
+  expires_at: string;
+  revoked_at: string | null;
+  revoked_by_uid: string | null;
+  revoke_reason: string | null;
+  full_name?: string | null;
+  email?: string | null;
+  branch_id?: string | null;
+}
+
+export interface PublicSessionItem {
+  sessionId: string;
+  uid: string;
+  fullName?: string;
+  emailMasked?: string | null;
+  role: string;
+  branchId?: string;
+  authMethod: string;
+  deviceLabel: string;
+  deviceType: 'desktop' | 'mobile' | 'tablet' | 'unknown';
+  browser: string;
+  os: string;
+  ipAddressMasked: string | null;
+  rememberMe: boolean;
+  createdAt: string;
+  lastSeenAt: string;
+  expiresAt: string;
+  revokedAt: string | null;
+  revokeReason: string | null;
+  status: 'active' | 'revoked' | 'expired';
+  isCurrent: boolean;
 }
 

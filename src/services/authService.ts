@@ -413,6 +413,12 @@ export async function logoutSession(): Promise<void> {
 export function formatAuthError(error: unknown): string {
   const msg = error instanceof Error ? error.message : String(error);
   const code = (error as { payload?: { code?: string }; code?: string })?.payload?.code || (error as { code?: string })?.code;
+  if (code === 'SESSION_REVOKED' || msg.includes('SESSION_REVOKED')) {
+    return 'This session has been revoked. Please sign in again.';
+  }
+  if (code === 'SESSION_EXPIRED' || msg.includes('SESSION_EXPIRED')) {
+    return 'Your session has expired. Please sign in again.';
+  }
   if (code === 'SESSION_REPLACED' || msg.includes('SESSION_REPLACED') || msg.includes('replaced by a new device')) {
     return 'Session expired or replaced by a new device. Please sign in again.';
   }

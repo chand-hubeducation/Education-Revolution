@@ -10,6 +10,7 @@ import { GoogleGenAI, Type } from '@google/genai';
 import {
   BOOTSTRAP_ADMIN_EMAIL,
   computeLockoutDurationMs,
+  escapeHtmlText,
   generateCsrfToken,
   generateNumericOtp,
   generateResetToken,
@@ -52,6 +53,26 @@ import {
 } from './server/store';
 import { validateTimetableTimes } from './shared/timetableUtils';
 import { resolveAnalyticsDateWindow } from './shared/analyticsUtils';
+import { computeSessionTtlSeconds, isMultiDeviceRole } from './shared/sessionUtils';
+import {
+  isBlockedAccountStatus,
+  resolveTeacherLifecycleAction,
+  sanitizeTeacherPermissions,
+  TEACHER_PERMISSION_CATALOG,
+} from './shared/teacherPermissions';
+import { canActorManageVideo, isSafeVideoUrl } from './shared/videoUtils';
+import {
+  canActorManageMaterial,
+  extractMediaKeyFromMaterialUrl,
+  hasValidPdfHeader,
+  isSafeMaterialDataUrl,
+  isSafeMaterialUrl,
+  isSafeThumbnailUrl,
+  isValidPdfDataUrl,
+  MAX_PDF_UPLOAD_BYTES,
+  MAX_THUMBNAIL_UPLOAD_BYTES,
+  sanitizeDownloadFilename,
+} from './shared/notesUtils';
 
 dotenv.config();
 
@@ -94,9 +115,10 @@ export interface AuthenticatedContext {
   branchId: ServerBranchId;
   branchScope: ServerBranchScope;
   displayName: string;
-  accountStatus: 'active' | 'suspended';
+  accountStatus: 'active' | 'suspended' | 'deactivated' | 'archived';
   admissionStatus: AdmissionStatusValue;
   authSource: 'firebase' | 'eri_session';
+  sessionId?: string;
 }
 
 interface AuthedRequest extends Request {
@@ -244,19 +266,24 @@ function sanitizeAccount(acc: AuthAccountRow) {
     enrollmentStatus:
       acc.admission_status === 'Admitted'
         ? 'enrolled'
-        : acc.account_status === 'suspended' || acc.admission_status === 'Inactive'
+        : isBlockedAccountStatus(acc.account_status) || acc.admission_status === 'Inactive'
         ? 'suspended'
         : 'pending_review',
     timezone: acc.branch_id === 'online-global' ? 'GST' : 'IST',
   };
 }
 
-function sanitizeStaffAccountForAdmin(acc: AuthAccountRow) {
+function sanitizeStaffAccountForAdmin(acc: AuthAccountRow, activeSessionCount?: number) {
   return {
     ...sanitizeAccount(acc),
     salary: typeof acc.salary === 'number' ? acc.salary : null,
     hasPasswordSet: Boolean(acc.password_hash),
     passwordUpdatedAt: acc.password_updated_at || null,
+    archivedAt: acc.archived_at || null,
+    deactivatedAt: acc.deactivated_at || null,
+    statusReason: acc.status_reason || null,
+    statusUpdatedByUid: acc.status_updated_by_uid || null,
+    ...(typeof activeSessionCount === 'number' ? { activeSessionCount } : {}),
   };
 }
 
@@ -526,15 +553,46 @@ export function createServerApp(options?: {
         return { ok: false, status: 401, error: 'Session account no longer exists.' };
       }
       if (account.token_version !== sessionPayload.tokenVersion) {
+        const isMulti = isMultiDeviceRole(account.role);
         return {
           ok: false,
           status: 401,
-          code: 'SESSION_REPLACED',
-          error: 'Session expired or replaced by a new device. Please sign in again.',
+          code: isMulti ? 'SESSION_REVOKED' : 'SESSION_REPLACED',
+          error: isMulti
+            ? 'Your session has been revoked or invalidated. Please sign in again.'
+            : 'Session expired or replaced by a new device. Please sign in again.',
         };
       }
-      if (account.account_status === 'suspended' || account.admission_status === 'Inactive') {
-        return { ok: false, status: 403, error: 'Account is suspended or inactive.' };
+      if (isBlockedAccountStatus(account.account_status) || account.admission_status === 'Inactive') {
+        return { ok: false, status: 403, error: 'Account is suspended, deactivated, or archived.' };
+      }
+      if (sessionPayload.sid) {
+        const sessionRow = store.getUserSessionById(sessionPayload.sid);
+        if (!sessionRow || sessionRow.uid !== account.uid) {
+          return {
+            ok: false,
+            status: 401,
+            code: 'SESSION_REVOKED',
+            error: 'Session is invalid or has been revoked. Please sign in again.',
+          };
+        }
+        if (sessionRow.revoked_at) {
+          return {
+            ok: false,
+            status: 401,
+            code: 'SESSION_REVOKED',
+            error: 'This session has been revoked. Please sign in again.',
+          };
+        }
+        if (sessionRow.expires_at <= store.nowIso()) {
+          return {
+            ok: false,
+            status: 401,
+            code: 'SESSION_EXPIRED',
+            error: 'Your session has expired. Please sign in again.',
+          };
+        }
+        store.touchUserSession(sessionPayload.sid);
       }
       return {
         ok: true,
@@ -554,6 +612,7 @@ export function createServerApp(options?: {
           accountStatus: account.account_status,
           admissionStatus: account.admission_status,
           authSource: 'eri_session',
+          sessionId: sessionPayload.sid,
         },
       };
     }
@@ -573,8 +632,8 @@ export function createServerApp(options?: {
         store.getAccountByUid(decoded.uid) ||
         (decoded.email ? store.getAccountByEmail(decoded.email) : null);
 
-      if (existingAcc && (existingAcc.account_status === 'suspended' || existingAcc.admission_status === 'Inactive')) {
-        return { ok: false, status: 403, error: 'Account is suspended or inactive.' };
+      if (existingAcc && (isBlockedAccountStatus(existingAcc.account_status) || existingAcc.admission_status === 'Inactive')) {
+        return { ok: false, status: 403, error: 'Account is suspended, deactivated, or archived.' };
       }
 
       const isBootstrapAdmin =
@@ -674,6 +733,17 @@ export function createServerApp(options?: {
       }
       return next();
     });
+  }
+
+  function requireStaffWithPermission(permission: string) {
+    return async (req: AuthedRequest, res: Response, next: NextFunction) => {
+      await requireStaffOrAdmin(req, res, () => {
+        if (req.authCtx?.role === 'teacher' && !hasPermission(req.authCtx, permission)) {
+          return res.status(403).json({ error: `Your account lacks ${permission} permission.` });
+        }
+        return next();
+      });
+    };
   }
 
   function hasPermission(ctx: AuthenticatedContext | undefined, permission: string): boolean {
@@ -839,6 +909,7 @@ export function createServerApp(options?: {
     const acc = store.getAccountByUid(resolved.ctx.uid);
     return res.json({
       authenticated: true,
+      sessionId: resolved.ctx.sessionId || null,
       user: acc
         ? sanitizeAccount(acc)
         : {
@@ -859,32 +930,68 @@ export function createServerApp(options?: {
   app.post('/api/auth/logout', async (req: AuthedRequest, res) => {
     const resolved = await resolveRequestAuth(req);
     const revokeAll = req.body?.revokeAll === true;
-    if (resolved.ok && resolved.ctx && revokeAll) {
-      store.db
-        .prepare('UPDATE auth_accounts SET token_version = token_version + 1, updated_at = ? WHERE uid = ?')
-        .run(store.nowIso(), resolved.ctx.uid);
-      store.recordLoginHistory({
-        uid: resolved.ctx.uid,
-        identifierMasked: maskIdentifierForLog(resolved.ctx.email || resolved.ctx.phoneNumber || resolved.ctx.uid),
-        role: resolved.ctx.role,
-        eventType: 'SESSION_REVOKED_ALL',
-        method: 'session',
-        success: true,
-        ipAddress: getExpressClientIp(req),
-        userAgent: getExpressUserAgent(req),
-        details: 'Revoked all active sessions via logout.',
-      });
-      store.writeAuditLog({
-        actorUid: resolved.ctx.uid,
-        actorRole: resolved.ctx.role,
-        action: 'SESSION_REVOKED_ALL',
-        targetPath: `users/${resolved.ctx.uid}`,
-        branchId: resolved.ctx.branchId,
-        details: 'Revoked all active sessions across devices.',
-      });
+    let singleRevoked = false;
+    if (resolved.ok && resolved.ctx) {
+      if (revokeAll) {
+        store.db
+          .prepare('UPDATE auth_accounts SET token_version = token_version + 1, updated_at = ? WHERE uid = ?')
+          .run(store.nowIso(), resolved.ctx.uid);
+        const count = store.revokeAllUserSessions(resolved.ctx.uid, {
+          revokedByUid: resolved.ctx.uid,
+          reason: 'logout_all',
+        });
+        store.recordLoginHistory({
+          uid: resolved.ctx.uid,
+          identifierMasked: maskIdentifierForLog(resolved.ctx.email || resolved.ctx.phoneNumber || resolved.ctx.uid),
+          role: resolved.ctx.role,
+          eventType: 'SESSION_REVOKED_ALL',
+          method: 'session',
+          success: true,
+          ipAddress: getExpressClientIp(req),
+          userAgent: getExpressUserAgent(req),
+          details: `Revoked all active sessions via logout (${count} device record(s)).`,
+        });
+        store.writeAuditLog({
+          actorUid: resolved.ctx.uid,
+          actorRole: resolved.ctx.role,
+          action: 'SESSION_REVOKED_ALL',
+          targetPath: `users/${resolved.ctx.uid}`,
+          branchId: resolved.ctx.branchId,
+          details: `Revoked all active sessions across devices (${count} record(s)).`,
+        });
+      } else if (resolved.ctx.sessionId) {
+        const result = store.revokeUserSessionById(resolved.ctx.sessionId, {
+          uid: resolved.ctx.uid,
+          revokedByUid: resolved.ctx.uid,
+          reason: 'logout',
+        });
+        singleRevoked = result.revoked;
+        store.recordLoginHistory({
+          uid: resolved.ctx.uid,
+          identifierMasked: maskIdentifierForLog(resolved.ctx.email || resolved.ctx.phoneNumber || resolved.ctx.uid),
+          role: resolved.ctx.role,
+          eventType: 'SESSION_LOGOUT',
+          method: 'session',
+          success: true,
+          ipAddress: getExpressClientIp(req),
+          userAgent: getExpressUserAgent(req),
+          details: `Signed out current device (${result.session?.device_label || 'device'}).`,
+        });
+        store.writeAuditLog({
+          actorUid: resolved.ctx.uid,
+          actorRole: resolved.ctx.role,
+          action: 'SESSION_LOGOUT',
+          targetPath: `sessions/${resolved.ctx.sessionId}`,
+          branchId: resolved.ctx.branchId,
+          details: `Revoked current device session (${result.session?.device_label || 'device'}).`,
+        });
+      }
     }
     clearSessionCookie(res, req);
-    return res.json({ loggedOut: true, sessionsRevoked: Boolean(resolved.ok && resolved.ctx && revokeAll) });
+    return res.json({
+      loggedOut: true,
+      sessionsRevoked: Boolean(resolved.ok && resolved.ctx && (revokeAll || singleRevoked)),
+    });
   });
 
   app.post('/api/auth/logout-all', requireAuth, (req: AuthedRequest, res) => {
@@ -892,6 +999,10 @@ export function createServerApp(options?: {
     store.db
       .prepare('UPDATE auth_accounts SET token_version = token_version + 1, updated_at = ? WHERE uid = ?')
       .run(store.nowIso(), ctx.uid);
+    const revokedCount = store.revokeAllUserSessions(ctx.uid, {
+      revokedByUid: ctx.uid,
+      reason: 'logout_all',
+    });
     store.recordLoginHistory({
       uid: ctx.uid,
       identifierMasked: maskIdentifierForLog(ctx.email || ctx.phoneNumber || ctx.uid),
@@ -901,7 +1012,7 @@ export function createServerApp(options?: {
       success: true,
       ipAddress: getExpressClientIp(req),
       userAgent: getExpressUserAgent(req),
-      details: 'Logged out all devices and invalidated prior session tokens.',
+      details: `Logged out all devices (${revokedCount} active session record(s) revoked).`,
     });
     store.writeAuditLog({
       actorUid: ctx.uid,
@@ -909,10 +1020,175 @@ export function createServerApp(options?: {
       action: 'SESSION_REVOKED_ALL',
       targetPath: `users/${ctx.uid}`,
       branchId: ctx.branchId,
-      details: 'Logged out all devices and bumped token_version.',
+      details: `Logged out all devices and invalidated prior session tokens (${revokedCount} record(s)).`,
     });
     clearSessionCookie(res, req);
-    return res.json({ loggedOut: true, sessionsRevoked: true });
+    return res.json({ loggedOut: true, sessionsRevoked: true, revokedCount });
+  });
+
+  app.get('/api/auth/sessions', requireAuth, (req: AuthedRequest, res) => {
+    const ctx = req.authCtx!;
+    const includeRevoked = req.query.includeRevoked === 'true';
+    const sessions = store.listUserSessions(ctx.uid, ctx.sessionId, includeRevoked);
+    return res.json({
+      sessions,
+      total: sessions.length,
+      currentSessionId: ctx.sessionId || null,
+    });
+  });
+
+  app.post('/api/auth/sessions/:sessionId/revoke', requireAuth, (req: AuthedRequest, res) => {
+    const ctx = req.authCtx!;
+    const sessionId = String(req.params.sessionId || '').trim();
+    if (!sessionId || !sessionId.startsWith('sess_')) {
+      return res.status(400).json({ error: 'Invalid session identifier.' });
+    }
+    const existing = store.getUserSessionById(sessionId);
+    if (!existing || existing.uid !== ctx.uid) {
+      return res.status(404).json({ error: 'Active session not found.' });
+    }
+    const result = store.revokeUserSessionById(sessionId, {
+      uid: ctx.uid,
+      revokedByUid: ctx.uid,
+      reason: sessionId === ctx.sessionId ? 'logout' : 'user_revoked',
+    });
+    if (result.revoked) {
+      store.recordLoginHistory({
+        uid: ctx.uid,
+        identifierMasked: maskIdentifierForLog(ctx.email || ctx.phoneNumber || ctx.uid),
+        role: ctx.role,
+        eventType: 'SESSION_REVOKED',
+        method: 'session',
+        success: true,
+        ipAddress: getExpressClientIp(req),
+        userAgent: getExpressUserAgent(req),
+        details: `Revoked own session (${result.session?.device_label || 'device'}).`,
+      });
+      store.writeAuditLog({
+        actorUid: ctx.uid,
+        actorRole: ctx.role,
+        action: 'SESSION_REVOKED',
+        targetPath: `sessions/${sessionId}`,
+        branchId: ctx.branchId,
+        details: `User revoked own device session (${result.session?.device_label || 'device'}).`,
+      });
+    }
+    const isCurrent = Boolean(ctx.sessionId && sessionId === ctx.sessionId);
+    if (isCurrent) {
+      clearSessionCookie(res, req);
+    }
+    return res.json({
+      revoked: result.revoked,
+      alreadyRevoked: Boolean(existing.revoked_at),
+      isCurrent,
+    });
+  });
+
+  app.get('/api/admin/security/sessions', requireSuperAdmin, (req: AuthedRequest, res) => {
+    const uid = typeof req.query.uid === 'string' ? req.query.uid.trim() : undefined;
+    const role = typeof req.query.role === 'string' ? req.query.role.trim() : 'all';
+    const includeRevoked = req.query.includeRevoked === 'true';
+    const limit = Number(req.query.limit || 100);
+    const sessions = store.listAdminSessions({ uid, role, includeRevoked, limit }, req.authCtx?.sessionId);
+    return res.json({
+      sessions,
+      total: sessions.length,
+      currentSessionId: req.authCtx?.sessionId || null,
+    });
+  });
+
+  app.post('/api/admin/security/sessions/:sessionId/revoke', requireSuperAdmin, (req: AuthedRequest, res) => {
+    const ctx = req.authCtx!;
+    const sessionId = String(req.params.sessionId || '').trim();
+    if (!sessionId || !sessionId.startsWith('sess_')) {
+      return res.status(400).json({ error: 'Invalid session identifier.' });
+    }
+    const existing = store.getUserSessionById(sessionId);
+    if (!existing) {
+      return res.status(404).json({ error: 'Session not found.' });
+    }
+    const result = store.revokeUserSessionById(sessionId, {
+      revokedByUid: ctx.uid,
+      reason: 'admin_revoked',
+    });
+    if (result.revoked) {
+      const targetAcc = store.getAccountByUid(existing.uid);
+      store.recordLoginHistory({
+        uid: existing.uid,
+        identifierMasked: maskIdentifierForLog(targetAcc?.email || targetAcc?.phone_e164 || existing.uid),
+        role: existing.role,
+        eventType: 'SESSION_REVOKED_BY_ADMIN',
+        method: 'admin_security',
+        success: true,
+        ipAddress: getExpressClientIp(req),
+        userAgent: getExpressUserAgent(req),
+        details: `Super Admin revoked session (${existing.device_label}).`,
+      });
+      store.writeAuditLog({
+        actorUid: ctx.uid,
+        actorRole: ctx.role,
+        action: 'SESSION_REVOKED_BY_ADMIN',
+        targetPath: `sessions/${sessionId}`,
+        branchId: 'all',
+        details: `Super Admin revoked ${existing.role} session on ${existing.device_label}.`,
+      });
+    }
+    const isCurrent = Boolean(ctx.sessionId && sessionId === ctx.sessionId);
+    if (isCurrent) {
+      clearSessionCookie(res, req);
+    }
+    return res.json({
+      revoked: result.revoked,
+      alreadyRevoked: Boolean(existing.revoked_at),
+      isCurrent,
+    });
+  });
+
+  app.post('/api/admin/security/sessions/revoke-all', requireSuperAdmin, (req: AuthedRequest, res) => {
+    const ctx = req.authCtx!;
+    const targetUidRaw = typeof req.body?.uid === 'string' ? req.body.uid.trim() : '';
+    const targetUid = targetUidRaw || ctx.uid;
+    const targetAcc = store.getAccountByUid(targetUid);
+    if (!targetAcc) {
+      return res.status(404).json({ error: 'Target account not found.' });
+    }
+    store.db
+      .prepare('UPDATE auth_accounts SET token_version = token_version + 1, updated_at = ? WHERE uid = ?')
+      .run(store.nowIso(), targetUid);
+    const revokedCount = store.revokeAllUserSessions(targetUid, {
+      revokedByUid: ctx.uid,
+      reason: targetUid === ctx.uid ? 'logout_all' : 'admin_revoked_all',
+    });
+    store.recordLoginHistory({
+      uid: targetUid,
+      identifierMasked: maskIdentifierForLog(targetAcc.email || targetAcc.phone_e164 || targetUid),
+      role: targetAcc.role,
+      eventType: 'SESSION_REVOKED_ALL',
+      method: 'admin_security',
+      success: true,
+      ipAddress: getExpressClientIp(req),
+      userAgent: getExpressUserAgent(req),
+      details: `Revoked all sessions (${revokedCount} active record(s)) by Super Admin.`,
+    });
+    store.writeAuditLog({
+      actorUid: ctx.uid,
+      actorRole: ctx.role,
+      action: 'SESSION_REVOKED_ALL',
+      targetPath: `users/${targetUid}`,
+      branchId: 'all',
+      details: `Super Admin revoked all sessions for ${targetAcc.role} (${revokedCount} record(s)).`,
+    });
+    const isCurrentUser = targetUid === ctx.uid;
+    if (isCurrentUser) {
+      clearSessionCookie(res, req);
+    }
+    return res.json({
+      revoked: true,
+      sessionsRevoked: true,
+      targetUid,
+      revokedCount,
+      isCurrentUser,
+    });
   });
 
   app.post('/api/auth/firebase-exchange', async (req: AuthedRequest, res) => {
@@ -990,7 +1266,7 @@ export function createServerApp(options?: {
       }
 
       if (
-        existingAcc.account_status === 'suspended' ||
+        isBlockedAccountStatus(existingAcc.account_status) ||
         existingAcc.admission_status === 'Inactive' ||
         existingAcc.admission_status === 'Rejected'
       ) {
@@ -1026,20 +1302,39 @@ export function createServerApp(options?: {
         store.markEmailVerifiedFromFirebase(existingAcc.uid);
       }
       store.clearFailedLogins(existingAcc.uid);
-      const newTokenVersion = store.rotateSessionTokenVersion(existingAcc.uid);
+      const isMulti = isMultiDeviceRole(resolvedRole);
+      const tokenVersion = isMulti
+        ? Number((store.getAccountByUid(existingAcc.uid) || existingAcc).token_version || 1)
+        : store.rotateSessionTokenVersion(existingAcc.uid);
       const freshAcc = store.getAccountByUid(existingAcc.uid) || existingAcc;
-      const ttlSeconds = shouldRemember ? 7 * 24 * 3600 : null;
+      const { serverTtlSeconds, cookieTtlSeconds } = computeSessionTtlSeconds(
+        shouldRemember,
+        Number(process.env.SESSION_TTL_HOURS || 24)
+      );
+      const sid = isMulti
+        ? store.createUserSession({
+            uid: freshAcc.uid,
+            role: resolvedRole,
+            tokenVersion,
+            authMethod: 'firebase_google',
+            ipAddress,
+            userAgent,
+            rememberMe: shouldRemember,
+            ttlSeconds: serverTtlSeconds,
+          }).sessionId
+        : undefined;
       const token = signSessionToken(
         {
           uid: freshAcc.uid,
           role: resolvedRole,
           branchId: freshAcc.branch_id,
           branchScope: effectiveScope,
-          tokenVersion: newTokenVersion,
+          tokenVersion,
+          ...(sid ? { sid } : {}),
         },
-        ttlSeconds ?? undefined
+        serverTtlSeconds
       );
-      const csrfToken = setSessionCookie(res, req, token, undefined, ttlSeconds);
+      const csrfToken = setSessionCookie(res, req, token, undefined, cookieTtlSeconds);
 
       store.recordLoginHistory({
         uid: freshAcc.uid,
@@ -1097,15 +1392,30 @@ export function createServerApp(options?: {
   app.post('/api/auth/admin/setup/request-otp', async (req, res) => {
     if (!checkRateLimit(req, res, 'admin_setup_otp', 5, 15 * 60 * 1000)) return;
     try {
-      const { phoneNumber, countryCode = '+91' } = req.body as {
+      const { email, phoneNumber, countryCode = '+91' } = req.body as {
+        email?: string;
         phoneNumber?: string;
         countryCode?: string;
       };
-      const normalized = normalizePhoneNumber(countryCode, String(phoneNumber || ''));
-      if (normalized.e164 !== PRIMARY_ADMIN_E164) {
-        return res.status(403).json({
-          error: 'Initial setup verification is restricted to the authorized Super Admin number.',
+      const cleanEmail = String(email || '').trim().toLowerCase();
+      const cleanPhoneRaw = String(phoneNumber || '').trim();
+      if (!cleanEmail && !cleanPhoneRaw) {
+        return res.status(400).json({
+          error: 'Enter the authorized Super Admin Gmail address or mobile number.',
         });
+      }
+      if (cleanEmail && cleanEmail !== BOOTSTRAP_ADMIN_EMAIL) {
+        return res.status(403).json({
+          error: 'Initial setup verification is restricted to the authorized Super Admin Gmail account.',
+        });
+      }
+      if (cleanPhoneRaw) {
+        const normalized = normalizePhoneNumber(countryCode, cleanPhoneRaw);
+        if (normalized.e164 !== PRIMARY_ADMIN_E164) {
+          return res.status(403).json({
+            error: 'Initial setup verification is restricted to the authorized Super Admin number.',
+          });
+        }
       }
       if (store.hasInitializedAdmin(PRIMARY_ADMIN_E164)) {
         return res.status(409).json({ error: 'Super Admin account is already initialized. Please sign in.' });
@@ -1113,7 +1423,7 @@ export function createServerApp(options?: {
       if (!isEmailOtpConfigured()) {
         return res.status(503).json({
           error:
-            'Email OTP service (Resend) is not configured on the server. Use Continue with Google (educationrevolution90@gmail.com) or ADMIN_BOOTSTRAP_KEY.',
+            'Email OTP service (Resend) is not configured on the server. Set RESEND_API_KEY and NOTIFY_FROM_EMAIL, or use Continue with Google (educationrevolution90@gmail.com) or ADMIN_BOOTSTRAP_KEY.',
         });
       }
       const cooldown = store.getLatestOtpCooldownRemaining(PRIMARY_ADMIN_E164, 'admin_setup');
@@ -1152,7 +1462,7 @@ export function createServerApp(options?: {
 
       const delivery = await sendOtpEmail({
         toEmail: BOOTSTRAP_ADMIN_EMAIL,
-        recipientName: 'ERI Super Administrator',
+        recipientName: 'Chand Sir',
         otpCode,
         purpose: 'activation',
         roleLabel: 'Super Admin Setup',
@@ -1184,37 +1494,154 @@ export function createServerApp(options?: {
     }
   });
 
+  app.post('/api/auth/admin/setup/verify-otp', async (req, res) => {
+    if (!checkRateLimit(req, res, 'admin_setup_verify_otp', 10, 15 * 60 * 1000)) return;
+    try {
+      const { email, phoneNumber, countryCode = '+91', challengeId, otpCode } = req.body as {
+        email?: string;
+        phoneNumber?: string;
+        countryCode?: string;
+        challengeId?: string;
+        otpCode?: string;
+      };
+      const cleanEmail = String(email || '').trim().toLowerCase();
+      const cleanPhoneRaw = String(phoneNumber || '').trim();
+      if (!cleanEmail && !cleanPhoneRaw) {
+        return res.status(400).json({
+          error: 'Enter the authorized Super Admin Gmail address or mobile number.',
+        });
+      }
+      if (cleanEmail && cleanEmail !== BOOTSTRAP_ADMIN_EMAIL) {
+        return res.status(403).json({
+          error: 'Initial setup verification is restricted to the authorized Super Admin Gmail account.',
+        });
+      }
+      if (cleanPhoneRaw) {
+        const normalized = normalizePhoneNumber(countryCode, cleanPhoneRaw);
+        if (normalized.e164 !== PRIMARY_ADMIN_E164) {
+          return res.status(403).json({
+            error: 'Initial setup verification is restricted to the authorized Super Admin number.',
+          });
+        }
+      }
+      if (store.hasInitializedAdmin(PRIMARY_ADMIN_E164)) {
+        return res.status(409).json({
+          error: 'Super Admin account is already initialized. Please sign in.',
+        });
+      }
+      const cleanChallengeId = String(challengeId || '').trim();
+      const cleanOtp = String(otpCode || '').trim();
+      if (!cleanChallengeId || !/^\d{6}$/.test(cleanOtp)) {
+        return res.status(400).json({ error: 'Enter a valid 6-digit verification code.' });
+      }
+
+      const setupToken = generateResetToken();
+      const ver = store.verifyEmailOtpChallenge({
+        challengeId: cleanChallengeId,
+        phoneE164: PRIMARY_ADMIN_E164,
+        allowedPurposes: ['admin_setup'],
+        verifyOtpFn: (id, storedHash) => verifyOtpHash(id, cleanOtp, storedHash),
+        verificationToken: setupToken,
+      });
+      if (!ver.ok) {
+        store.recordLoginHistory({
+          uid: 'admin_super_7319785754',
+          identifierMasked: maskIdentifierForLog(cleanEmail || BOOTSTRAP_ADMIN_EMAIL),
+          role: 'super_admin',
+          eventType: 'SUPER_ADMIN_SETUP_OTP_FAILED',
+          method: 'email_otp',
+          success: false,
+          ipAddress: getExpressClientIp(req),
+          userAgent: getExpressUserAgent(req),
+          details: 'Super Admin setup OTP verification failed.',
+        });
+        return res.status(ver.status).json({ error: ver.error });
+      }
+
+      store.writeAuditLog({
+        actorUid: 'admin_super_7319785754',
+        actorRole: 'super_admin',
+        action: 'SUPER_ADMIN_SETUP_OTP_VERIFIED',
+        targetPath: 'admins/admin_super_7319785754',
+        branchId: 'all',
+        details: `Verified Super Admin setup OTP sent to ${maskEmailAddress(BOOTSTRAP_ADMIN_EMAIL)}.`,
+      });
+      store.recordLoginHistory({
+        uid: 'admin_super_7319785754',
+        identifierMasked: maskIdentifierForLog(BOOTSTRAP_ADMIN_EMAIL),
+        role: 'super_admin',
+        eventType: 'SUPER_ADMIN_SETUP_OTP_VERIFIED',
+        method: 'email_otp',
+        success: true,
+        ipAddress: getExpressClientIp(req),
+        userAgent: getExpressUserAgent(req),
+        details: 'Verified 6-digit setup OTP; permanent password setup unlocked.',
+      });
+
+      return res.json({
+        verified: true,
+        setupToken,
+        maskedEmail: maskEmailAddress(BOOTSTRAP_ADMIN_EMAIL),
+        expiresInSeconds: 600,
+      });
+    } catch (err) {
+      return res.status(400).json({ error: err instanceof Error ? err.message : 'Unable to verify setup OTP.' });
+    }
+  });
+
   app.post('/api/auth/admin/setup', async (req, res) => {
     if (!ensureHttpsForPasswordAuth(req, res)) return;
     if (!checkRateLimit(req, res, 'admin_setup', 5, 15 * 60 * 1000)) return;
     try {
       const {
+        email,
         phoneNumber,
         countryCode = '+91',
-        fullName = 'ERI Super Administrator',
+        fullName = 'Chand Sir',
         password,
         confirmPassword,
+        setupToken,
         challengeId,
         otpCode,
         bootstrapKey,
         firebaseIdToken,
+        rememberMe,
       } = req.body as {
+        email?: string;
         phoneNumber?: string;
         countryCode?: string;
         fullName?: string;
         password?: string;
         confirmPassword?: string;
+        setupToken?: string;
         challengeId?: string;
         otpCode?: string;
         bootstrapKey?: string;
         firebaseIdToken?: string;
+        rememberMe?: boolean;
       };
 
-      const normalized = normalizePhoneNumber(countryCode, String(phoneNumber || ''));
-      if (normalized.e164 !== PRIMARY_ADMIN_E164) {
-        return res.status(403).json({
-          error: 'Public admin registration is disabled. Initial setup is restricted to the authorized Super Admin number.',
+      const cleanEmail = String(email || '').trim().toLowerCase();
+      const cleanPhoneRaw = String(phoneNumber || '').trim();
+      if (!cleanEmail && !cleanPhoneRaw) {
+        return res.status(400).json({
+          error: 'Enter the authorized Super Admin Gmail address or mobile number.',
         });
+      }
+      if (cleanEmail && cleanEmail !== BOOTSTRAP_ADMIN_EMAIL) {
+        return res.status(403).json({
+          error:
+            'Public admin registration is disabled. Initial setup is restricted to the authorized Super Admin Gmail account.',
+        });
+      }
+      if (cleanPhoneRaw) {
+        const normalized = normalizePhoneNumber(countryCode, cleanPhoneRaw);
+        if (normalized.e164 !== PRIMARY_ADMIN_E164) {
+          return res.status(403).json({
+            error:
+              'Public admin registration is disabled. Initial setup is restricted to the authorized Super Admin number.',
+          });
+        }
       }
       if (store.hasInitializedAdmin(PRIMARY_ADMIN_E164)) {
         return res.status(409).json({
@@ -1239,22 +1666,30 @@ export function createServerApp(options?: {
         } catch {
           return res.status(403).json({ error: 'Invalid or expired Google bootstrap token.' });
         }
+      } else if (setupToken?.trim()) {
+        const consumed = store.consumeVerificationToken(setupToken.trim(), PRIMARY_ADMIN_E164, 'admin_setup');
+        if (!consumed) {
+          return res.status(400).json({
+            error: 'OTP verification session has expired or was already used. Request and verify a new code.',
+          });
+        }
+        bootstrapMethod = 'email_otp';
       } else if (challengeId?.trim() && otpCode?.trim()) {
         if (!/^\d{6}$/.test(otpCode.trim())) {
           return res.status(400).json({ error: 'Enter a valid 6-digit verification code.' });
         }
-        const setupToken = generateResetToken();
+        const directToken = generateResetToken();
         const ver = store.verifyEmailOtpChallenge({
           challengeId: challengeId.trim(),
           phoneE164: PRIMARY_ADMIN_E164,
           allowedPurposes: ['admin_setup'],
           verifyOtpFn: (id, storedHash) => verifyOtpHash(id, otpCode.trim(), storedHash),
-          verificationToken: setupToken,
+          verificationToken: directToken,
         });
         if (!ver.ok) {
           return res.status(ver.status).json({ error: ver.error });
         }
-        const consumed = store.consumeVerificationToken(setupToken, PRIMARY_ADMIN_E164, 'admin_setup');
+        const consumed = store.consumeVerificationToken(directToken, PRIMARY_ADMIN_E164, 'admin_setup');
         if (!consumed) {
           return res.status(400).json({ error: 'Verification OTP could not be consumed. Request a new code.' });
         }
@@ -1280,7 +1715,7 @@ export function createServerApp(options?: {
       const hash = await hashPassword(password);
       const now = store.nowIso();
       const uid = 'admin_super_7319785754';
-      const cleanName = String(fullName || 'ERI Super Administrator').trim().slice(0, 120);
+      const cleanName = String(fullName || 'Chand Sir').trim().slice(0, 120);
 
       const insertRes = store.db
         .prepare(
@@ -1290,7 +1725,7 @@ export function createServerApp(options?: {
             phone_verified, email_verified, admission_status, account_status, activation_status, activated_at,
             token_version, password_updated_at, created_at, updated_at
           )
-          SELECT ?, NULL, ?, ?, '+91', ?, ?, 'super_admin', '["*"]', 'sobhan', 'all', 'cbse', ?, 1, 1, 'Admitted', 'active', 'active', ?, 1, ?, ?, ?
+          SELECT ?, NULL, ?, ?, '+91', ?, ?, 'super_admin', '["*"]', 'sobhan', 'all', 'cbse', ?, 0, 1, 'Admitted', 'active', 'active', ?, 1, ?, ?, ?
           WHERE NOT EXISTS (
             SELECT 1 FROM auth_accounts WHERE role IN ('super_admin', 'admin') AND phone_e164 = ?
           )`
@@ -1321,7 +1756,7 @@ export function createServerApp(options?: {
         action: 'SUPER_ADMIN_INITIAL_SETUP',
         targetPath: `admins/${uid}`,
         branchId: 'all',
-        details: `Primary Super Admin (+91 ******5754) created PBKDF2-SHA256 credentials via ${bootstrapMethod}.`,
+        details: `Primary Super Admin (${maskEmailAddress(BOOTSTRAP_ADMIN_EMAIL)}) created PBKDF2-SHA256 credentials via ${bootstrapMethod}.`,
       });
       store.recordLoginHistory({
         uid,
@@ -1335,14 +1770,33 @@ export function createServerApp(options?: {
         details: `Initial Super Admin credentials configured via ${bootstrapMethod}.`,
       });
 
-      const token = signSessionToken({
+      const shouldRemember = rememberMe !== false;
+      const { serverTtlSeconds, cookieTtlSeconds } = computeSessionTtlSeconds(
+        shouldRemember,
+        Number(process.env.SESSION_TTL_HOURS || 24)
+      );
+      const { sessionId: sid } = store.createUserSession({
         uid,
         role: 'super_admin',
-        branchId: 'sobhan',
-        branchScope: 'all',
         tokenVersion: 1,
+        authMethod: bootstrapMethod,
+        ipAddress: getExpressClientIp(req),
+        userAgent: getExpressUserAgent(req),
+        rememberMe: shouldRemember,
+        ttlSeconds: serverTtlSeconds,
       });
-      const csrfToken = setSessionCookie(res, req, token);
+      const token = signSessionToken(
+        {
+          uid,
+          role: 'super_admin',
+          branchId: 'sobhan',
+          branchScope: 'all',
+          tokenVersion: 1,
+          sid,
+        },
+        serverTtlSeconds
+      );
+      const csrfToken = setSessionCookie(res, req, token, undefined, cookieTtlSeconds);
 
       const acc = store.getAccountByUid(uid)!;
       return res.status(201).json({
@@ -1464,6 +1918,7 @@ export function createServerApp(options?: {
            WHERE uid = ?`
         )
         .run(newHash, now, now, account.uid);
+      store.revokeAllUserSessions(account.uid, { revokedByUid: account.uid, reason: 'emergency_recover' });
 
       clearSessionCookie(res, req);
 
@@ -1564,6 +2019,23 @@ export function createServerApp(options?: {
         });
         return res.status(401).json({ error: 'Invalid credentials.' });
       }
+      if (
+        account.role === 'super_admin' &&
+        (String(account.email || '').toLowerCase() !== BOOTSTRAP_ADMIN_EMAIL || account.phone_e164 !== PRIMARY_ADMIN_E164)
+      ) {
+        store.recordLoginHistory({
+          uid: account.uid,
+          identifierMasked: maskedId,
+          role: account.role,
+          eventType: 'LOGIN_FAILED',
+          method: 'password',
+          success: false,
+          ipAddress,
+          userAgent,
+          details: 'Unauthorized super_admin identity mismatch.',
+        });
+        return res.status(401).json({ error: 'Invalid credentials.' });
+      }
       if (roleHint) {
         const roleOk =
           roleHint === 'admin' || roleHint === 'super_admin'
@@ -1633,7 +2105,11 @@ export function createServerApp(options?: {
         return res.status(401).json({ error: 'Invalid credentials.' });
       }
 
-      if (account.account_status === 'suspended' || account.admission_status === 'Inactive') {
+      if (
+        isBlockedAccountStatus(account.account_status) ||
+        String(account.account_status || '').toLowerCase() === 'inactive' ||
+        account.admission_status === 'Inactive'
+      ) {
         store.recordLoginHistory({
           uid: account.uid,
           identifierMasked: maskedId,
@@ -1650,6 +2126,27 @@ export function createServerApp(options?: {
       if (account.admission_status === 'Rejected') {
         return res.status(403).json({ error: 'Your admission application was marked Rejected. Contact the institute office.' });
       }
+      if (
+        !rawId.includes('@') &&
+        (isAdminOrManagerRole(account.role) || account.role === 'teacher') &&
+        !account.phone_verified
+      ) {
+        store.recordLoginHistory({
+          uid: account.uid,
+          identifierMasked: maskedId,
+          role: account.role,
+          eventType: 'LOGIN_PHONE_UNVERIFIED',
+          method: 'password',
+          success: false,
+          ipAddress,
+          userAgent,
+          details: 'Blocked mobile login for unverified phone number.',
+        });
+        return res.status(403).json({
+          error: 'Your mobile number is not yet verified. Sign in with your registered email address and password.',
+          code: 'PHONE_NOT_VERIFIED',
+        });
+      }
 
       store.clearFailedLogins(account.uid);
       if (needsPasswordRehash(account.password_hash)) {
@@ -1657,7 +2154,10 @@ export function createServerApp(options?: {
         store.upgradePasswordHash(account.uid, upgraded);
       }
 
-      const newTokenVersion = store.rotateSessionTokenVersion(account.uid);
+      const isMulti = isMultiDeviceRole(account.role);
+      const tokenVersion = isMulti
+        ? Number(account.token_version || 1)
+        : store.rotateSessionTokenVersion(account.uid);
       const freshAccount = store.getAccountByUid(account.uid)!;
       const effectiveScope: ServerBranchScope =
         isAnyAdminRole(freshAccount.role)
@@ -1668,18 +2168,34 @@ export function createServerApp(options?: {
           ? freshAccount.branch_scope
           : 'none';
       const shouldRemember = rememberMe !== false;
-      const ttlSeconds = shouldRemember ? 7 * 24 * 3600 : null;
+      const { serverTtlSeconds, cookieTtlSeconds } = computeSessionTtlSeconds(
+        shouldRemember,
+        Number(process.env.SESSION_TTL_HOURS || 24)
+      );
+      const sid = isMulti
+        ? store.createUserSession({
+            uid: freshAccount.uid,
+            role: freshAccount.role,
+            tokenVersion,
+            authMethod: rawId.includes('@') ? 'email_password' : 'mobile_password',
+            ipAddress,
+            userAgent,
+            rememberMe: shouldRemember,
+            ttlSeconds: serverTtlSeconds,
+          }).sessionId
+        : undefined;
       const token = signSessionToken(
         {
           uid: freshAccount.uid,
           role: freshAccount.role,
           branchId: freshAccount.branch_id,
           branchScope: effectiveScope,
-          tokenVersion: newTokenVersion,
+          tokenVersion,
+          ...(sid ? { sid } : {}),
         },
-        ttlSeconds ?? undefined
+        serverTtlSeconds
       );
-      const csrfToken = setSessionCookie(res, req, token, undefined, ttlSeconds);
+      const csrfToken = setSessionCookie(res, req, token, undefined, cookieTtlSeconds);
       store.writeAuditLog({
         actorUid: freshAccount.uid,
         actorRole: freshAccount.role,
@@ -1728,8 +2244,12 @@ export function createServerApp(options?: {
       if (rawId.includes('@')) {
         account = store.getAccountByEmail(rawId.toLowerCase());
       } else {
-        const normalized = normalizePhoneNumber(countryCode, rawId);
-        account = store.getAccountByPhone(normalized.e164);
+        try {
+          const normalized = normalizePhoneNumber(countryCode, rawId);
+          account = store.getAccountByPhone(normalized.e164);
+        } catch {
+          return res.status(401).json({ error: 'Invalid credentials.' });
+        }
       }
 
       if (account && account.locked_until && account.locked_until > Date.now()) {
@@ -1752,7 +2272,10 @@ export function createServerApp(options?: {
         });
       }
 
-      if (!account || !isAdminOrManagerRole(account.role)) {
+      const superAdminIdentityInvalid =
+        account?.role === 'super_admin' &&
+        (String(account.email || '').toLowerCase() !== BOOTSTRAP_ADMIN_EMAIL || account.phone_e164 !== PRIMARY_ADMIN_E164);
+      if (!account || !isAdminOrManagerRole(account.role) || superAdminIdentityInvalid) {
         store.recordLoginHistory({
           uid: account?.uid || null,
           identifierMasked: maskedId,
@@ -1762,7 +2285,9 @@ export function createServerApp(options?: {
           success: false,
           ipAddress,
           userAgent,
-          details: 'Invalid admin credentials or unauthorized role.',
+          details: superAdminIdentityInvalid
+            ? 'Unauthorized super_admin identity mismatch.'
+            : 'Invalid admin credentials or unauthorized role.',
         });
         return res.status(401).json({ error: 'Invalid credentials.' });
       }
@@ -1800,7 +2325,11 @@ export function createServerApp(options?: {
         });
         return res.status(401).json({ error: 'Invalid credentials.' });
       }
-      if (account.account_status === 'suspended') {
+      if (
+        isBlockedAccountStatus(account.account_status) ||
+        String(account.account_status || '').toLowerCase() === 'inactive' ||
+        account.admission_status === 'Inactive'
+      ) {
         store.recordLoginHistory({
           uid: account.uid,
           identifierMasked: maskedId,
@@ -1810,9 +2339,26 @@ export function createServerApp(options?: {
           success: false,
           ipAddress,
           userAgent,
-          details: 'Administrator account is suspended.',
+          details: 'Administrator account is suspended or inactive.',
         });
-        return res.status(403).json({ error: 'Administrator account is suspended.' });
+        return res.status(403).json({ error: 'Administrator account is suspended or inactive.' });
+      }
+      if (!rawId.includes('@') && !account.phone_verified) {
+        store.recordLoginHistory({
+          uid: account.uid,
+          identifierMasked: maskedId,
+          role: account.role,
+          eventType: 'ADMIN_LOGIN_PHONE_UNVERIFIED',
+          method: 'password',
+          success: false,
+          ipAddress,
+          userAgent,
+          details: 'Blocked mobile login for unverified administrator phone number.',
+        });
+        return res.status(403).json({
+          error: 'Your mobile number is not yet verified. Sign in with your registered email address and password.',
+          code: 'PHONE_NOT_VERIFIED',
+        });
       }
 
       store.clearFailedLogins(account.uid);
@@ -1821,23 +2367,37 @@ export function createServerApp(options?: {
         store.upgradePasswordHash(account.uid, upgraded);
       }
 
-      const newTokenVersion = store.rotateSessionTokenVersion(account.uid);
+      const tokenVersion = Number(account.token_version || 1);
       const freshAccount = store.getAccountByUid(account.uid)!;
       const effectiveScope: ServerBranchScope =
         isAnyAdminRole(freshAccount.role) ? freshAccount.branch_scope : freshAccount.branch_id;
       const shouldRemember = rememberMe !== false;
-      const ttlSeconds = shouldRemember ? 7 * 24 * 3600 : null;
+      const { serverTtlSeconds, cookieTtlSeconds } = computeSessionTtlSeconds(
+        shouldRemember,
+        Number(process.env.SESSION_TTL_HOURS || 24)
+      );
+      const { sessionId: sid } = store.createUserSession({
+        uid: freshAccount.uid,
+        role: freshAccount.role,
+        tokenVersion,
+        authMethod: rawId.includes('@') ? 'email_password' : 'mobile_password',
+        ipAddress,
+        userAgent,
+        rememberMe: shouldRemember,
+        ttlSeconds: serverTtlSeconds,
+      });
       const token = signSessionToken(
         {
           uid: freshAccount.uid,
           role: freshAccount.role,
           branchId: freshAccount.branch_id,
           branchScope: effectiveScope,
-          tokenVersion: newTokenVersion,
+          tokenVersion,
+          sid,
         },
-        ttlSeconds ?? undefined
+        serverTtlSeconds
       );
-      const csrfToken = setSessionCookie(res, req, token, undefined, ttlSeconds);
+      const csrfToken = setSessionCookie(res, req, token, undefined, cookieTtlSeconds);
       store.writeAuditLog({
         actorUid: freshAccount.uid,
         actorRole: freshAccount.role,
@@ -1959,8 +2519,29 @@ export function createServerApp(options?: {
         return res.status(401).json({ error: 'Invalid faculty credentials.' });
       }
 
-      if (account.account_status === 'suspended' || account.admission_status === 'Inactive') {
+      if (
+        isBlockedAccountStatus(account.account_status) ||
+        String(account.account_status || '').toLowerCase() === 'inactive' ||
+        account.admission_status === 'Inactive'
+      ) {
         return res.status(403).json({ error: 'Teacher account is suspended or inactive.' });
+      }
+      if (!rawId.includes('@') && !account.phone_verified) {
+        store.recordLoginHistory({
+          uid: account.uid,
+          identifierMasked: maskIdentifierForLog(rawId),
+          role: 'teacher',
+          eventType: 'TEACHER_LOGIN_PHONE_UNVERIFIED',
+          method: 'password',
+          success: false,
+          ipAddress: getExpressClientIp(req),
+          userAgent: getExpressUserAgent(req),
+          details: 'Blocked mobile login for unverified teacher phone number.',
+        });
+        return res.status(403).json({
+          error: 'Your mobile number is not yet verified. Sign in with your registered email address and password.',
+          code: 'PHONE_NOT_VERIFIED',
+        });
       }
 
       store.clearFailedLogins(account.uid);
@@ -1969,21 +2550,35 @@ export function createServerApp(options?: {
         store.upgradePasswordHash(account.uid, upgraded);
       }
 
-      const newTokenVersion = store.rotateSessionTokenVersion(account.uid);
+      const tokenVersion = Number(account.token_version || 1);
       const freshAccount = store.getAccountByUid(account.uid)!;
       const shouldRemember = rememberMe !== false;
-      const ttlSeconds = shouldRemember ? 7 * 24 * 3600 : null;
+      const { serverTtlSeconds, cookieTtlSeconds } = computeSessionTtlSeconds(
+        shouldRemember,
+        Number(process.env.SESSION_TTL_HOURS || 24)
+      );
+      const { sessionId: sid } = store.createUserSession({
+        uid: freshAccount.uid,
+        role: 'teacher',
+        tokenVersion,
+        authMethod: rawId.includes('@') ? 'email_password' : 'mobile_password',
+        ipAddress: getExpressClientIp(req),
+        userAgent: getExpressUserAgent(req),
+        rememberMe: shouldRemember,
+        ttlSeconds: serverTtlSeconds,
+      });
       const token = signSessionToken(
         {
           uid: freshAccount.uid,
           role: 'teacher',
           branchId: freshAccount.branch_id,
           branchScope: freshAccount.branch_scope,
-          tokenVersion: newTokenVersion,
+          tokenVersion,
+          sid,
         },
-        ttlSeconds ?? undefined
+        serverTtlSeconds
       );
-      const csrfToken = setSessionCookie(res, req, token, undefined, ttlSeconds);
+      const csrfToken = setSessionCookie(res, req, token, undefined, cookieTtlSeconds);
       store.writeAuditLog({
         actorUid: freshAccount.uid,
         actorRole: 'teacher',
@@ -2104,7 +2699,7 @@ export function createServerApp(options?: {
         return res.status(401).json({ error: 'Invalid credentials.' });
       }
 
-      if (account.account_status === 'suspended' || account.admission_status === 'Inactive') {
+      if (isBlockedAccountStatus(account.account_status) || account.admission_status === 'Inactive') {
         return res.status(403).json({
           error: 'Your student account is suspended or inactive. Contact Sobhan/Allalpatti administration.',
         });
@@ -2412,7 +3007,7 @@ export function createServerApp(options?: {
         !account ||
         account.activation_status !== 'pending_activation' ||
         account.password_hash ||
-        account.account_status === 'suspended' ||
+        isBlockedAccountStatus(account.account_status) ||
         account.admission_status === 'Inactive' ||
         account.admission_status === 'Rejected'
       ) {
@@ -2423,18 +3018,20 @@ export function createServerApp(options?: {
       const now = store.nowIso();
       const nextVersion = account.token_version + 1;
 
+      const nextPhoneVerified =
+        account.role === 'student' || account.role === 'international_student' ? 1 : account.phone_verified ? 1 : 0;
       store.db.exec('BEGIN');
       try {
         store.db
           .prepare(
             `UPDATE auth_accounts
              SET password_hash = ?, activation_status = 'active', activated_at = ?,
-                 phone_verified = 1, email_verified = 1, must_change_password = 0,
+                 phone_verified = ?, email_verified = 1, must_change_password = 0,
                  failed_login_attempts = 0, last_failed_login_at = NULL, locked_until = NULL,
                  password_updated_at = ?, token_version = ?, updated_at = ?
              WHERE uid = ?`
           )
-          .run(hash, now, now, nextVersion, now, account.uid);
+          .run(hash, now, nextPhoneVerified, now, nextVersion, now, account.uid);
 
         if (account.student_id) {
           store.db
@@ -2477,7 +3074,23 @@ export function createServerApp(options?: {
           : freshAccount.role === 'teacher'
           ? freshAccount.branch_scope
           : 'none';
-      const ttlSeconds = rememberMe ? 7 * 24 * 3600 : undefined;
+      const { serverTtlSeconds, cookieTtlSeconds } = computeSessionTtlSeconds(
+        Boolean(rememberMe),
+        Number(process.env.SESSION_TTL_HOURS || 24)
+      );
+      store.revokeAllUserSessions(account.uid, { revokedByUid: account.uid, reason: 'account_activated' });
+      const sid = isMultiDeviceRole(freshAccount.role)
+        ? store.createUserSession({
+            uid: freshAccount.uid,
+            role: freshAccount.role,
+            tokenVersion: freshAccount.token_version,
+            authMethod: 'email_otp_activation',
+            ipAddress: getExpressClientIp(req),
+            userAgent: getExpressUserAgent(req),
+            rememberMe: Boolean(rememberMe),
+            ttlSeconds: serverTtlSeconds,
+          }).sessionId
+        : undefined;
       const token = signSessionToken(
         {
           uid: freshAccount.uid,
@@ -2485,10 +3098,11 @@ export function createServerApp(options?: {
           branchId: freshAccount.branch_id,
           branchScope: effectiveScope,
           tokenVersion: freshAccount.token_version,
+          ...(sid ? { sid } : {}),
         },
-        ttlSeconds
+        serverTtlSeconds
       );
-      const csrfToken = setSessionCookie(res, req, token, undefined, ttlSeconds);
+      const csrfToken = setSessionCookie(res, req, token, undefined, cookieTtlSeconds);
 
       return res.json({
         activated: true,
@@ -2740,7 +3354,7 @@ export function createServerApp(options?: {
            WHERE uid = ?`
         )
         .run(newHash, now, now, account.uid);
-
+      store.revokeAllUserSessions(account.uid, { revokedByUid: account.uid, reason: 'password_reset' });
       clearSessionCookie(res, req);
 
       if (account.email) {
@@ -2839,15 +3453,35 @@ export function createServerApp(options?: {
            WHERE uid = ?`
         )
         .run(newHash, now, nextVersion, now, account.uid);
-
-      const newToken = signSessionToken({
-        uid: account.uid,
-        role: account.role,
-        branchId: account.branch_id,
-        branchScope: account.branch_scope,
-        tokenVersion: nextVersion,
-      });
-      const csrfToken = setSessionCookie(res, req, newToken);
+      store.revokeAllUserSessions(account.uid, { revokedByUid: account.uid, reason: 'password_changed' });
+      const { serverTtlSeconds, cookieTtlSeconds } = computeSessionTtlSeconds(
+        true,
+        Number(process.env.SESSION_TTL_HOURS || 24)
+      );
+      const sid = isMultiDeviceRole(account.role)
+        ? store.createUserSession({
+            uid: account.uid,
+            role: account.role,
+            tokenVersion: nextVersion,
+            authMethod: 'password_change',
+            ipAddress: getExpressClientIp(req),
+            userAgent: getExpressUserAgent(req),
+            rememberMe: true,
+            ttlSeconds: serverTtlSeconds,
+          }).sessionId
+        : undefined;
+      const newToken = signSessionToken(
+        {
+          uid: account.uid,
+          role: account.role,
+          branchId: account.branch_id,
+          branchScope: account.branch_scope,
+          tokenVersion: nextVersion,
+          ...(sid ? { sid } : {}),
+        },
+        serverTtlSeconds
+      );
+      const csrfToken = setSessionCookie(res, req, newToken, undefined, cookieTtlSeconds);
 
       store.writeAuditLog({
         actorUid: account.uid,
@@ -2994,7 +3628,7 @@ export function createServerApp(options?: {
       if (
         !account ||
         isAnyAdminRole(account.role) ||
-        account.account_status === 'suspended' ||
+        isBlockedAccountStatus(account.account_status) ||
         account.admission_status === 'Inactive' ||
         account.admission_status === 'Rejected'
       ) {
@@ -3004,18 +3638,20 @@ export function createServerApp(options?: {
       const newHash = await hashPassword(newPassword);
       const now = store.nowIso();
 
+      const nextPhoneVerified =
+        account.role === 'student' || account.role === 'international_student' ? 1 : account.phone_verified ? 1 : 0;
       store.db.exec('BEGIN');
       try {
         store.db
           .prepare(
             `UPDATE auth_accounts
              SET password_hash = ?, activation_status = 'active', activated_at = COALESCE(activated_at, ?),
-                 phone_verified = 1, password_updated_at = ?, must_change_password = 0,
+                 phone_verified = ?, password_updated_at = ?, must_change_password = 0,
                  failed_login_attempts = 0, last_failed_login_at = NULL, locked_until = NULL,
                  token_version = token_version + 1, updated_at = ?
              WHERE uid = ?`
           )
-          .run(newHash, now, now, now, account.uid);
+          .run(newHash, now, nextPhoneVerified, now, now, account.uid);
         if (account.student_id) {
           store.db
             .prepare(
@@ -3026,12 +3662,19 @@ export function createServerApp(options?: {
             )
             .run(now, now, account.student_id);
         }
-        store.completePasswordResetRequest(resetReq.request_id);
+        const consumed = store.completePasswordResetRequest(resetReq.request_id);
+        if (!consumed) {
+          store.db.exec('ROLLBACK');
+          return res.status(400).json({
+            error: 'Recovery link or token is invalid, expired, or has already been used.',
+          });
+        }
         store.db.exec('COMMIT');
       } catch (txErr) {
         store.db.exec('ROLLBACK');
         throw txErr;
       }
+      store.revokeAllUserSessions(account.uid, { revokedByUid: account.uid, reason: 'password_reset' });
 
       clearSessionCookie(res, req);
       store.writeAuditLog({
@@ -3366,8 +4009,8 @@ export function createServerApp(options?: {
         return res.status(401).json({ error: 'Invalid credentials.' });
       }
 
-      if (account.account_status === 'suspended' || account.admission_status === 'Inactive') {
-        return res.status(403).json({ error: 'Account is suspended or inactive.' });
+      if (isBlockedAccountStatus(account.account_status) || account.admission_status === 'Inactive') {
+        return res.status(403).json({ error: 'Account is suspended, deactivated, or archived.' });
       }
       if (account.admission_status === 'Rejected') {
         return res.status(403).json({
@@ -4953,7 +5596,7 @@ export function createServerApp(options?: {
     }
     if (
       Number(stu.archived || 0) === 1 ||
-      account.account_status === 'suspended' ||
+      isBlockedAccountStatus(account.account_status) ||
       account.admission_status === 'Inactive' ||
       account.admission_status === 'Rejected'
     ) {
@@ -5864,8 +6507,18 @@ export function createServerApp(options?: {
       return res.status(404).json({ error: 'Password reset request not found.' });
     }
     const targetAcc = store.getAccountByUid(resetReq.target_uid);
-    if (!targetAcc || isAnyAdminRole(targetAcc.role) || (req.authCtx!.role === 'branch_manager' && targetAcc.role === 'branch_manager')) {
-      return res.status(403).json({ error: 'Target account cannot be reset via branch recovery portal.' });
+    if (
+      !targetAcc ||
+      isAnyAdminRole(targetAcc.role) ||
+      (targetAcc.role === 'teacher' && req.authCtx!.role !== 'super_admin') ||
+      (req.authCtx!.role === 'branch_manager' && targetAcc.role === 'branch_manager')
+    ) {
+      return res.status(403).json({
+        error:
+          targetAcc?.role === 'teacher'
+            ? 'Only the Super Admin can issue password reset links for teacher accounts.'
+            : 'Target account cannot be reset via branch recovery portal.',
+      });
     }
     const scope = req.authCtx!.role === 'branch_manager' ? req.authCtx!.branchId : req.authCtx!.branchScope;
     if (scope !== 'all' && scope !== 'none' && targetAcc.branch_id !== scope) {
@@ -5889,6 +6542,9 @@ export function createServerApp(options?: {
       details: `Issued single-use 30-min recovery link for ${targetAcc.uid}.`,
     });
 
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Referrer-Policy', 'no-referrer');
     return res.json({
       approved: true,
       requestId,
@@ -5931,13 +6587,34 @@ export function createServerApp(options?: {
         : req.authCtx!.branchScope === 'none'
         ? 'all'
         : req.authCtx!.branchScope;
-    const rows = store.listTeachers(scope);
+    const isSuper = isSuperAdminRole(req.authCtx!.role);
+    const includeArchivedParam = typeof req.query.includeArchived === 'string' ? req.query.includeArchived : undefined;
+    const includeArchived = isSuper ? includeArchivedParam !== 'false' : false;
+    const rows = store.listTeachers(scope, { includeArchived });
+    const sessionCounts = isSuper ? store.countActiveSessionsByUid(rows.map((r) => r.uid)) : {};
     return res.json({
-      teachers: rows.map((row) => sanitizeStaffAccountForAdmin(row)),
+      teachers: rows.map((row) =>
+        sanitizeStaffAccountForAdmin(row, isSuper ? (sessionCounts[row.uid] || 0) : undefined)
+      ),
+      permissionCatalog: TEACHER_PERMISSION_CATALOG,
     });
   });
 
-  app.post('/api/admin/teachers', requireAdminOrManager, (req: AuthedRequest, res) => {
+  app.get('/api/admin/teachers/:uid', requireSuperAdmin, (req: AuthedRequest, res) => {
+    const { uid } = req.params;
+    const existing = store.getAccountByUid(uid);
+    if (!existing || existing.role !== 'teacher') {
+      return res.status(404).json({ error: 'Teacher account not found.' });
+    }
+    const activity = store.getTeacherActivitySummary(uid);
+    return res.json({
+      teacher: sanitizeStaffAccountForAdmin(existing, activity.activeSessions),
+      activity,
+      permissionCatalog: TEACHER_PERMISSION_CATALOG,
+    });
+  });
+
+  app.post('/api/admin/teachers', requireSuperAdmin, (req: AuthedRequest, res) => {
     try {
       const body = (req.body || {}) as Record<string, unknown>;
       if (
@@ -5950,6 +6627,9 @@ export function createServerApp(options?: {
           error:
             'Administrators cannot view, choose, or assign passwords for teachers. The teacher sets their own private password during First-Time Account Activation via Gmail OTP.',
         });
+      }
+      if ('role' in body && String(body.role || '').trim().toLowerCase() !== 'teacher') {
+        return res.status(403).json({ error: 'Teacher creation endpoint can only create teacher accounts.' });
       }
 
       const fullName = String(body.fullName || '').trim();
@@ -5970,10 +6650,10 @@ export function createServerApp(options?: {
         ? body.assignedBatches.map((x) => String(x).trim()).filter(Boolean).slice(0, 20)
         : [];
       const requestedBranch = toSafeBranch(body.branchId ? String(body.branchId) : req.authCtx!.branchId);
-      const branchId = req.authCtx!.role === 'branch_manager' ? req.authCtx!.branchId : requestedBranch;
+      const branchId = requestedBranch;
       const branchScopeRaw = body.branchScope ? String(body.branchScope) : branchId;
       const requestedScope: ServerBranchScope =
-        branchScopeRaw === 'all' && isAnyAdminRole(req.authCtx!.role) && req.authCtx!.branchScope === 'all' ? 'all' : branchId;
+        branchScopeRaw === 'all' ? 'all' : branchId;
 
       if (!fullName) {
         return res.status(400).json({ error: 'Faculty full name is required.' });
@@ -5998,11 +6678,7 @@ export function createServerApp(options?: {
         return res.status(409).json({ error: 'An account with this mobile number already exists.' });
       }
 
-      const allowedTeacherPerms = new Set(getDefaultPermissionsForRole('teacher'));
-      const rawPerms = Array.isArray(body.permissions)
-        ? body.permissions.map((p) => String(p).trim()).filter((p) => allowedTeacherPerms.has(p))
-        : [];
-      const finalPerms = rawPerms.length > 0 ? rawPerms : getDefaultPermissionsForRole('teacher');
+      const finalPerms = sanitizeTeacherPermissions(body.permissions, { fallbackToDefaults: true });
 
       const uid = store.generateId('tch_u');
       const now = store.nowIso();
@@ -6015,7 +6691,7 @@ export function createServerApp(options?: {
             qualification, joining_date, salary, assigned_classes_json, assigned_batches_json,
             registration_method, phone_verified, email_verified, admission_status, account_status,
             activation_status, activated_at, token_version, must_change_password, created_at, updated_at
-          ) VALUES (?, NULL, ?, ?, ?, ?, NULL, 'teacher', ?, ?, ?, 'cbse', ?, ?, ?, ?, ?, ?, 'admin_preregistered_teacher', 1, 0, 'Admitted', 'active', 'pending_activation', NULL, 1, 0, ?, ?)`
+          ) VALUES (?, NULL, ?, ?, ?, ?, NULL, 'teacher', ?, ?, ?, 'cbse', ?, ?, ?, ?, ?, ?, 'admin_preregistered_teacher', 0, 0, 'Admitted', 'active', 'pending_activation', NULL, 1, 0, ?, ?)`
         )
         .run(
           uid,
@@ -6048,7 +6724,7 @@ export function createServerApp(options?: {
       const createdAcc = store.getAccountByUid(uid)!;
       return res.status(201).json({
         created: true,
-        teacher: sanitizeStaffAccountForAdmin(createdAcc),
+        teacher: sanitizeStaffAccountForAdmin(createdAcc, 0),
         activationStatus: 'pending_activation',
       });
     } catch (err) {
@@ -6056,15 +6732,21 @@ export function createServerApp(options?: {
     }
   });
 
-  app.patch('/api/admin/teachers/:uid', requireAdminOrManager, (req: AuthedRequest, res) => {
+  app.patch('/api/admin/teachers/:uid', requireSuperAdmin, (req: AuthedRequest, res) => {
     const { uid } = req.params;
     const existing = store.getAccountByUid(uid);
     if (!existing || existing.role !== 'teacher') {
       return res.status(404).json({ error: 'Teacher account not found.' });
     }
-    const adminScope = req.authCtx!.role === 'branch_manager' ? req.authCtx!.branchId : req.authCtx!.branchScope;
-    if (adminScope !== 'all' && adminScope !== 'none' && existing.branch_id !== adminScope) {
-      return res.status(403).json({ error: 'Cross-branch teacher modification denied.' });
+
+    const body = (req.body || {}) as Record<string, unknown>;
+    if ('role' in body && String(body.role || '').trim().toLowerCase() !== 'teacher') {
+      return res.status(403).json({ error: 'Teacher role cannot be escalated or changed through this endpoint.' });
+    }
+    if ('password' in body || 'passwordHash' in body || 'temporaryPassword' in body) {
+      return res.status(400).json({
+        error: 'Administrators cannot directly set teacher passwords. Use the secure password reset link flow.',
+      });
     }
 
     const {
@@ -6079,7 +6761,8 @@ export function createServerApp(options?: {
       assignedBatches,
       permissions,
       accountStatus,
-    } = req.body as {
+      statusReason,
+    } = body as {
       fullName?: string;
       branchId?: string;
       branchScope?: ServerBranchScope;
@@ -6090,26 +6773,25 @@ export function createServerApp(options?: {
       assignedClasses?: string[];
       assignedBatches?: string[];
       permissions?: string[];
-      accountStatus?: 'active' | 'suspended';
+      accountStatus?: 'active' | 'suspended' | 'deactivated' | 'archived';
+      statusReason?: string;
     };
 
     const nextBranch = branchId ? toSafeBranch(branchId) : existing.branch_id;
-    if (req.authCtx!.role === 'branch_manager' && nextBranch !== req.authCtx!.branchId) {
-      return res.status(403).json({ error: 'Branch managers cannot move faculty across branches.' });
-    }
     const nextScope: ServerBranchScope =
-      branchScope === 'all' && isAnyAdminRole(req.authCtx!.role) && adminScope === 'all'
+      branchScope === 'all'
         ? 'all'
-        : req.authCtx!.role === 'branch_manager'
-        ? req.authCtx!.branchId
         : branchScope
         ? toSafeBranch(branchScope)
         : existing.branch_scope;
-    const nextStatus = accountStatus === 'suspended' ? 'suspended' : accountStatus === 'active' ? 'active' : existing.account_status;
-    const allowedPerms = new Set(getDefaultPermissionsForRole('teacher'));
+    const validStatuses = new Set(['active', 'suspended', 'deactivated', 'archived']);
+    const nextStatus =
+      typeof accountStatus === 'string' && validStatuses.has(accountStatus)
+        ? (accountStatus as AuthAccountRow['account_status'])
+        : existing.account_status;
     const nextPermsJson = Array.isArray(permissions)
-      ? JSON.stringify(permissions.map((p) => String(p).trim()).filter((p) => allowedPerms.has(p)))
-      : existing.permissions_json || JSON.stringify(getDefaultPermissionsForRole('teacher'));
+      ? JSON.stringify(sanitizeTeacherPermissions(permissions))
+      : existing.permissions_json || JSON.stringify(sanitizeTeacherPermissions([], { fallbackToDefaults: true }));
     const nextClassesJson = Array.isArray(assignedClasses)
       ? JSON.stringify(assignedClasses.map((x) => String(x).trim()).filter(Boolean).slice(0, 20))
       : null;
@@ -6119,8 +6801,23 @@ export function createServerApp(options?: {
     const hasSalaryUpdate = salary !== undefined;
     const nextSalary =
       salary === null ? null : typeof salary === 'number' || typeof salary === 'string' ? Math.max(0, Math.round(Number(salary) || 0)) : null;
-    const bump = nextStatus === 'suspended' ? 1 : 0;
+    const statusChanged = nextStatus !== existing.account_status;
+    const isNowBlocked = isBlockedAccountStatus(nextStatus);
+    const bump = isNowBlocked ? 1 : 0;
     const now = store.nowIso();
+    const cleanReason = typeof statusReason === 'string' ? statusReason.trim().slice(0, 240) : null;
+    const nextArchivedAt =
+      nextStatus === 'archived'
+        ? existing.archived_at || now
+        : nextStatus === 'active'
+        ? null
+        : existing.archived_at || null;
+    const nextDeactivatedAt =
+      nextStatus === 'deactivated'
+        ? existing.deactivated_at || now
+        : nextStatus === 'active'
+        ? null
+        : existing.deactivated_at || null;
 
     store.db
       .prepare(
@@ -6133,7 +6830,12 @@ export function createServerApp(options?: {
              assigned_classes_json = COALESCE(?, assigned_classes_json),
              assigned_batches_json = COALESCE(?, assigned_batches_json),
              permissions_json = ?,
-             account_status = ?, token_version = token_version + ?, updated_at = ?
+             account_status = ?,
+             archived_at = ?,
+             deactivated_at = ?,
+             status_reason = COALESCE(?, status_reason),
+             status_updated_by_uid = CASE WHEN ? THEN ? ELSE status_updated_by_uid END,
+             token_version = token_version + ?, updated_at = ?
          WHERE uid = ?`
       )
       .run(
@@ -6149,24 +6851,318 @@ export function createServerApp(options?: {
         nextBatchesJson,
         nextPermsJson,
         nextStatus,
+        nextArchivedAt,
+        nextDeactivatedAt,
+        cleanReason,
+        statusChanged ? 1 : 0,
+        req.authCtx!.uid,
+        bump,
+        now,
+        uid
+      );
+    if (bump > 0) {
+      store.revokeAllUserSessions(uid, {
+        revokedByUid: req.authCtx!.uid,
+        reason: `teacher_${nextStatus}`,
+      });
+    }
+
+    store.writeAuditLog({
+      actorUid: req.authCtx!.uid,
+      actorRole: req.authCtx!.role,
+      action:
+        nextStatus === 'suspended'
+          ? 'TEACHER_SUSPENDED'
+          : nextStatus === 'deactivated'
+          ? 'TEACHER_DEACTIVATED'
+          : nextStatus === 'archived'
+          ? 'TEACHER_ARCHIVED'
+          : 'TEACHER_UPDATED',
+      targetPath: `teachers/${uid}`,
+      branchId: nextBranch,
+      details: `Updated teacher profile/assignments/permissions (${nextStatus})${cleanReason ? `: ${cleanReason}` : ''}.`,
+    });
+
+    const updated = store.getAccountByUid(uid)!;
+    const activeSessions = store.countActiveSessionsByUid([uid])[uid] || 0;
+    return res.json({
+      updated: true,
+      teacher: sanitizeStaffAccountForAdmin(updated, activeSessions),
+    });
+  });
+
+  app.post('/api/admin/teachers/:uid/status', requireSuperAdmin, (req: AuthedRequest, res) => {
+    const { uid } = req.params;
+    const existing = store.getAccountByUid(uid);
+    if (!existing || existing.role !== 'teacher') {
+      return res.status(404).json({ error: 'Teacher account not found.' });
+    }
+    const { action, reason } = (req.body || {}) as { action?: string; reason?: string };
+    const transition = resolveTeacherLifecycleAction(action);
+    if (!transition) {
+      return res.status(400).json({
+        error: 'Invalid lifecycle action. Allowed actions: activate, suspend, reactivate, deactivate, archive.',
+      });
+    }
+    const cleanReason = typeof reason === 'string' && reason.trim() ? reason.trim().slice(0, 240) : null;
+    const now = store.nowIso();
+    const nextArchivedAt = transition.clearArchivedAt
+      ? null
+      : transition.setArchivedAt
+      ? existing.archived_at || now
+      : existing.archived_at || null;
+    const nextDeactivatedAt = transition.clearArchivedAt
+      ? null
+      : transition.setDeactivatedAt
+      ? existing.deactivated_at || now
+      : existing.deactivated_at || null;
+    const bump = transition.revokeSessions ? 1 : 0;
+
+    store.db
+      .prepare(
+        `UPDATE auth_accounts
+         SET account_status = ?,
+             archived_at = ?,
+             deactivated_at = ?,
+             status_reason = ?,
+             status_updated_by_uid = ?,
+             token_version = token_version + ?,
+             updated_at = ?
+         WHERE uid = ?`
+      )
+      .run(
+        transition.nextStatus,
+        nextArchivedAt,
+        nextDeactivatedAt,
+        cleanReason,
+        req.authCtx!.uid,
         bump,
         now,
         uid
       );
 
+    let sessionsRevoked = 0;
+    if (transition.revokeSessions) {
+      sessionsRevoked = store.revokeAllUserSessions(uid, {
+        revokedByUid: req.authCtx!.uid,
+        reason: transition.auditAction.toLowerCase(),
+      });
+    }
+
+    store.recordLoginHistory({
+      uid,
+      identifierMasked: existing.email || existing.phone_e164 || uid,
+      role: 'teacher',
+      eventType: transition.auditAction.toLowerCase(),
+      method: 'super_admin_lifecycle',
+      success: true,
+      ipAddress: getExpressClientIp(req),
+      userAgent: getExpressUserAgent(req),
+      details: `${transition.auditAction}${cleanReason ? `: ${cleanReason}` : ''}${sessionsRevoked > 0 ? ` (${sessionsRevoked} session(s) revoked)` : ''}`,
+    });
+
     store.writeAuditLog({
       actorUid: req.authCtx!.uid,
       actorRole: req.authCtx!.role,
-      action: nextStatus === 'suspended' ? 'TEACHER_SUSPENDED' : 'TEACHER_UPDATED',
+      action: transition.auditAction,
       targetPath: `teachers/${uid}`,
-      branchId: nextBranch,
-      details: `Updated teacher profile/assignments/permissions (${nextStatus}).`,
+      branchId: existing.branch_id,
+      details: `Status changed ${existing.account_status} -> ${transition.nextStatus}${cleanReason ? ` | Reason: ${cleanReason}` : ''} | Historical records preserved.`,
     });
 
     const updated = store.getAccountByUid(uid)!;
+    const activeSessions = store.countActiveSessionsByUid([uid])[uid] || 0;
     return res.json({
       updated: true,
-      teacher: sanitizeStaffAccountForAdmin(updated),
+      action: String(action).toLowerCase(),
+      status: updated.account_status,
+      sessionsRevoked,
+      historyPreserved: true,
+      teacher: sanitizeStaffAccountForAdmin(updated, activeSessions),
+    });
+  });
+
+  app.post('/api/admin/teachers/:uid/reset-password', requireSuperAdmin, async (req: AuthedRequest, res) => {
+    const { uid } = req.params;
+    const existing = store.getAccountByUid(uid);
+    if (!existing || existing.role !== 'teacher') {
+      return res.status(404).json({ error: 'Teacher account not found.' });
+    }
+    if (isBlockedAccountStatus(existing.account_status)) {
+      return res.status(409).json({
+        error: `Cannot issue a password reset link while teacher account is ${existing.account_status}. Reactivate the account first.`,
+      });
+    }
+
+    const body = (req.body || {}) as Record<string, unknown>;
+    if ('password' in body || 'newPassword' in body || 'temporaryPassword' in body) {
+      return res.status(400).json({
+        error: 'Administrators cannot choose or set teacher passwords directly. Issue a single-use reset link instead.',
+      });
+    }
+
+    const ttlMs = 30 * 60 * 1000;
+    const expiresAt = Date.now() + ttlMs;
+    const rawToken = generateResetToken();
+    const tokenHash = sha256Hex(rawToken);
+    const note =
+      typeof body.reason === 'string' && body.reason.trim()
+        ? body.reason.trim().slice(0, 200)
+        : 'Issued by Super Admin';
+
+    const resetReq = store.createPasswordResetRequest({
+      targetUid: existing.uid,
+      requestedRole: 'teacher',
+      identifierSubmitted: existing.email || existing.phone_e164 || existing.uid,
+      verificationNote: note,
+      status: 'token_issued',
+      tokenHash,
+      tokenExpiresAt: expiresAt,
+      approvedByUid: req.authCtx!.uid,
+    });
+
+    const resetPath = `/#/login?resetToken=${encodeURIComponent(rawToken)}`;
+    let emailStatus: 'sent' | 'failed' | 'not_configured' | 'skipped_no_email' = 'skipped_no_email';
+    let emailError: string | undefined;
+    if (existing.email) {
+      const appUrl = (process.env.APP_URL || '').replace(/\/$/, '');
+      const fullLink = appUrl ? `${appUrl}${resetPath}` : resetPath;
+      const safeName = escapeHtmlText(existing.full_name || 'Teacher');
+      const safePath = escapeHtmlText(fullLink);
+      try {
+        const emailRes = await sendResendEmail({
+          to: [existing.email],
+          subject: 'ERI Teacher Account — Secure Password Reset Link',
+          text: `Hello ${existing.full_name},\n\nThe Super Admin issued a single-use password reset link for your Education Revolution Institute (ERI) Teacher account.\n\nLink: ${fullLink}\nThis link expires in 30 minutes and can be used only once.\n\nIf you did not request this, contact institute administration immediately.`,
+          html: `<p>Hello <strong>${safeName}</strong>,</p><p>The Super Admin issued a single-use password reset link for your Education Revolution Institute (ERI) Teacher account.</p><p>This link expires in <strong>30 minutes</strong> and can only be used once.</p><p>Reset link: <code>${safePath}</code></p>`,
+        });
+        emailStatus = emailRes.status;
+        if (emailRes.status === 'failed' && emailRes.error) {
+          emailError = emailRes.error.slice(0, 200);
+        }
+      } catch (err) {
+        emailStatus = 'failed';
+        emailError = (err instanceof Error ? err.message : 'Email delivery error').slice(0, 200);
+      }
+    }
+    const emailSent = emailStatus === 'sent';
+
+    store.writeAuditLog({
+      actorUid: req.authCtx!.uid,
+      actorRole: req.authCtx!.role,
+      action: 'TEACHER_PASSWORD_RESET_ISSUED',
+      targetPath: `teachers/${uid}`,
+      branchId: existing.branch_id,
+      details: `Issued single-use 30m password reset request ${resetReq.request_id} (emailSent=${emailSent}, emailStatus=${emailStatus}).`,
+    });
+
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    return res.status(201).json({
+      issued: true,
+      requestId: resetReq.request_id,
+      teacherUid: existing.uid,
+      resetToken: rawToken,
+      resetPath,
+      expiresAt,
+      emailSent,
+      emailStatus,
+      ...(emailError ? { emailError } : {}),
+    });
+  });
+
+  app.get('/api/admin/teachers/:uid/sessions', requireSuperAdmin, (req: AuthedRequest, res) => {
+    const { uid } = req.params;
+    const existing = store.getAccountByUid(uid);
+    if (!existing || existing.role !== 'teacher') {
+      return res.status(404).json({ error: 'Teacher account not found.' });
+    }
+    const includeRevoked = String(req.query.includeRevoked || 'true') !== 'false';
+    const sessions = store.listAdminSessions({
+      uid,
+      includeRevoked,
+    });
+    return res.json({
+      uid,
+      sessions,
+      total: sessions.length,
+    });
+  });
+
+  app.post('/api/admin/teachers/:uid/sessions/:sessionId/revoke', requireSuperAdmin, (req: AuthedRequest, res) => {
+    const { uid, sessionId } = req.params;
+    const existing = store.getAccountByUid(uid);
+    if (!existing || existing.role !== 'teacher') {
+      return res.status(404).json({ error: 'Teacher account not found.' });
+    }
+    const targetSession = store.getUserSessionById(sessionId);
+    if (!targetSession || targetSession.uid !== uid) {
+      return res.status(404).json({ error: 'Session not found for this teacher account.' });
+    }
+    const revoked = store.revokeUserSessionById(sessionId, {
+      uid,
+      revokedByUid: req.authCtx!.uid,
+      reason: 'super_admin_teacher_session_revoke',
+    });
+    store.writeAuditLog({
+      actorUid: req.authCtx!.uid,
+      actorRole: req.authCtx!.role,
+      action: 'TEACHER_SESSION_REVOKED',
+      targetPath: `teachers/${uid}/sessions/${sessionId}`,
+      branchId: existing.branch_id,
+      details: `Revoked session ${sessionId} for teacher ${uid}.`,
+    });
+    return res.json({
+      revoked: Boolean(revoked),
+      sessionId,
+      uid,
+    });
+  });
+
+  app.post('/api/admin/teachers/:uid/sessions/revoke-all', requireSuperAdmin, (req: AuthedRequest, res) => {
+    const { uid } = req.params;
+    const existing = store.getAccountByUid(uid);
+    if (!existing || existing.role !== 'teacher') {
+      return res.status(404).json({ error: 'Teacher account not found.' });
+    }
+    const now = store.nowIso();
+    store.db
+      .prepare('UPDATE auth_accounts SET token_version = token_version + 1, updated_at = ? WHERE uid = ?')
+      .run(now, uid);
+    const revokedCount = store.revokeAllUserSessions(uid, {
+      revokedByUid: req.authCtx!.uid,
+      reason: 'super_admin_teacher_revoke_all',
+    });
+    store.writeAuditLog({
+      actorUid: req.authCtx!.uid,
+      actorRole: req.authCtx!.role,
+      action: 'TEACHER_ALL_SESSIONS_REVOKED',
+      targetPath: `teachers/${uid}/sessions`,
+      branchId: existing.branch_id,
+      details: `Revoked ${revokedCount} active session(s) for teacher ${uid}.`,
+    });
+    return res.json({
+      revoked: true,
+      revokedCount,
+      uid,
+    });
+  });
+
+  app.get('/api/admin/teachers/:uid/login-history', requireSuperAdmin, (req: AuthedRequest, res) => {
+    const { uid } = req.params;
+    const existing = store.getAccountByUid(uid);
+    if (!existing || existing.role !== 'teacher') {
+      return res.status(404).json({ error: 'Teacher account not found.' });
+    }
+    const limit = Number(req.query.limit || 100);
+    const successParam = typeof req.query.success === 'string' ? req.query.success : 'all';
+    const success = successParam === 'true' || successParam === 'false' ? successParam : 'all';
+    const history = store.listLoginHistory({ limit, uid, role: 'teacher', success });
+    return res.json({
+      uid,
+      history,
+      total: history.length,
     });
   });
 
@@ -6365,7 +7361,7 @@ export function createServerApp(options?: {
             qualification, joining_date, salary, assigned_classes_json, assigned_batches_json,
             registration_method, phone_verified, email_verified, admission_status, account_status,
             activation_status, activated_at, token_version, must_change_password, created_at, updated_at
-          ) VALUES (?, NULL, ?, ?, ?, ?, NULL, ?, ?, ?, ?, 'cbse', ?, ?, ?, ?, ?, ?, 'admin_preregistered_staff', 1, 0, 'Admitted', 'active', 'pending_activation', NULL, 1, 0, ?, ?)`
+          ) VALUES (?, NULL, ?, ?, ?, ?, NULL, ?, ?, ?, ?, 'cbse', ?, ?, ?, ?, ?, ?, 'admin_preregistered_staff', 0, 0, 'Admitted', 'active', 'pending_activation', NULL, 1, 0, ?, ?)`
         )
         .run(
           uid,
@@ -6494,6 +7490,9 @@ export function createServerApp(options?: {
         now,
         uid
       );
+    if (bump > 0) {
+      store.revokeAllUserSessions(uid, { revokedByUid: req.authCtx!.uid, reason: 'account_updated' });
+    }
 
     store.writeAuditLog({
       actorUid: req.authCtx!.uid,
@@ -6514,9 +7513,10 @@ export function createServerApp(options?: {
   app.get('/api/admin/security/login-history', requireSuperAdmin, (req: AuthedRequest, res) => {
     const limit = Number(req.query.limit || 100);
     const role = typeof req.query.role === 'string' ? req.query.role.trim() : 'all';
+    const uid = typeof req.query.uid === 'string' && req.query.uid.trim() ? req.query.uid.trim() : undefined;
     const successParam = typeof req.query.success === 'string' ? req.query.success : 'all';
     const success = successParam === 'true' || successParam === 'false' ? successParam : 'all';
-    const history = store.listLoginHistory({ limit, role, success });
+    const history = store.listLoginHistory({ limit, role, uid, success });
     return res.json({
       history,
       total: history.length,
@@ -6605,7 +7605,7 @@ export function createServerApp(options?: {
     return res.json(dashboard);
   });
 
-  app.get('/api/attendance', requireStaffOrAdmin, (req: AuthedRequest, res) => {
+  app.get('/api/attendance', requireStaffWithPermission('mark_attendance'), (req: AuthedRequest, res) => {
     const branchScope: ServerBranchScope =
       isAnyAdminRole(req.authCtx!.role) || req.authCtx!.branchScope === 'all' ? 'all' : req.authCtx!.branchId;
     const requestedBranch = typeof req.query.branchId === 'string' ? req.query.branchId.trim() : '';
@@ -6645,7 +7645,7 @@ export function createServerApp(options?: {
     });
   });
 
-  app.get('/api/attendance/report', requireStaffOrAdmin, (req: AuthedRequest, res) => {
+  app.get('/api/attendance/report', requireStaffWithPermission('mark_attendance'), (req: AuthedRequest, res) => {
     const branchScope: ServerBranchScope =
       isAnyAdminRole(req.authCtx!.role) || req.authCtx!.branchScope === 'all' ? 'all' : req.authCtx!.branchId;
     const requestedBranch = typeof req.query.branchId === 'string' ? req.query.branchId.trim() : '';
@@ -6692,7 +7692,7 @@ export function createServerApp(options?: {
     );
   });
 
-  app.post('/api/attendance', requireStaffOrAdmin, (req: AuthedRequest, res) => {
+  app.post('/api/attendance', requireStaffWithPermission('mark_attendance'), (req: AuthedRequest, res) => {
     try {
       const body = (req.body || {}) as {
         dateKey?: string;
@@ -7920,7 +8920,7 @@ Provide 3 concrete, explainable study recommendations linking weak topics to rev
     return res.json({ exams });
   });
 
-  app.post('/api/exams', requireStaffOrAdmin, (req: AuthedRequest, res) => {
+  app.post('/api/exams', requireStaffWithPermission('manage_exams'), (req: AuthedRequest, res) => {
     try {
       const ctx = req.authCtx!;
       const body = req.body as Record<string, unknown>;
@@ -7966,7 +8966,7 @@ Provide 3 concrete, explainable study recommendations linking weak topics to rev
     }
   });
 
-  app.patch('/api/exams/:examId', requireStaffOrAdmin, (req: AuthedRequest, res) => {
+  app.patch('/api/exams/:examId', requireStaffWithPermission('manage_exams'), (req: AuthedRequest, res) => {
     const ctx = req.authCtx!;
     const body = req.body as Record<string, unknown>;
     if (
@@ -8073,7 +9073,7 @@ Provide 3 concrete, explainable study recommendations linking weak topics to rev
     }
   });
 
-  app.post('/api/exams/attempts/:attemptId/grade', requireStaffOrAdmin, (req: AuthedRequest, res) => {
+  app.post('/api/exams/attempts/:attemptId/grade', requireStaffWithPermission('manage_exams'), (req: AuthedRequest, res) => {
     try {
       const ctx = req.authCtx!;
       const { grades } = req.body as { grades?: Record<string, { marks: number; feedback?: string }> };
@@ -8116,7 +9116,7 @@ Provide 3 concrete, explainable study recommendations linking weak topics to rev
     return res.json({ sessions });
   });
 
-  app.post('/api/live-classes', requireStaffOrAdmin, (req: AuthedRequest, res) => {
+  app.post('/api/live-classes', requireStaffWithPermission('host_live_class'), (req: AuthedRequest, res) => {
     try {
       const ctx = req.authCtx!;
       const body = req.body as Record<string, unknown>;
@@ -8166,7 +9166,7 @@ Provide 3 concrete, explainable study recommendations linking weak topics to rev
     }
   });
 
-  app.patch('/api/live-classes/:sessionId', requireStaffOrAdmin, (req: AuthedRequest, res) => {
+  app.patch('/api/live-classes/:sessionId', requireStaffWithPermission('host_live_class'), (req: AuthedRequest, res) => {
     const ctx = req.authCtx!;
     const body = req.body as Record<string, unknown>;
     if (
@@ -8211,7 +9211,7 @@ Provide 3 concrete, explainable study recommendations linking weak topics to rev
     return res.json({ whiteboard });
   });
 
-  app.put('/api/live-classes/:sessionId/whiteboard', requireStaffOrAdmin, (req: AuthedRequest, res) => {
+  app.put('/api/live-classes/:sessionId/whiteboard', requireStaffWithPermission('host_live_class'), (req: AuthedRequest, res) => {
     try {
       const ctx = req.authCtx!;
       const body = req.body as {
@@ -8444,8 +9444,16 @@ Provide 3 concrete, explainable study recommendations linking weak topics to rev
             error: 'Unsupported or unsafe media type. Allowed: MP4/WEBM/MOV (<=500MB), JPG/PNG/WEBP (<=5MB), PDF (<=25MB).',
           });
         }
+        if (spec.folder === 'materials' && ctx.role === 'teacher' && !hasPermission(ctx, 'manage_materials')) {
+          return res.status(403).json({ error: 'Your account lacks manage_materials permission.' });
+        }
         if (parsedPart.data.byteLength > spec.maxBytes) {
           return res.status(413).json({ error: `File exceeds maximum allowed size (${Math.round(spec.maxBytes / (1024 * 1024))} MB).` });
+        }
+        if (spec.mime === 'application/pdf' && !hasValidPdfHeader(parsedPart.data)) {
+          return res.status(400).json({
+            error: 'Invalid PDF file content. Uploaded file does not start with a valid PDF header.',
+          });
         }
         const folderDir = path.resolve(mediaRootDir, spec.folder);
         fs.mkdirSync(folderDir, { recursive: true });
@@ -8486,6 +9494,9 @@ Provide 3 concrete, explainable study recommendations linking weak topics to rev
         error: 'Unsupported or unsafe media type. Allowed: MP4/WEBM/MOV (<=500MB), JPG/PNG/WEBP (<=5MB), PDF (<=25MB).',
       });
     }
+    if (spec.folder === 'materials' && ctx.role === 'teacher' && !hasPermission(ctx, 'manage_materials')) {
+      return res.status(403).json({ error: 'Your account lacks manage_materials permission.' });
+    }
     const contentLength = Number(req.headers['content-length'] || 0);
     if (contentLength > spec.maxBytes) {
       return res.status(413).json({ error: `File exceeds maximum allowed size (${Math.round(spec.maxBytes / (1024 * 1024))} MB).` });
@@ -8502,6 +9513,8 @@ Provide 3 concrete, explainable study recommendations linking weak topics to rev
     const ws = fs.createWriteStream(targetPath);
     let totalBytes = 0;
     let failed = false;
+    let pdfHeaderChecked = spec.mime !== 'application/pdf';
+    let pdfHeaderBuf = Buffer.alloc(0);
 
     const cleanupFile = () => {
       try {
@@ -8524,11 +9537,40 @@ Provide 3 concrete, explainable study recommendations linking weak topics to rev
         req.destroy();
         return;
       }
+      if (!pdfHeaderChecked) {
+        pdfHeaderBuf = Buffer.concat([pdfHeaderBuf, chunk.subarray(0, Math.max(0, 16 - pdfHeaderBuf.length))]);
+        if (pdfHeaderBuf.length >= 8) {
+          pdfHeaderChecked = true;
+          if (!hasValidPdfHeader(pdfHeaderBuf)) {
+            failed = true;
+            ws.destroy();
+            cleanupFile();
+            if (!res.headersSent) {
+              res.status(400).json({
+                error: 'Invalid PDF file content. Uploaded file does not start with a valid PDF header.',
+              });
+            }
+            req.destroy();
+            return;
+          }
+        }
+      }
       ws.write(chunk);
     });
 
     req.on('end', () => {
       if (failed) return;
+      if (totalBytes > 0 && !pdfHeaderChecked && !hasValidPdfHeader(pdfHeaderBuf)) {
+        failed = true;
+        ws.destroy();
+        cleanupFile();
+        if (!res.headersSent) {
+          res.status(400).json({
+            error: 'Invalid PDF file content. Uploaded file does not start with a valid PDF header.',
+          });
+        }
+        return;
+      }
       ws.end(() => {
         if (totalBytes === 0) {
           cleanupFile();
@@ -8562,10 +9604,36 @@ Provide 3 concrete, explainable study recommendations linking weak topics to rev
   });
 
   app.get('/api/media/:folder/:filename', requireAuth, (req: AuthedRequest, res) => {
+    const ctx = req.authCtx!;
     const folder = String(req.params.folder || '');
     const filename = String(req.params.filename || '');
     if (!['videos', 'materials', 'thumbnails'].includes(folder) || !/^[a-zA-Z0-9._-]+$/.test(filename) || filename.includes('..')) {
       return res.status(400).json({ error: 'Invalid media key.' });
+    }
+    const isStaff = isAdminOrManagerRole(ctx.role) || ctx.role === 'teacher';
+    const isGlobalAdmin = ctx.role === 'super_admin' || (ctx.role === 'admin' && ctx.branchScope === 'all');
+    if (folder === 'materials') {
+      const owners = store.getStudyMaterialsByFileUrl(`/api/media/materials/${filename}`);
+      if (!isStaff) {
+        if (owners.length === 0) {
+          return res.status(404).json({ error: 'Media asset not found.' });
+        }
+        const allowedIds = new Set(
+          store
+            .listStudyMaterials({ uid: ctx.uid, role: ctx.role, branchId: ctx.branchId, branchScope: ctx.branchScope })
+            .map((m) => m.materialId)
+        );
+        if (!owners.some((o) => allowedIds.has(o.materialId))) {
+          return res.status(404).json({ error: 'Media asset not found.' });
+        }
+      } else if (owners.length > 0 && !isGlobalAdmin) {
+        const canViewAny = owners.some(
+          (o) => o.branchId === 'all' || o.branchId === ctx.branchId || o.teacherUid === ctx.uid
+        );
+        if (!canViewAny) {
+          return res.status(403).json({ error: 'You do not have access to this branch document.' });
+        }
+      }
     }
     const targetPath = path.resolve(mediaRootDir, folder, filename);
     if (!targetPath.startsWith(mediaRootDir + path.sep) || !fs.existsSync(targetPath)) {
@@ -8578,7 +9646,11 @@ Provide 3 concrete, explainable study recommendations linking weak topics to rev
 
     res.setHeader('Accept-Ranges', 'bytes');
     res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Cache-Control', 'private, max-age=3600');
+    res.setHeader('Cache-Control', folder === 'materials' ? 'private, no-store' : 'private, max-age=3600');
+    if (folder === 'materials') {
+      const disposition = String(req.query.download || '') === '1' ? 'attachment' : 'inline';
+      res.setHeader('Content-Disposition', `${disposition}; filename="${filename.replace(/[^a-zA-Z0-9._-]/g, '_')}"`);
+    }
 
     if (parsedRange.kind === 'invalid') {
       res.setHeader('Content-Range', `bytes */${stat.size}`);
@@ -8600,36 +9672,177 @@ Provide 3 concrete, explainable study recommendations linking weak topics to rev
     fs.createReadStream(targetPath).pipe(res);
   });
 
+  app.get('/api/materials/storage-status', requireStaffOrAdmin, (_req, res) => {
+    return res.json({
+      backend: 'local_disk',
+      configured: true,
+      maxPdfBytes: MAX_PDF_UPLOAD_BYTES,
+      maxThumbnailBytes: MAX_THUMBNAIL_UPLOAD_BYTES,
+      message: 'Local server document vault is configured (no paid external storage required).',
+    });
+  });
+
   app.get('/api/materials', requireAuth, (req: AuthedRequest, res) => {
     const ctx = req.authCtx!;
+    const rawStatus = req.query.publishStatus ? String(req.query.publishStatus) : undefined;
+    const publishStatus = rawStatus === 'published' || rawStatus === 'draft' ? rawStatus : undefined;
+    const includeArchived = String(req.query.includeArchived || '') === 'true';
+    const archivedOnly = String(req.query.archivedOnly || '') === 'true';
     const materials = store.listStudyMaterials(
       { uid: ctx.uid, role: ctx.role, branchId: ctx.branchId, branchScope: ctx.branchScope },
       {
         classLevel: req.query.classLevel ? String(req.query.classLevel) : undefined,
+        board: req.query.board ? String(req.query.board) : undefined,
         subject: req.query.subject ? String(req.query.subject) : undefined,
         chapter: req.query.chapter ? String(req.query.chapter) : undefined,
         topic: req.query.topic ? String(req.query.topic) : undefined,
         materialType: req.query.materialType ? String(req.query.materialType) : undefined,
         search: req.query.search ? String(req.query.search) : undefined,
+        publishStatus,
+        includeArchived,
+        archivedOnly,
       }
     );
     return res.json({ materials });
   });
 
-  app.post('/api/materials', requireStaffOrAdmin, (req: AuthedRequest, res) => {
+  app.get('/api/materials/:materialId/download', requireAuth, (req: AuthedRequest, res) => {
     const ctx = req.authCtx!;
-    const body = req.body as Record<string, unknown>;
+    const materialId = String(req.params.materialId || '').trim();
+    const isStaff = isAdminOrManagerRole(ctx.role) || ctx.role === 'teacher';
+    const isGlobalAdmin = ctx.role === 'super_admin' || (ctx.role === 'admin' && ctx.branchScope === 'all');
+    const userCtx = { uid: ctx.uid, role: ctx.role, branchId: ctx.branchId, branchScope: ctx.branchScope };
+    let material = null;
+    if (!isStaff) {
+      material = store.listStudyMaterials(userCtx).find((m) => m.materialId === materialId) || null;
+      if (!material) return res.status(404).json({ error: 'Study material not found.' });
+    } else {
+      material = store.getStudyMaterialById(materialId);
+      if (!material) return res.status(404).json({ error: 'Study material not found.' });
+      if (
+        !isGlobalAdmin &&
+        material.branchId !== 'all' &&
+        material.branchId !== ctx.branchId &&
+        material.teacherUid !== ctx.uid
+      ) {
+        return res.status(403).json({ error: 'You do not have access to this branch document.' });
+      }
+    }
+
+    const inlineParam = String(req.query.inline || '').toLowerCase();
+    const inline = inlineParam === '1' || inlineParam === 'true';
+    const disposition = inline ? 'inline' : 'attachment';
+    const downloadName = sanitizeDownloadFilename(material.title, material.mimeType, material.materialType);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'private, no-store');
+
+    const mediaRef = extractMediaKeyFromMaterialUrl(material.fileUrl);
+    if (mediaRef) {
+      const targetPath = path.resolve(mediaRootDir, mediaRef.folder, mediaRef.filename);
+      if (!targetPath.startsWith(mediaRootDir + path.sep) || !fs.existsSync(targetPath)) {
+        return res.status(404).json({ error: 'Stored document file not found.' });
+      }
+      const stat = fs.statSync(targetPath);
+      const ext = mediaRef.filename.includes('.') ? mediaRef.filename.split('.').pop()!.toLowerCase() : '';
+      const contentType = MEDIA_EXT_TO_MIME[ext] || material.mimeType || 'application/octet-stream';
+      res.status(200);
+      res.setHeader('Content-Type', contentType);
+      res.setHeader('Content-Length', String(stat.size));
+      res.setHeader('Content-Disposition', `${disposition}; filename="${downloadName}"`);
+      fs.createReadStream(targetPath).pipe(res);
+      return;
+    }
+
+    if (material.fileDataUrl && isSafeMaterialDataUrl(material.fileDataUrl)) {
+      const match = material.fileDataUrl.match(/^data:([^;]+);base64,(.+)$/is);
+      if (match) {
+        const mime = match[1].toLowerCase();
+        const buf = Buffer.from(match[2].replace(/\s+/g, ''), 'base64');
+        res.status(200);
+        res.setHeader('Content-Type', mime);
+        res.setHeader('Content-Length', String(buf.byteLength));
+        res.setHeader('Content-Disposition', `${disposition}; filename="${downloadName}"`);
+        res.end(buf);
+        return;
+      }
+    }
+
+    if (material.fileUrl && isSafeMaterialUrl(material.fileUrl)) {
+      if (material.fileUrl.startsWith('/assets/') || material.fileUrl.startsWith('/uploads/')) {
+        return res.redirect(302, material.fileUrl);
+      }
+      if (/^https?:\/\//i.test(material.fileUrl)) {
+        return res.redirect(302, material.fileUrl);
+      }
+    }
+
+    return res.status(404).json({ error: 'No downloadable file is attached to this note.' });
+  });
+
+  app.get('/api/materials/:materialId', requireAuth, (req: AuthedRequest, res) => {
+    const ctx = req.authCtx!;
+    const materialId = String(req.params.materialId || '').trim();
+    const isStaff = isAdminOrManagerRole(ctx.role) || ctx.role === 'teacher';
+    const isGlobalAdmin = ctx.role === 'super_admin' || (ctx.role === 'admin' && ctx.branchScope === 'all');
+    if (!isStaff) {
+      const authorized = store
+        .listStudyMaterials({ uid: ctx.uid, role: ctx.role, branchId: ctx.branchId, branchScope: ctx.branchScope })
+        .find((m) => m.materialId === materialId);
+      if (!authorized) return res.status(404).json({ error: 'Study material not found.' });
+      return res.json({ material: authorized });
+    }
+    const existing = store.getStudyMaterialById(materialId);
+    if (!existing) return res.status(404).json({ error: 'Study material not found.' });
+    if (
+      !isGlobalAdmin &&
+      existing.branchId !== 'all' &&
+      existing.branchId !== ctx.branchId &&
+      existing.teacherUid !== ctx.uid
+    ) {
+      return res.status(403).json({ error: 'You do not have access to this branch document.' });
+    }
+    return res.json({ material: existing });
+  });
+
+  app.post('/api/materials', requireStaffWithPermission('manage_materials'), (req: AuthedRequest, res) => {
+    const ctx = req.authCtx!;
+    const body = (req.body || {}) as Record<string, unknown>;
     const title = String(body.title || '').trim();
     if (!title) return res.status(400).json({ error: 'Material title is required.' });
     const fileUrl = String(body.fileUrl || '').trim();
-    if (fileUrl && !isSafePublicUrlOrAssetPath(fileUrl)) {
+    const thumbnailUrl = String(body.thumbnailUrl || '').trim();
+    if (fileUrl && !isSafeMaterialUrl(fileUrl)) {
       return res.status(400).json({ error: 'Invalid file URL.' });
     }
-    const requestedBranch = body.branchId ? String(body.branchId) : 'all';
+    if (thumbnailUrl && !isSafeThumbnailUrl(thumbnailUrl)) {
+      return res.status(400).json({ error: 'Invalid thumbnail URL.' });
+    }
+    const rawDataUrl = body.fileDataUrl ? String(body.fileDataUrl).trim() : '';
+    if (rawDataUrl) {
+      if (!isSafeMaterialDataUrl(rawDataUrl)) {
+        return res.status(400).json({ error: 'Invalid or oversized embedded document payload.' });
+      }
+      if (/^data:application\/pdf;base64,/i.test(rawDataUrl) && !isValidPdfDataUrl(rawDataUrl)) {
+        return res.status(400).json({ error: 'Invalid PDF file content. Embedded PDF header is invalid.' });
+      }
+    }
+    const isGlobalAdmin = ctx.role === 'super_admin' || (ctx.role === 'admin' && ctx.branchScope === 'all');
+    const requestedBranchRaw =
+      body.branchId !== undefined && String(body.branchId).trim() ? String(body.branchId).trim() : '';
+    let targetBranch: ServerBranchId | 'all';
+    if (isGlobalAdmin) {
+      targetBranch = !requestedBranchRaw || requestedBranchRaw === 'all' ? 'all' : toSafeBranch(requestedBranchRaw);
+    } else if (!requestedBranchRaw) {
+      targetBranch = ctx.branchId;
+    } else if (requestedBranchRaw === 'all' || toSafeBranch(requestedBranchRaw) !== ctx.branchId) {
+      return res.status(403).json({ error: 'You can only publish study materials for your assigned branch.' });
+    } else {
+      targetBranch = ctx.branchId;
+    }
     const material = store.createStudyMaterial(
       {
         title,
-        branchId: requestedBranch === 'all' ? 'all' : toSafeBranch(requestedBranch),
+        branchId: targetBranch,
         classLevel: String(body.classLevel || 'Class 12'),
         board: String(body.board || 'All'),
         batchId: String(body.batchId || 'all'),
@@ -8641,7 +9854,8 @@ Provide 3 concrete, explainable study recommendations linking weak topics to rev
             ? body.materialType
             : 'PDF Notes',
         fileUrl,
-        fileDataUrl: body.fileDataUrl ? String(body.fileDataUrl) : null,
+        thumbnailUrl,
+        fileDataUrl: rawDataUrl || null,
         mimeType: body.mimeType ? String(body.mimeType) : null,
         fileSizeLabel: String(body.fileSizeLabel || '1.4 MB'),
         pagesLabel: String(body.pagesLabel || '12 Pages'),
@@ -8650,37 +9864,183 @@ Provide 3 concrete, explainable study recommendations linking weak topics to rev
         accessMode: body.accessMode === 'free' || body.accessMode === 'paid' ? body.accessMode : 'enrolled',
       },
       ctx.uid,
-      ctx.displayName
+      body.teacherName ? String(body.teacherName).trim() || ctx.displayName : ctx.displayName
     );
     store.writeAuditLog({
       actorUid: ctx.uid,
       actorRole: ctx.role,
       action: 'STUDY_MATERIAL_CREATED',
       targetPath: `studyMaterials/${material.materialId}`,
-      branchId: ctx.branchId,
-      details: `${material.title} (${material.materialType})`,
+      branchId: material.branchId === 'all' ? ctx.branchId : material.branchId,
+      details: `${material.title} (${material.materialType}, ${material.publishStatus})`,
     });
     return res.status(201).json({ created: true, material });
   });
 
-  app.patch('/api/materials/:materialId', requireStaffOrAdmin, (req: AuthedRequest, res) => {
-    const body = (req.body || {}) as Parameters<EriServerStore['updateStudyMaterial']>[1];
-    if (body.fileUrl && !isSafePublicUrlOrAssetPath(String(body.fileUrl))) {
+  app.patch('/api/materials/:materialId', requireStaffWithPermission('manage_materials'), (req: AuthedRequest, res) => {
+    const ctx = req.authCtx!;
+    const materialId = String(req.params.materialId || '').trim();
+    const existing = store.getStudyMaterialById(materialId);
+    if (!existing) return res.status(404).json({ error: 'Study material not found.' });
+    if (!canActorManageMaterial(ctx, existing)) {
+      return res.status(403).json({ error: 'You do not have permission to edit this study material.' });
+    }
+    const body = (req.body || {}) as Record<string, unknown>;
+    if (body.fileUrl !== undefined && String(body.fileUrl).trim() && !isSafeMaterialUrl(String(body.fileUrl))) {
       return res.status(400).json({ error: 'Invalid file URL.' });
     }
-    const material = store.updateStudyMaterial(req.params.materialId, body);
+    if (
+      body.thumbnailUrl !== undefined &&
+      String(body.thumbnailUrl).trim() &&
+      !isSafeThumbnailUrl(String(body.thumbnailUrl))
+    ) {
+      return res.status(400).json({ error: 'Invalid thumbnail URL.' });
+    }
+    if (body.fileDataUrl !== undefined && body.fileDataUrl !== null && String(body.fileDataUrl).trim()) {
+      const nextRaw = String(body.fileDataUrl).trim();
+      if (!isSafeMaterialDataUrl(nextRaw)) {
+        return res.status(400).json({ error: 'Invalid or oversized embedded document payload.' });
+      }
+      if (/^data:application\/pdf;base64,/i.test(nextRaw) && !isValidPdfDataUrl(nextRaw)) {
+        return res.status(400).json({ error: 'Invalid PDF file content. Embedded PDF header is invalid.' });
+      }
+    }
+    const patch: Parameters<EriServerStore['updateStudyMaterial']>[1] = {};
+    if (body.title !== undefined) {
+      const nextTitle = String(body.title).trim();
+      if (!nextTitle) return res.status(400).json({ error: 'Material title cannot be empty.' });
+      patch.title = nextTitle;
+    }
+    if (body.branchId !== undefined) {
+      const isGlobalAdmin = ctx.role === 'super_admin' || (ctx.role === 'admin' && ctx.branchScope === 'all');
+      const requestedBranchRaw = String(body.branchId).trim();
+      if (isGlobalAdmin) {
+        patch.branchId = !requestedBranchRaw || requestedBranchRaw === 'all' ? 'all' : toSafeBranch(requestedBranchRaw);
+      } else if (requestedBranchRaw === 'all' || toSafeBranch(requestedBranchRaw) !== ctx.branchId) {
+        return res.status(403).json({ error: 'You cannot move a study material outside your assigned branch.' });
+      } else {
+        patch.branchId = ctx.branchId;
+      }
+    }
+    if (body.batchId !== undefined) patch.batchId = String(body.batchId);
+    if (body.classLevel !== undefined) patch.classLevel = String(body.classLevel);
+    if (body.board !== undefined) patch.board = String(body.board);
+    if (body.subject !== undefined) patch.subject = String(body.subject);
+    if (body.chapter !== undefined) patch.chapter = String(body.chapter);
+    if (body.topic !== undefined) patch.topic = String(body.topic);
+    if (body.materialType === 'PDF Notes' || body.materialType === 'JPG Diagram' || body.materialType === 'Worksheet') {
+      patch.materialType = body.materialType;
+    }
+    if (body.fileUrl !== undefined) patch.fileUrl = String(body.fileUrl).trim();
+    if (body.thumbnailUrl !== undefined) patch.thumbnailUrl = String(body.thumbnailUrl).trim();
+    if (body.fileDataUrl !== undefined) patch.fileDataUrl = body.fileDataUrl ? String(body.fileDataUrl).trim() : null;
+    if (body.mimeType !== undefined) patch.mimeType = body.mimeType ? String(body.mimeType) : null;
+    if (body.fileSizeLabel !== undefined) patch.fileSizeLabel = String(body.fileSizeLabel);
+    if (body.pagesLabel !== undefined) patch.pagesLabel = String(body.pagesLabel);
+    if (body.previewText !== undefined) patch.previewText = String(body.previewText);
+    if (body.teacherName !== undefined) patch.teacherName = String(body.teacherName);
+    if (body.publishStatus === 'draft' || body.publishStatus === 'published') patch.publishStatus = body.publishStatus;
+    if (body.accessMode === 'free' || body.accessMode === 'enrolled' || body.accessMode === 'paid') {
+      patch.accessMode = body.accessMode;
+    }
+    const material = store.updateStudyMaterial(materialId, patch);
     if (!material) return res.status(404).json({ error: 'Study material not found.' });
+    store.writeAuditLog({
+      actorUid: ctx.uid,
+      actorRole: ctx.role,
+      action: 'STUDY_MATERIAL_UPDATED',
+      targetPath: `studyMaterials/${material.materialId}`,
+      branchId: material.branchId === 'all' ? ctx.branchId : material.branchId,
+      details: `${material.title} (${material.publishStatus}, ${material.accessMode})`,
+    });
     return res.json({ updated: true, material });
   });
 
-  app.delete('/api/materials/:materialId', requireStaffOrAdmin, (req: AuthedRequest, res) => {
-    const deleted = store.deleteStudyMaterial(req.params.materialId);
+  app.post('/api/materials/:materialId/restore', requireStaffWithPermission('manage_materials'), (req: AuthedRequest, res) => {
+    const ctx = req.authCtx!;
+    const materialId = String(req.params.materialId || '').trim();
+    const existing = store.getStudyMaterialById(materialId);
+    if (!existing) return res.status(404).json({ error: 'Study material not found.' });
+    if (!canActorManageMaterial(ctx, existing)) {
+      return res.status(403).json({ error: 'You do not have permission to restore this study material.' });
+    }
+    if (!existing.archived) {
+      return res.status(409).json({ error: 'Study material is not archived.' });
+    }
+    const restored = store.restoreStudyMaterial(materialId);
+    if (!restored) return res.status(409).json({ error: 'Unable to restore study material.' });
+    const material = store.getStudyMaterialById(materialId);
+    store.writeAuditLog({
+      actorUid: ctx.uid,
+      actorRole: ctx.role,
+      action: 'STUDY_MATERIAL_RESTORED',
+      targetPath: `studyMaterials/${materialId}`,
+      branchId: existing.branchId === 'all' ? ctx.branchId : existing.branchId,
+      details: existing.title,
+    });
+    return res.json({ restored: true, material });
+  });
+
+  app.delete('/api/materials/:materialId', requireStaffWithPermission('manage_materials'), (req: AuthedRequest, res) => {
+    const ctx = req.authCtx!;
+    const materialId = String(req.params.materialId || '').trim();
+    const permanent = String(req.query.permanent || '') === 'true';
+    const existing = store.getStudyMaterialById(materialId);
+    if (!existing) return res.status(404).json({ error: 'Study material not found.' });
+
+    if (permanent) {
+      const isGlobalAdmin = ctx.role === 'super_admin' || (ctx.role === 'admin' && ctx.branchScope === 'all');
+      if (!isGlobalAdmin) {
+        return res.status(403).json({ error: 'Only Super Admin or global Admin can permanently delete study materials.' });
+      }
+      const removed = store.permanentlyDeleteStudyMaterial(materialId);
+      if (!removed.deleted) return res.status(404).json({ error: 'Study material not found.' });
+      for (const candidateUrl of [removed.fileUrl, removed.thumbnailUrl]) {
+        const ref = extractMediaKeyFromMaterialUrl(candidateUrl);
+        if (ref && store.countMaterialsReferencingMediaUrl(candidateUrl) === 0) {
+          const filePath = path.resolve(mediaRootDir, ref.folder, ref.filename);
+          if (filePath.startsWith(mediaRootDir + path.sep) && fs.existsSync(filePath)) {
+            try {
+              fs.unlinkSync(filePath);
+            } catch {
+              // ignore cleanup error after DB removal
+            }
+          }
+        }
+      }
+      store.writeAuditLog({
+        actorUid: ctx.uid,
+        actorRole: ctx.role,
+        action: 'STUDY_MATERIAL_DELETED',
+        targetPath: `studyMaterials/${materialId}`,
+        branchId: existing.branchId === 'all' ? ctx.branchId : existing.branchId,
+        details: `Permanent delete: ${existing.title}`,
+      });
+      return res.json({ deleted: true, permanent: true });
+    }
+
+    if (!canActorManageMaterial(ctx, existing)) {
+      return res.status(403).json({ error: 'You do not have permission to archive this study material.' });
+    }
+    const deleted = store.deleteStudyMaterial(materialId);
     if (!deleted) return res.status(404).json({ error: 'Study material not found.' });
-    return res.json({ deleted: true });
+    store.writeAuditLog({
+      actorUid: ctx.uid,
+      actorRole: ctx.role,
+      action: 'STUDY_MATERIAL_ARCHIVED',
+      targetPath: `studyMaterials/${materialId}`,
+      branchId: existing.branchId === 'all' ? ctx.branchId : existing.branchId,
+      details: existing.title,
+    });
+    return res.json({ deleted: true, archived: true });
   });
 
   app.get('/api/videos', requireAuth, (req: AuthedRequest, res) => {
     const ctx = req.authCtx!;
+    const rawStatus = req.query.publishStatus ? String(req.query.publishStatus) : undefined;
+    const publishStatus = rawStatus === 'published' || rawStatus === 'draft' ? rawStatus : undefined;
+    const includeArchived = String(req.query.includeArchived || '') === 'true';
+    const archivedOnly = String(req.query.archivedOnly || '') === 'true';
     const videos = store.listVideoLectures(
       { uid: ctx.uid, role: ctx.role, branchId: ctx.branchId, branchScope: ctx.branchScope },
       {
@@ -8690,29 +10050,86 @@ Provide 3 concrete, explainable study recommendations linking weak topics to rev
         topic: req.query.topic ? String(req.query.topic) : undefined,
         board: req.query.board ? String(req.query.board) : undefined,
         search: req.query.search ? String(req.query.search) : undefined,
+        publishStatus,
+        includeArchived,
+        archivedOnly,
       }
     );
     return res.json({ videos });
   });
 
-  app.post('/api/videos', requireStaffOrAdmin, (req: AuthedRequest, res) => {
+  app.post('/api/videos/progress', requireAuth, (req: AuthedRequest, res) => {
     const ctx = req.authCtx!;
-    const body = req.body as Record<string, unknown>;
+    const body = (req.body || {}) as { videoId?: string; progressPct?: number; bookmarked?: boolean; notes?: string };
+    const videoId = String(body.videoId || '').trim();
+    if (!videoId) return res.status(400).json({ error: 'videoId is required.' });
+    const existing = store.getVideoLectureById(videoId);
+    const isStaff = isAdminOrManagerRole(ctx.role) || ctx.role === 'teacher';
+    if (!existing || existing.archived || (!isStaff && existing.publishStatus !== 'published')) {
+      return res.status(404).json({ error: 'Video lecture not found.' });
+    }
+    const progress = store.upsertVideoProgress(ctx.uid, videoId, {
+      progressPct: body.progressPct,
+      bookmarked: body.bookmarked,
+      notes: body.notes,
+    });
+    return res.json({ saved: true, progress });
+  });
+
+  app.get('/api/videos/:videoId', requireAuth, (req: AuthedRequest, res) => {
+    const ctx = req.authCtx!;
+    const videoId = String(req.params.videoId || '').trim();
+    if (!videoId) return res.status(400).json({ error: 'videoId is required.' });
+    const isStaff = isAdminOrManagerRole(ctx.role) || ctx.role === 'teacher';
+    const userCtx = { uid: ctx.uid, role: ctx.role, branchId: ctx.branchId, branchScope: ctx.branchScope };
+    if (!isStaff) {
+      const authorized = store.listVideoLectures(userCtx).find((v) => v.videoId === videoId);
+      if (!authorized) return res.status(404).json({ error: 'Video lecture not found.' });
+      return res.json({ video: authorized });
+    }
+    const existing = store.getVideoLectureById(videoId, ctx.uid);
+    if (!existing) return res.status(404).json({ error: 'Video lecture not found.' });
+    const isGlobalAdmin = ctx.role === 'super_admin' || (ctx.role === 'admin' && ctx.branchScope === 'all');
+    if (
+      !isGlobalAdmin &&
+      existing.branchId !== 'all' &&
+      existing.branchId !== ctx.branchId &&
+      existing.teacherUid !== ctx.uid
+    ) {
+      return res.status(403).json({ error: 'You do not have access to this branch video lecture.' });
+    }
+    return res.json({ video: existing });
+  });
+
+  app.post('/api/videos', requireStaffWithPermission('manage_materials'), (req: AuthedRequest, res) => {
+    const ctx = req.authCtx!;
+    const body = (req.body || {}) as Record<string, unknown>;
     const title = String(body.title || '').trim();
     if (!title) return res.status(400).json({ error: 'Video lecture title is required.' });
     const videoUrl = String(body.videoUrl || '').trim();
     const thumbnailUrl = String(body.thumbnailUrl || '').trim();
-    if (videoUrl && !isSafePublicUrlOrAssetPath(videoUrl)) {
-      return res.status(400).json({ error: 'Invalid video URL.' });
+    if (videoUrl && !isSafeVideoUrl(videoUrl)) {
+      return res.status(400).json({ error: 'Invalid video URL. Use an uploaded /api/media/ file or safe HTTPS/HTTP URL.' });
     }
     if (thumbnailUrl && !isSafePublicUrlOrAssetPath(thumbnailUrl)) {
       return res.status(400).json({ error: 'Invalid thumbnail URL.' });
     }
-    const requestedBranch = body.branchId ? String(body.branchId) : 'all';
+    const isGlobalAdmin = ctx.role === 'super_admin' || (ctx.role === 'admin' && ctx.branchScope === 'all');
+    const requestedBranchRaw = body.branchId !== undefined && String(body.branchId).trim() ? String(body.branchId).trim() : '';
+    let targetBranch: ServerBranchId | 'all';
+    if (isGlobalAdmin) {
+      targetBranch = !requestedBranchRaw || requestedBranchRaw === 'all' ? 'all' : toSafeBranch(requestedBranchRaw);
+    } else if (!requestedBranchRaw) {
+      targetBranch = ctx.branchId;
+    } else if (requestedBranchRaw === 'all' || toSafeBranch(requestedBranchRaw) !== ctx.branchId) {
+      return res.status(403).json({ error: 'You can only publish video lectures for your assigned branch.' });
+    } else {
+      targetBranch = ctx.branchId;
+    }
     const video = store.createVideoLecture(
       {
         title,
-        branchId: requestedBranch === 'all' ? 'all' : toSafeBranch(requestedBranch),
+        branchId: targetBranch,
         classLevel: String(body.classLevel || 'Class 12'),
         board: String(body.board || 'All'),
         batchId: String(body.batchId || 'all'),
@@ -8736,42 +10153,117 @@ Provide 3 concrete, explainable study recommendations linking weak topics to rev
       actorRole: ctx.role,
       action: 'VIDEO_LECTURE_CREATED',
       targetPath: `videoLectures/${video.videoId}`,
-      branchId: ctx.branchId,
-      details: video.title,
+      branchId: video.branchId === 'all' ? ctx.branchId : video.branchId,
+      details: `${video.title} (${video.publishStatus}, ${video.accessMode})`,
     });
     return res.status(201).json({ created: true, video });
   });
 
-  app.patch('/api/videos/:videoId', requireStaffOrAdmin, (req: AuthedRequest, res) => {
-    const body = (req.body || {}) as Parameters<EriServerStore['updateVideoLecture']>[1];
-    if (body.videoUrl && !isSafePublicUrlOrAssetPath(String(body.videoUrl))) {
-      return res.status(400).json({ error: 'Invalid video URL.' });
+  app.patch('/api/videos/:videoId', requireStaffWithPermission('manage_materials'), (req: AuthedRequest, res) => {
+    const ctx = req.authCtx!;
+    const videoId = String(req.params.videoId || '').trim();
+    const existing = store.getVideoLectureById(videoId, ctx.uid);
+    if (!existing) return res.status(404).json({ error: 'Video lecture not found.' });
+    if (!canActorManageVideo(ctx, existing)) {
+      return res.status(403).json({ error: 'You do not have permission to edit this video lecture.' });
     }
-    if (body.thumbnailUrl && !isSafePublicUrlOrAssetPath(String(body.thumbnailUrl))) {
+    const body = (req.body || {}) as Record<string, unknown>;
+    if (body.videoUrl !== undefined && String(body.videoUrl).trim() && !isSafeVideoUrl(String(body.videoUrl))) {
+      return res.status(400).json({ error: 'Invalid video URL. Use an uploaded /api/media/ file or safe HTTPS/HTTP URL.' });
+    }
+    if (body.thumbnailUrl !== undefined && String(body.thumbnailUrl).trim() && !isSafePublicUrlOrAssetPath(String(body.thumbnailUrl))) {
       return res.status(400).json({ error: 'Invalid thumbnail URL.' });
     }
-    const video = store.updateVideoLecture(req.params.videoId, body);
+    const patch: Parameters<EriServerStore['updateVideoLecture']>[1] = {};
+    if (body.title !== undefined) {
+      const nextTitle = String(body.title).trim();
+      if (!nextTitle) return res.status(400).json({ error: 'Video lecture title cannot be empty.' });
+      patch.title = nextTitle;
+    }
+    if (body.branchId !== undefined) {
+      const isGlobalAdmin = ctx.role === 'super_admin' || (ctx.role === 'admin' && ctx.branchScope === 'all');
+      const requestedBranchRaw = String(body.branchId).trim();
+      if (isGlobalAdmin) {
+        patch.branchId = !requestedBranchRaw || requestedBranchRaw === 'all' ? 'all' : toSafeBranch(requestedBranchRaw);
+      } else if (requestedBranchRaw === 'all' || toSafeBranch(requestedBranchRaw) !== ctx.branchId) {
+        return res.status(403).json({ error: 'You cannot move a video lecture outside your assigned branch.' });
+      } else {
+        patch.branchId = ctx.branchId;
+      }
+    }
+    if (body.batchId !== undefined) patch.batchId = String(body.batchId);
+    if (body.classLevel !== undefined) patch.classLevel = String(body.classLevel);
+    if (body.board !== undefined) patch.board = String(body.board);
+    if (body.subject !== undefined) patch.subject = String(body.subject);
+    if (body.chapter !== undefined) patch.chapter = String(body.chapter);
+    if (body.topic !== undefined) patch.topic = String(body.topic);
+    if (body.teacherName !== undefined) patch.teacherName = String(body.teacherName);
+    if (body.duration !== undefined) patch.duration = String(body.duration);
+    if (body.videoUrl !== undefined) patch.videoUrl = String(body.videoUrl).trim();
+    if (body.thumbnailUrl !== undefined) patch.thumbnailUrl = String(body.thumbnailUrl).trim();
+    if (Array.isArray(body.objectives)) patch.objectives = body.objectives.map(String);
+    if (body.notesSummary !== undefined) patch.notesSummary = String(body.notesSummary);
+    if (body.publishStatus === 'draft' || body.publishStatus === 'published') patch.publishStatus = body.publishStatus;
+    if (body.accessMode === 'free' || body.accessMode === 'enrolled' || body.accessMode === 'paid') {
+      patch.accessMode = body.accessMode;
+    }
+    const video = store.updateVideoLecture(videoId, patch);
     if (!video) return res.status(404).json({ error: 'Video lecture not found.' });
+    store.writeAuditLog({
+      actorUid: ctx.uid,
+      actorRole: ctx.role,
+      action: 'VIDEO_LECTURE_UPDATED',
+      targetPath: `videoLectures/${video.videoId}`,
+      branchId: video.branchId === 'all' ? ctx.branchId : video.branchId,
+      details: `${video.title} (${video.publishStatus}, ${video.accessMode})`,
+    });
     return res.json({ updated: true, video });
   });
 
-  app.delete('/api/videos/:videoId', requireStaffOrAdmin, (req: AuthedRequest, res) => {
-    const deleted = store.deleteVideoLecture(req.params.videoId);
+  app.delete('/api/videos/:videoId', requireStaffWithPermission('manage_materials'), (req: AuthedRequest, res) => {
+    const ctx = req.authCtx!;
+    const videoId = String(req.params.videoId || '').trim();
+    const existing = store.getVideoLectureById(videoId, ctx.uid);
+    if (!existing) return res.status(404).json({ error: 'Video lecture not found.' });
+    if (!canActorManageVideo(ctx, existing)) {
+      return res.status(403).json({ error: 'You do not have permission to archive this video lecture.' });
+    }
+    const deleted = store.deleteVideoLecture(videoId);
     if (!deleted) return res.status(404).json({ error: 'Video lecture not found.' });
-    return res.json({ deleted: true });
+    store.writeAuditLog({
+      actorUid: ctx.uid,
+      actorRole: ctx.role,
+      action: 'VIDEO_LECTURE_ARCHIVED',
+      targetPath: `videoLectures/${videoId}`,
+      branchId: existing.branchId === 'all' ? ctx.branchId : existing.branchId,
+      details: existing.title,
+    });
+    return res.json({ deleted: true, archived: true });
   });
 
-  app.post('/api/videos/progress', requireAuth, (req: AuthedRequest, res) => {
+  app.post('/api/videos/:videoId/restore', requireStaffWithPermission('manage_materials'), (req: AuthedRequest, res) => {
     const ctx = req.authCtx!;
-    const body = req.body as { videoId?: string; progressPct?: number; bookmarked?: boolean; notes?: string };
-    const videoId = String(body.videoId || '').trim();
-    if (!videoId) return res.status(400).json({ error: 'videoId is required.' });
-    const progress = store.upsertVideoProgress(ctx.uid, videoId, {
-      progressPct: body.progressPct,
-      bookmarked: body.bookmarked,
-      notes: body.notes,
+    const videoId = String(req.params.videoId || '').trim();
+    const existing = store.getVideoLectureById(videoId, ctx.uid);
+    if (!existing) return res.status(404).json({ error: 'Video lecture not found.' });
+    if (!canActorManageVideo(ctx, existing)) {
+      return res.status(403).json({ error: 'You do not have permission to restore this video lecture.' });
+    }
+    if (!existing.archived) {
+      return res.status(409).json({ error: 'Video lecture is not archived.' });
+    }
+    const restored = store.restoreVideoLecture(videoId);
+    if (!restored) return res.status(409).json({ error: 'Unable to restore video lecture.' });
+    const video = store.getVideoLectureById(videoId, ctx.uid);
+    store.writeAuditLog({
+      actorUid: ctx.uid,
+      actorRole: ctx.role,
+      action: 'VIDEO_LECTURE_RESTORED',
+      targetPath: `videoLectures/${videoId}`,
+      branchId: existing.branchId === 'all' ? ctx.branchId : existing.branchId,
+      details: existing.title,
     });
-    return res.json({ saved: true, progress });
+    return res.json({ restored: true, video });
   });
 
   app.get('/api/assignments', requireAuth, (req: AuthedRequest, res) => {
@@ -8786,7 +10278,7 @@ Provide 3 concrete, explainable study recommendations linking weak topics to rev
     return res.json({ assignments });
   });
 
-  app.post('/api/assignments', requireStaffOrAdmin, (req: AuthedRequest, res) => {
+  app.post('/api/assignments', requireStaffWithPermission('manage_assignments'), (req: AuthedRequest, res) => {
     const ctx = req.authCtx!;
     const body = req.body as Record<string, unknown>;
     const title = String(body.title || '').trim();
@@ -8878,7 +10370,7 @@ Provide 3 concrete, explainable study recommendations linking weak topics to rev
     }
   });
 
-  app.post('/api/assignments/submissions/:submissionId/grade', requireStaffOrAdmin, (req: AuthedRequest, res) => {
+  app.post('/api/assignments/submissions/:submissionId/grade', requireStaffWithPermission('manage_assignments'), (req: AuthedRequest, res) => {
     try {
       const ctx = req.authCtx!;
       const body = req.body as { marksAwarded?: number; teacherFeedback?: string };
@@ -9091,7 +10583,7 @@ Provide 3 concrete, explainable study recommendations linking weak topics to rev
     return res.json({ announcements });
   });
 
-  app.post('/api/announcements', requireStaffOrAdmin, async (req: AuthedRequest, res) => {
+  app.post('/api/announcements', requireStaffWithPermission('publish_announcements'), async (req: AuthedRequest, res) => {
     try {
       const ctx = req.authCtx!;
       const body = req.body as {
@@ -9168,7 +10660,7 @@ Provide 3 concrete, explainable study recommendations linking weak topics to rev
     }
   });
 
-  app.patch('/api/announcements/:announcementId', requireStaffOrAdmin, (req: AuthedRequest, res) => {
+  app.patch('/api/announcements/:announcementId', requireStaffWithPermission('publish_announcements'), (req: AuthedRequest, res) => {
     const ctx = req.authCtx!;
     const body = req.body as Partial<{
       title: string;

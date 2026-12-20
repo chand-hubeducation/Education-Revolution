@@ -19,6 +19,7 @@ import {
 import { SIMULATIONS_BY_ID, VIRTUAL_LAB_56_SIMULATIONS } from '../shared/simulationsCatalog';
 import { findTimetableConflict, TimetableCandidate } from '../shared/timetableUtils';
 import { AnalyticsDateWindow } from '../shared/analyticsUtils';
+import { maskEmailForSession, maskSessionIp, parseDeviceInfo } from '../shared/sessionUtils';
 
 export type ServerRole = 'super_admin' | 'admin' | 'branch_manager' | 'teacher' | 'student' | 'international_student';
 export type ServerBranchId = 'sobhan' | 'allalpatti' | 'online-global';
@@ -68,9 +69,13 @@ export interface AuthAccountRow {
   phone_verified: number;
   email_verified: number;
   admission_status: AdmissionStatusValue;
-  account_status: 'active' | 'suspended';
+  account_status: 'active' | 'suspended' | 'deactivated' | 'archived';
   activation_status?: 'pending_activation' | 'active' | 'suspended';
   activated_at?: string | null;
+  archived_at?: string | null;
+  deactivated_at?: string | null;
+  status_reason?: string | null;
+  status_updated_by_uid?: string | null;
   token_version: number;
   failed_login_attempts?: number;
   last_failed_login_at?: string | null;
@@ -109,6 +114,30 @@ export interface LoginHistoryRow {
   user_agent: string | null;
   details: string | null;
   created_at: string;
+}
+
+export interface UserSessionRow {
+  session_id: string;
+  uid: string;
+  role: string;
+  token_version: number;
+  auth_method: string;
+  device_label: string;
+  device_type: 'desktop' | 'mobile' | 'tablet' | 'unknown';
+  browser: string;
+  os: string;
+  ip_address: string | null;
+  user_agent: string | null;
+  remember_me: number;
+  created_at: string;
+  last_seen_at: string;
+  expires_at: string;
+  revoked_at: string | null;
+  revoked_by_uid: string | null;
+  revoke_reason: string | null;
+  full_name?: string | null;
+  email?: string | null;
+  branch_id?: string | null;
 }
 
 export interface NotificationRow {
@@ -1132,6 +1161,31 @@ export class EriServerStore {
       CREATE INDEX IF NOT EXISTS idx_login_history_created ON login_history(created_at DESC);
       CREATE INDEX IF NOT EXISTS idx_login_history_uid ON login_history(uid, created_at DESC);
       CREATE INDEX IF NOT EXISTS idx_login_history_role ON login_history(role, created_at DESC);
+
+      CREATE TABLE IF NOT EXISTS user_sessions (
+        session_id TEXT PRIMARY KEY,
+        uid TEXT NOT NULL,
+        role TEXT NOT NULL,
+        token_version INTEGER NOT NULL,
+        auth_method TEXT NOT NULL,
+        device_label TEXT NOT NULL,
+        device_type TEXT NOT NULL DEFAULT 'desktop',
+        browser TEXT NOT NULL DEFAULT 'Browser',
+        os TEXT NOT NULL DEFAULT 'Unknown OS',
+        ip_address TEXT,
+        user_agent TEXT,
+        remember_me INTEGER NOT NULL DEFAULT 1,
+        created_at TEXT NOT NULL,
+        last_seen_at TEXT NOT NULL,
+        expires_at TEXT NOT NULL,
+        revoked_at TEXT,
+        revoked_by_uid TEXT,
+        revoke_reason TEXT
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_user_sessions_uid_active ON user_sessions(uid, revoked_at, expires_at);
+      CREATE INDEX IF NOT EXISTS idx_user_sessions_expires ON user_sessions(expires_at);
+      CREATE INDEX IF NOT EXISTS idx_user_sessions_created ON user_sessions(created_at DESC);
       CREATE INDEX IF NOT EXISTS idx_access_grants_uid ON access_grants(user_uid, status);
       CREATE INDEX IF NOT EXISTS idx_pwr_target_uid ON password_reset_requests(target_uid);
       CREATE INDEX IF NOT EXISTS idx_pwr_status ON password_reset_requests(status);
@@ -1203,6 +1257,10 @@ export class EriServerStore {
     this.ensureColumn('auth_accounts', 'salary', 'INTEGER');
     this.ensureColumn('auth_accounts', 'assigned_classes_json', "TEXT NOT NULL DEFAULT '[]'");
     this.ensureColumn('auth_accounts', 'assigned_batches_json', "TEXT NOT NULL DEFAULT '[]'");
+    this.ensureColumn('auth_accounts', 'archived_at', 'TEXT');
+    this.ensureColumn('auth_accounts', 'deactivated_at', 'TEXT');
+    this.ensureColumn('auth_accounts', 'status_reason', 'TEXT');
+    this.ensureColumn('auth_accounts', 'status_updated_by_uid', 'TEXT');
     this.ensureColumn('admission_applications', 'mother_name', 'TEXT');
     this.ensureColumn('admission_applications', 'dob', 'TEXT');
     this.ensureColumn('admission_applications', 'gender', 'TEXT');
@@ -1223,8 +1281,11 @@ export class EriServerStore {
     this.ensureColumn('exam_attempts', 'manual_grades_json', "TEXT NOT NULL DEFAULT '{}'");
     this.ensureColumn('study_materials_v2', 'topic', "TEXT DEFAULT ''");
     this.ensureColumn('study_materials_v2', 'access_mode', "TEXT NOT NULL DEFAULT 'enrolled'");
+    this.ensureColumn('study_materials_v2', 'thumbnail_url', "TEXT DEFAULT ''");
     this.ensureColumn('video_lectures_v2', 'access_mode', "TEXT NOT NULL DEFAULT 'enrolled'");
     this.db.exec(`
+      CREATE INDEX IF NOT EXISTS idx_study_materials_status_branch
+        ON study_materials_v2(archived, publish_status, branch_id);
       CREATE UNIQUE INDEX IF NOT EXISTS idx_auth_accounts_adm_no
         ON auth_accounts(admission_number) WHERE admission_number IS NOT NULL AND admission_number != '';
       CREATE UNIQUE INDEX IF NOT EXISTS idx_students_adm_no
@@ -1233,6 +1294,8 @@ export class EriServerStore {
         ON otp_challenges(phone_e164, purpose, created_at DESC);
       CREATE INDEX IF NOT EXISTS idx_otp_token
         ON otp_challenges(verification_token);
+      CREATE INDEX IF NOT EXISTS idx_auth_accounts_role_status
+        ON auth_accounts(role, account_status);
       UPDATE auth_accounts
         SET role = 'super_admin', permissions_json = '["*"]'
         WHERE uid = 'admin_super_7319785754' AND role = 'admin';
@@ -2545,10 +2608,14 @@ export class EriServerStore {
     return eventId;
   }
 
-  listLoginHistory(filters?: { limit?: number; role?: string; success?: 'all' | 'true' | 'false' }) {
+  listLoginHistory(filters?: { limit?: number; role?: string; uid?: string; success?: 'all' | 'true' | 'false' }) {
     const limit = Math.max(1, Math.min(250, Math.round(Number(filters?.limit || 100))));
     const conds: string[] = [];
     const args: Array<string | number> = [];
+    if (filters?.uid && filters.uid.trim()) {
+      conds.push('uid = ?');
+      args.push(filters.uid.trim());
+    }
     if (filters?.role && filters.role !== 'all') {
       conds.push('role = ?');
       args.push(filters.role);
@@ -2575,6 +2642,189 @@ export class EriServerStore {
       details: r.details,
       createdAt: r.created_at,
     }));
+  }
+
+  private mapSessionRow(r: UserSessionRow, currentSessionId?: string | null, includeUserMeta = false) {
+    const nowIso = this.nowIso();
+    const status: 'active' | 'revoked' | 'expired' = r.revoked_at
+      ? 'revoked'
+      : r.expires_at <= nowIso
+      ? 'expired'
+      : 'active';
+    return {
+      sessionId: r.session_id,
+      uid: r.uid,
+      ...(includeUserMeta
+        ? {
+            fullName: r.full_name || r.uid,
+            emailMasked: maskEmailForSession(r.email),
+            branchId: r.branch_id || undefined,
+          }
+        : {}),
+      role: r.role,
+      authMethod: r.auth_method,
+      deviceLabel: r.device_label,
+      deviceType: r.device_type || 'unknown',
+      browser: r.browser,
+      os: r.os,
+      ipAddressMasked: maskSessionIp(r.ip_address),
+      rememberMe: Number(r.remember_me) === 1,
+      createdAt: r.created_at,
+      lastSeenAt: r.last_seen_at,
+      expiresAt: r.expires_at,
+      revokedAt: r.revoked_at || null,
+      revokeReason: r.revoke_reason || null,
+      status,
+      isCurrent: Boolean(currentSessionId && r.session_id === currentSessionId),
+    };
+  }
+
+  createUserSession(input: {
+    uid: string;
+    role: string;
+    tokenVersion: number;
+    authMethod: string;
+    ipAddress?: string | null;
+    userAgent?: string | null;
+    rememberMe: boolean;
+    ttlSeconds: number;
+  }): { sessionId: string; expiresAt: string } {
+    const sessionId = `sess_${crypto.randomBytes(16).toString('hex')}`;
+    const nowMs = Date.now();
+    const createdAt = new Date(nowMs).toISOString();
+    const expiresAt = new Date(nowMs + Math.max(60, input.ttlSeconds) * 1000).toISOString();
+    const device = parseDeviceInfo(input.userAgent);
+    const safeIp = maskSessionIp(input.ipAddress) || (input.ipAddress ? String(input.ipAddress).slice(0, 128) : null);
+
+    this.db
+      .prepare(
+        `INSERT INTO user_sessions (
+          session_id, uid, role, token_version, auth_method,
+          device_label, device_type, browser, os,
+          ip_address, user_agent, remember_me,
+          created_at, last_seen_at, expires_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        sessionId,
+        input.uid,
+        input.role,
+        input.tokenVersion,
+        String(input.authMethod || 'password').slice(0, 48),
+        device.deviceLabel,
+        device.deviceType,
+        device.browser,
+        device.os,
+        safeIp,
+        device.sanitizedUserAgent,
+        input.rememberMe ? 1 : 0,
+        createdAt,
+        createdAt,
+        expiresAt
+      );
+    return { sessionId, expiresAt };
+  }
+
+  getUserSessionById(sessionId: string): UserSessionRow | null {
+    const row = this.db
+      .prepare('SELECT * FROM user_sessions WHERE session_id = ?')
+      .get(sessionId) as unknown as UserSessionRow | undefined;
+    return row ?? null;
+  }
+
+  touchUserSession(sessionId: string, minIntervalMs = 60_000): void {
+    const row = this.db
+      .prepare('SELECT last_seen_at FROM user_sessions WHERE session_id = ? AND revoked_at IS NULL')
+      .get(sessionId) as { last_seen_at: string } | undefined;
+    if (!row) return;
+    const lastMs = Date.parse(row.last_seen_at);
+    const nowMs = Date.now();
+    if (Number.isFinite(lastMs) && nowMs - lastMs < minIntervalMs) return;
+    this.db
+      .prepare('UPDATE user_sessions SET last_seen_at = ? WHERE session_id = ? AND revoked_at IS NULL')
+      .run(new Date(nowMs).toISOString(), sessionId);
+  }
+
+  revokeUserSessionById(
+    sessionId: string,
+    opts?: { uid?: string; revokedByUid?: string | null; reason?: string }
+  ): { revoked: boolean; session: UserSessionRow | null } {
+    const existing = this.getUserSessionById(sessionId);
+    if (!existing) return { revoked: false, session: null };
+    if (opts?.uid && existing.uid !== opts.uid) return { revoked: false, session: null };
+    if (existing.revoked_at) return { revoked: false, session: existing };
+    const now = this.nowIso();
+    const reason = String(opts?.reason || 'revoked').slice(0, 64);
+    const info = this.db
+      .prepare(
+        `UPDATE user_sessions
+         SET revoked_at = ?, revoked_by_uid = ?, revoke_reason = ?
+         WHERE session_id = ? AND revoked_at IS NULL`
+      )
+      .run(now, opts?.revokedByUid ?? null, reason, sessionId);
+    const updated = this.getUserSessionById(sessionId);
+    return { revoked: Number(info.changes ?? 0) > 0, session: updated };
+  }
+
+  revokeAllUserSessions(
+    uid: string,
+    opts?: { revokedByUid?: string | null; reason?: string }
+  ): number {
+    const now = this.nowIso();
+    const reason = String(opts?.reason || 'logout_all').slice(0, 64);
+    const info = this.db
+      .prepare(
+        `UPDATE user_sessions
+         SET revoked_at = ?, revoked_by_uid = ?, revoke_reason = ?
+         WHERE uid = ? AND revoked_at IS NULL`
+      )
+      .run(now, opts?.revokedByUid ?? null, reason, uid);
+    return Number(info.changes ?? 0);
+  }
+
+  listUserSessions(uid: string, currentSessionId?: string | null, includeRevoked = false) {
+    const nowIso = this.nowIso();
+    const sql = includeRevoked
+      ? `SELECT * FROM user_sessions WHERE uid = ? ORDER BY last_seen_at DESC LIMIT 100`
+      : `SELECT * FROM user_sessions WHERE uid = ? AND revoked_at IS NULL AND expires_at > ? ORDER BY last_seen_at DESC LIMIT 100`;
+    const rows = (includeRevoked
+      ? this.db.prepare(sql).all(uid)
+      : this.db.prepare(sql).all(uid, nowIso)) as unknown as UserSessionRow[];
+    return rows.map((r) => this.mapSessionRow(r, currentSessionId, false));
+  }
+
+  listAdminSessions(
+    filters?: { uid?: string; role?: string; includeRevoked?: boolean; limit?: number },
+    currentSessionId?: string | null
+  ) {
+    const limit = Math.max(1, Math.min(250, Math.round(Number(filters?.limit || 100))));
+    const conds: string[] = [];
+    const args: Array<string | number> = [];
+    if (!filters?.includeRevoked) {
+      conds.push('s.revoked_at IS NULL');
+      conds.push('s.expires_at > ?');
+      args.push(this.nowIso());
+    }
+    if (filters?.uid && filters.uid.trim()) {
+      conds.push('s.uid = ?');
+      args.push(filters.uid.trim());
+    }
+    if (filters?.role && filters.role !== 'all') {
+      conds.push('s.role = ?');
+      args.push(filters.role.trim());
+    }
+    const whereClause = conds.length ? `WHERE ${conds.join(' AND ')}` : '';
+    const rows = this.db
+      .prepare(
+        `SELECT s.*, a.full_name, a.email, a.branch_id
+         FROM user_sessions s
+         LEFT JOIN auth_accounts a ON a.uid = s.uid
+         ${whereClause}
+         ORDER BY s.last_seen_at DESC
+         LIMIT ?`
+      )
+      .all(...args, limit) as unknown as UserSessionRow[];
+    return rows.map((r) => this.mapSessionRow(r, currentSessionId, true));
   }
 
   createNotificationIdempotent(input: {
@@ -2717,6 +2967,13 @@ export class EriServerStore {
     }
     if (challenge.used) {
       return { ok: false, error: 'This verification code has already been used. Request a new code.', status: 400 };
+    }
+    if (challenge.verified) {
+      return {
+        ok: false,
+        error: 'This verification code has already been verified. Request a new code if needed.',
+        status: 400,
+      };
     }
     if (Date.now() > challenge.expires_at) {
       return { ok: false, error: 'This verification code has expired. Request a new code.', status: 400 };
@@ -3547,15 +3804,67 @@ export class EriServerStore {
       .run(newArgonHash, now, now, uid);
   }
 
-  listTeachers(branchScope: ServerBranchScope): AuthAccountRow[] {
+  listTeachers(branchScope: ServerBranchScope, options?: { includeArchived?: boolean }): AuthAccountRow[] {
+    const includeArchived = options?.includeArchived !== false;
+    const statusClause = includeArchived ? '' : " AND account_status != 'archived'";
     if (branchScope === 'all') {
       return this.db
-        .prepare("SELECT * FROM auth_accounts WHERE role = 'teacher' ORDER BY created_at DESC LIMIT 200")
+        .prepare(`SELECT * FROM auth_accounts WHERE role = 'teacher'${statusClause} ORDER BY created_at DESC LIMIT 200`)
         .all() as unknown as AuthAccountRow[];
     }
     return this.db
-      .prepare("SELECT * FROM auth_accounts WHERE role = 'teacher' AND branch_id = ? ORDER BY created_at DESC LIMIT 200")
+      .prepare(
+        `SELECT * FROM auth_accounts WHERE role = 'teacher' AND branch_id = ?${statusClause} ORDER BY created_at DESC LIMIT 200`
+      )
       .all(branchScope) as unknown as AuthAccountRow[];
+  }
+
+  countActiveSessionsByUid(uids: string[]): Record<string, number> {
+    const cleanUids = Array.from(new Set(uids.map((u) => String(u || '').trim()).filter(Boolean)));
+    if (cleanUids.length === 0) return {};
+    const placeholders = cleanUids.map(() => '?').join(', ');
+    const nowIso = this.nowIso();
+    const rows = this.db
+      .prepare(
+        `SELECT uid, COUNT(*) AS cnt
+         FROM user_sessions
+         WHERE uid IN (${placeholders}) AND revoked_at IS NULL AND expires_at > ?
+         GROUP BY uid`
+      )
+      .all(...cleanUids, nowIso) as unknown as Array<{ uid: string; cnt: number }>;
+    const map: Record<string, number> = {};
+    for (const r of rows) {
+      map[String(r.uid)] = Number(r.cnt || 0);
+    }
+    return map;
+  }
+
+  getTeacherActivitySummary(uid: string) {
+    const countQuery = (sql: string, ...args: Array<string | number>): number => {
+      try {
+        const row = this.db.prepare(sql).get(...args) as { cnt?: number } | undefined;
+        return Number(row?.cnt || 0);
+      } catch {
+        return 0;
+      }
+    };
+    const nowIso = this.nowIso();
+    return {
+      assignedStudents: countQuery('SELECT COUNT(*) AS cnt FROM students WHERE assigned_teacher_uid = ?', uid),
+      attendanceMarked: countQuery('SELECT COUNT(*) AS cnt FROM attendance_records WHERE marked_by_uid = ?', uid),
+      assignmentsCreated: countQuery('SELECT COUNT(*) AS cnt FROM assignments_v2 WHERE author_uid = ?', uid),
+      materialsUploaded: countQuery('SELECT COUNT(*) AS cnt FROM study_materials_v2 WHERE teacher_uid = ?', uid),
+      videosUploaded: countQuery('SELECT COUNT(*) AS cnt FROM video_lectures_v2 WHERE teacher_uid = ?', uid),
+      examsCreated: countQuery('SELECT COUNT(*) AS cnt FROM exams WHERE created_by_uid = ?', uid),
+      liveClassesHosted: countQuery('SELECT COUNT(*) AS cnt FROM live_classes WHERE teacher_uid = ?', uid),
+      announcementsPublished: countQuery('SELECT COUNT(*) AS cnt FROM announcements_v2 WHERE author_uid = ?', uid),
+      activeSessions: countQuery(
+        'SELECT COUNT(*) AS cnt FROM user_sessions WHERE uid = ? AND revoked_at IS NULL AND expires_at > ?',
+        uid,
+        nowIso
+      ),
+      totalSessions: countQuery('SELECT COUNT(*) AS cnt FROM user_sessions WHERE uid = ?', uid),
+    };
   }
 
   createPasswordResetRequest(input: {
@@ -3648,15 +3957,16 @@ export class EriServerStore {
       .run(approvedByUid, reason, now, requestId);
   }
 
-  completePasswordResetRequest(requestId: string) {
+  completePasswordResetRequest(requestId: string): boolean {
     const now = this.nowIso();
-    this.db
+    const res = this.db
       .prepare(
         `UPDATE password_reset_requests
          SET status = 'completed', token_hash = NULL, token_expires_at = NULL, consumed_at = ?, updated_at = ?
-         WHERE request_id = ?`
+         WHERE request_id = ? AND status = 'token_issued'`
       )
       .run(now, now, requestId);
+    return Number(res.changes || 0) === 1;
   }
 
   getPublicSiteData() {
@@ -6854,6 +7164,7 @@ export class EriServerStore {
       topic: String(r.topic || ''),
       materialType: (String(r.material_type || 'PDF Notes') as 'PDF Notes' | 'JPG Diagram' | 'Worksheet'),
       fileUrl: String(r.file_url || ''),
+      thumbnailUrl: String(r.thumbnail_url || ''),
       fileDataUrl: r.file_data_url ? String(r.file_data_url) : null,
       mimeType: r.mime_type ? String(r.mime_type) : null,
       fileSizeLabel: String(r.file_size_label || ''),
@@ -6869,16 +7180,60 @@ export class EriServerStore {
     };
   }
 
+  getStudyMaterialById(materialId: string) {
+    const row = this.db
+      .prepare('SELECT * FROM study_materials_v2 WHERE material_id = ?')
+      .get(materialId) as Record<string, unknown> | undefined;
+    return row ? this.mapStudyMaterialRow(row) : null;
+  }
+
+  getStudyMaterialsByFileUrl(fileUrl: string) {
+    const clean = String(fileUrl || '').trim();
+    if (!clean) return [];
+    const rows = this.db
+      .prepare('SELECT * FROM study_materials_v2 WHERE file_url = ?')
+      .all(clean) as Array<Record<string, unknown>>;
+    return rows.map((r) => this.mapStudyMaterialRow(r));
+  }
+
+  countMaterialsReferencingMediaUrl(mediaUrl: string): number {
+    const clean = String(mediaUrl || '').trim();
+    if (!clean) return 0;
+    const row = this.db
+      .prepare('SELECT COUNT(*) AS cnt FROM study_materials_v2 WHERE file_url = ? OR thumbnail_url = ?')
+      .get(clean, clean) as { cnt: number };
+    return Number(row?.cnt || 0);
+  }
+
   listStudyMaterials(
     ctx: { uid?: string; role: ServerRole; branchId: ServerBranchId; branchScope: ServerBranchScope },
-    filters?: { classLevel?: string; subject?: string; chapter?: string; topic?: string; materialType?: string; search?: string }
+    filters?: {
+      classLevel?: string;
+      board?: string;
+      subject?: string;
+      chapter?: string;
+      topic?: string;
+      materialType?: string;
+      search?: string;
+      publishStatus?: 'published' | 'draft';
+      includeArchived?: boolean;
+      archivedOnly?: boolean;
+    }
   ) {
     const isStaff =
       ctx.role === 'super_admin' || ctx.role === 'admin' || ctx.role === 'branch_manager' || ctx.role === 'teacher';
-    const conds = ['COALESCE(archived, 0) = 0'];
+    const conds: string[] = [];
     const args: string[] = [];
+    if (isStaff && filters?.archivedOnly) {
+      conds.push('COALESCE(archived, 0) = 1');
+    } else if (!(isStaff && filters?.includeArchived)) {
+      conds.push('COALESCE(archived, 0) = 0');
+    }
     if (!isStaff) {
       conds.push("publish_status = 'published'");
+    } else if (filters?.publishStatus === 'published' || filters?.publishStatus === 'draft') {
+      conds.push('publish_status = ?');
+      args.push(filters.publishStatus);
     }
     const scope = ctx.role === 'super_admin' || ctx.role === 'admin' || ctx.branchScope === 'all' ? 'all' : ctx.branchId;
     if (scope !== 'all') {
@@ -6888,6 +7243,10 @@ export class EriServerStore {
     if (filters?.classLevel && !filters.classLevel.toLowerCase().startsWith('all')) {
       conds.push('LOWER(class_level) LIKE ?');
       args.push(`%${filters.classLevel.trim().toLowerCase()}%`);
+    }
+    if (filters?.board && !filters.board.toLowerCase().startsWith('all')) {
+      conds.push("(LOWER(board) = 'all' OR LOWER(board) LIKE ?)");
+      args.push(`%${filters.board.trim().toLowerCase()}%`);
     }
     if (filters?.subject && !filters.subject.toLowerCase().startsWith('all')) {
       conds.push('LOWER(subject) LIKE ?');
@@ -6910,8 +7269,9 @@ export class EriServerStore {
       conds.push('(LOWER(title) LIKE ? OR LOWER(subject) LIKE ? OR LOWER(chapter) LIKE ? OR LOWER(topic) LIKE ? OR LOWER(teacher_name) LIKE ?)');
       args.push(q, q, q, q, q);
     }
+    const whereClause = conds.length ? `WHERE ${conds.join(' AND ')}` : '';
     const rows = this.db
-      .prepare(`SELECT * FROM study_materials_v2 WHERE ${conds.join(' AND ')} ORDER BY created_at DESC LIMIT 250`)
+      .prepare(`SELECT * FROM study_materials_v2 ${whereClause} ORDER BY created_at DESC LIMIT 250`)
       .all(...args) as Array<Record<string, unknown>>;
     const items = rows.map((r) => this.mapStudyMaterialRow(r));
     if (isStaff || !ctx.uid) return items;
@@ -6939,6 +7299,7 @@ export class EriServerStore {
       topic?: string;
       materialType: 'PDF Notes' | 'JPG Diagram' | 'Worksheet';
       fileUrl?: string;
+      thumbnailUrl?: string;
       fileDataUrl?: string | null;
       mimeType?: string | null;
       fileSizeLabel?: string;
@@ -6962,9 +7323,9 @@ export class EriServerStore {
       .prepare(
         `INSERT INTO study_materials_v2 (
           material_id, title, branch_id, class_level, board, batch_id, subject, chapter, topic,
-          material_type, file_url, file_data_url, mime_type, file_size_label, pages_label,
+          material_type, file_url, thumbnail_url, file_data_url, mime_type, file_size_label, pages_label,
           preview_text, teacher_uid, teacher_name, publish_status, access_mode, publish_at, archived, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`
       )
       .run(
         materialId,
@@ -6978,6 +7339,7 @@ export class EriServerStore {
         String(input.topic || '').trim().slice(0, 120),
         input.materialType || 'PDF Notes',
         String(input.fileUrl || '').trim().slice(0, 500),
+        String(input.thumbnailUrl || '').trim().slice(0, 500),
         safeDataUrl,
         input.mimeType || (input.materialType === 'JPG Diagram' ? 'image/jpeg' : 'application/pdf'),
         String(input.fileSizeLabel || '1.4 MB').slice(0, 32),
@@ -6999,13 +7361,22 @@ export class EriServerStore {
     materialId: string,
     patch: Partial<{
       title: string;
+      branchId: ServerBranchId | 'all';
+      batchId: string;
       classLevel: string;
+      board: string;
       subject: string;
       chapter: string;
       topic: string;
       materialType: 'PDF Notes' | 'JPG Diagram' | 'Worksheet';
       fileUrl: string;
+      thumbnailUrl: string;
+      fileDataUrl: string | null;
+      mimeType: string | null;
+      fileSizeLabel: string;
+      pagesLabel: string;
       previewText: string;
+      teacherName: string;
       publishStatus: 'published' | 'draft';
       accessMode: 'free' | 'enrolled' | 'paid';
     }>
@@ -7016,23 +7387,42 @@ export class EriServerStore {
     if (!row) return null;
     const existing = this.mapStudyMaterialRow(row);
     const now = this.nowIso();
+    const nextDataUrl =
+      patch.fileDataUrl === undefined
+        ? existing.fileDataUrl
+        : patch.fileDataUrl &&
+          /^data:(application\/pdf|image\/(png|jpeg|jpg|webp));base64,/i.test(patch.fileDataUrl) &&
+          patch.fileDataUrl.length <= 2_800_000
+        ? patch.fileDataUrl
+        : null;
     this.db
       .prepare(
         `UPDATE study_materials_v2
-         SET title = ?, class_level = ?, subject = ?, chapter = ?, topic = ?, material_type = ?,
-             file_url = ?, preview_text = ?, publish_status = ?, access_mode = ?, updated_at = ?
+         SET title = ?, branch_id = ?, batch_id = ?, class_level = ?, board = ?, subject = ?,
+             chapter = ?, topic = ?, material_type = ?, file_url = ?, thumbnail_url = ?,
+             file_data_url = ?, mime_type = ?, file_size_label = ?, pages_label = ?,
+             preview_text = ?, teacher_name = ?, publish_status = ?, access_mode = ?, updated_at = ?
          WHERE material_id = ?`
       )
       .run(
-        patch.title ?? existing.title,
-        patch.classLevel ?? existing.classLevel,
-        patch.subject ?? existing.subject,
-        patch.chapter ?? existing.chapter,
-        patch.topic ?? existing.topic,
+        patch.title !== undefined ? String(patch.title).trim().slice(0, 200) || existing.title : existing.title,
+        patch.branchId ?? existing.branchId,
+        patch.batchId !== undefined ? String(patch.batchId).trim().slice(0, 64) || 'all' : existing.batchId,
+        patch.classLevel !== undefined ? String(patch.classLevel).trim().slice(0, 40) || existing.classLevel : existing.classLevel,
+        patch.board !== undefined ? String(patch.board).trim().slice(0, 40) || 'All' : existing.board,
+        patch.subject !== undefined ? String(patch.subject).trim().slice(0, 60) || existing.subject : existing.subject,
+        patch.chapter !== undefined ? String(patch.chapter).trim().slice(0, 120) : existing.chapter,
+        patch.topic !== undefined ? String(patch.topic).trim().slice(0, 120) : existing.topic,
         patch.materialType ?? existing.materialType,
-        patch.fileUrl ?? existing.fileUrl,
-        patch.previewText ?? existing.previewText,
-        patch.publishStatus ?? existing.publishStatus,
+        patch.fileUrl !== undefined ? String(patch.fileUrl).trim().slice(0, 500) : existing.fileUrl,
+        patch.thumbnailUrl !== undefined ? String(patch.thumbnailUrl).trim().slice(0, 500) : existing.thumbnailUrl,
+        nextDataUrl,
+        patch.mimeType !== undefined ? patch.mimeType : existing.mimeType,
+        patch.fileSizeLabel !== undefined ? String(patch.fileSizeLabel).trim().slice(0, 32) : existing.fileSizeLabel,
+        patch.pagesLabel !== undefined ? String(patch.pagesLabel).trim().slice(0, 40) : existing.pagesLabel,
+        patch.previewText !== undefined ? String(patch.previewText).trim().slice(0, 2000) : existing.previewText,
+        patch.teacherName !== undefined ? String(patch.teacherName).trim().slice(0, 100) || existing.teacherName : existing.teacherName,
+        patch.publishStatus === 'draft' || patch.publishStatus === 'published' ? patch.publishStatus : existing.publishStatus,
         patch.accessMode ? this.normalizeLmsAccessMode(patch.accessMode) : existing.accessMode,
         now,
         materialId
@@ -7044,6 +7434,24 @@ export class EriServerStore {
   deleteStudyMaterial(materialId: string): boolean {
     const res = this.db.prepare('UPDATE study_materials_v2 SET archived = 1, updated_at = ? WHERE material_id = ?').run(this.nowIso(), materialId);
     return Number(res.changes || 0) > 0;
+  }
+
+  restoreStudyMaterial(materialId: string): boolean {
+    const res = this.db
+      .prepare('UPDATE study_materials_v2 SET archived = 0, updated_at = ? WHERE material_id = ? AND COALESCE(archived, 0) = 1')
+      .run(this.nowIso(), materialId);
+    return Number(res.changes || 0) > 0;
+  }
+
+  permanentlyDeleteStudyMaterial(materialId: string): { deleted: boolean; fileUrl: string; thumbnailUrl: string } {
+    const existing = this.getStudyMaterialById(materialId);
+    if (!existing) return { deleted: false, fileUrl: '', thumbnailUrl: '' };
+    const res = this.db.prepare('DELETE FROM study_materials_v2 WHERE material_id = ?').run(materialId);
+    return {
+      deleted: Number(res.changes || 0) > 0,
+      fileUrl: existing.fileUrl,
+      thumbnailUrl: existing.thumbnailUrl,
+    };
   }
 
   private mapVideoLectureRow(r: Record<string, unknown>, prog?: { progress_pct?: number; bookmarked?: number; notes?: string }) {
@@ -7083,17 +7491,35 @@ export class EriServerStore {
 
   listVideoLectures(
     userCtx: { uid: string; role: ServerRole; branchId: ServerBranchId; branchScope: ServerBranchScope },
-    filters?: { classLevel?: string; subject?: string; chapter?: string; topic?: string; board?: string; search?: string }
+    filters?: {
+      classLevel?: string;
+      subject?: string;
+      chapter?: string;
+      topic?: string;
+      board?: string;
+      search?: string;
+      publishStatus?: 'published' | 'draft';
+      includeArchived?: boolean;
+      archivedOnly?: boolean;
+    }
   ) {
     const isStaff =
       userCtx.role === 'super_admin' ||
       userCtx.role === 'admin' ||
       userCtx.role === 'branch_manager' ||
       userCtx.role === 'teacher';
-    const conds = ['COALESCE(archived, 0) = 0'];
+    const conds: string[] = [];
     const args: string[] = [];
+    if (isStaff && filters?.archivedOnly) {
+      conds.push('COALESCE(archived, 0) = 1');
+    } else if (!(isStaff && filters?.includeArchived)) {
+      conds.push('COALESCE(archived, 0) = 0');
+    }
     if (!isStaff) {
       conds.push("publish_status = 'published'");
+    } else if (filters?.publishStatus === 'published' || filters?.publishStatus === 'draft') {
+      conds.push('publish_status = ?');
+      args.push(filters.publishStatus);
     }
     const scope =
       userCtx.role === 'super_admin' || userCtx.role === 'admin' || userCtx.branchScope === 'all'
@@ -7128,8 +7554,9 @@ export class EriServerStore {
       conds.push('(LOWER(title) LIKE ? OR LOWER(chapter) LIKE ? OR LOWER(topic) LIKE ? OR LOWER(teacher_name) LIKE ?)');
       args.push(q, q, q, q);
     }
+    const whereClause = conds.length ? `WHERE ${conds.join(' AND ')}` : '';
     const rows = this.db
-      .prepare(`SELECT * FROM video_lectures_v2 WHERE ${conds.join(' AND ')} ORDER BY created_at DESC LIMIT 200`)
+      .prepare(`SELECT * FROM video_lectures_v2 ${whereClause} ORDER BY created_at DESC LIMIT 200`)
       .all(...args) as Array<Record<string, unknown>>;
     const progRows = this.db
       .prepare('SELECT video_id, progress_pct, bookmarked, notes FROM video_progress_v2 WHERE user_uid = ?')
@@ -7147,6 +7574,19 @@ export class EriServerStore {
       if (item.accessMode === 'paid') return ent.hasPaidAccess;
       return ent.isAdmitted;
     });
+  }
+
+  getVideoLectureById(videoId: string, userUid?: string) {
+    const row = this.db.prepare('SELECT * FROM video_lectures_v2 WHERE video_id = ?').get(videoId) as
+      | Record<string, unknown>
+      | undefined;
+    if (!row) return null;
+    const prog = userUid
+      ? (this.db
+          .prepare('SELECT video_id, progress_pct, bookmarked, notes FROM video_progress_v2 WHERE user_uid = ? AND video_id = ? LIMIT 1')
+          .get(userUid, videoId) as { progress_pct: number; bookmarked: number; notes: string } | undefined)
+      : undefined;
+    return this.mapVideoLectureRow(row, prog);
   }
 
   createVideoLecture(
@@ -7211,17 +7651,22 @@ export class EriServerStore {
     videoId: string,
     patch: Partial<{
       title: string;
+      branchId: ServerBranchId | 'all';
+      batchId: string;
       classLevel: string;
       board: string;
       subject: string;
       chapter: string;
       topic: string;
+      teacherName: string;
       duration: string;
       videoUrl: string;
       thumbnailUrl: string;
+      objectives: string[];
       notesSummary: string;
       publishStatus: 'published' | 'draft';
       accessMode: 'free' | 'enrolled' | 'paid';
+      archived: boolean;
     }>
   ) {
     const row = this.db.prepare('SELECT * FROM video_lectures_v2 WHERE video_id = ?').get(videoId) as
@@ -7230,26 +7675,55 @@ export class EriServerStore {
     if (!row) return null;
     const existing = this.mapVideoLectureRow(row);
     const now = this.nowIso();
+    const nextTitle = patch.title !== undefined ? String(patch.title).trim().slice(0, 200) || existing.title : existing.title;
+    const nextBranchId = patch.branchId ?? existing.branchId;
+    const nextBatchId = patch.batchId !== undefined ? String(patch.batchId).trim().slice(0, 64) || 'all' : existing.batchId;
+    const nextClassLevel = patch.classLevel !== undefined ? String(patch.classLevel).trim().slice(0, 40) || existing.classLevel : existing.classLevel;
+    const nextBoard = patch.board !== undefined ? String(patch.board).trim().slice(0, 40) || 'All' : existing.board;
+    const nextSubject = patch.subject !== undefined ? String(patch.subject).trim().slice(0, 60) || existing.subject : existing.subject;
+    const nextChapter = patch.chapter !== undefined ? String(patch.chapter).trim().slice(0, 120) : existing.chapter;
+    const nextTopic = patch.topic !== undefined ? String(patch.topic).trim().slice(0, 120) : existing.topic;
+    const nextTeacherName = patch.teacherName !== undefined ? String(patch.teacherName).trim().slice(0, 100) || existing.teacherName : existing.teacherName;
+    const nextDuration = patch.duration !== undefined ? String(patch.duration).trim().slice(0, 20) || existing.duration : existing.duration;
+    const nextVideoUrl = patch.videoUrl !== undefined ? String(patch.videoUrl).trim().slice(0, 500) : existing.videoUrl;
+    const nextThumbnailUrl = patch.thumbnailUrl !== undefined ? String(patch.thumbnailUrl).trim().slice(0, 500) : existing.thumbnailUrl;
+    const nextObjectives = Array.isArray(patch.objectives)
+      ? patch.objectives.map((o) => String(o).trim()).filter(Boolean).slice(0, 10)
+      : existing.objectives;
+    const nextSummary = patch.notesSummary !== undefined ? String(patch.notesSummary).trim().slice(0, 1500) : existing.notesSummary;
+    const nextPublishStatus =
+      patch.publishStatus === 'draft' || patch.publishStatus === 'published'
+        ? patch.publishStatus
+        : existing.publishStatus;
+    const nextAccessMode = patch.accessMode ? this.normalizeLmsAccessMode(patch.accessMode) : existing.accessMode;
+    const nextArchived = patch.archived !== undefined ? (patch.archived ? 1 : 0) : existing.archived ? 1 : 0;
+
     this.db
       .prepare(
         `UPDATE video_lectures_v2
-         SET title = ?, class_level = ?, board = ?, subject = ?, chapter = ?, topic = ?, duration = ?,
-             video_url = ?, thumbnail_url = ?, notes_summary = ?, publish_status = ?, access_mode = ?, updated_at = ?
+         SET title = ?, branch_id = ?, batch_id = ?, class_level = ?, board = ?, subject = ?, chapter = ?, topic = ?,
+             teacher_name = ?, duration = ?, video_url = ?, thumbnail_url = ?, objectives_json = ?, notes_summary = ?,
+             publish_status = ?, access_mode = ?, archived = ?, updated_at = ?
          WHERE video_id = ?`
       )
       .run(
-        patch.title ?? existing.title,
-        patch.classLevel ?? existing.classLevel,
-        patch.board ?? existing.board,
-        patch.subject ?? existing.subject,
-        patch.chapter ?? existing.chapter,
-        patch.topic ?? existing.topic,
-        patch.duration ?? existing.duration,
-        patch.videoUrl ?? existing.videoUrl,
-        patch.thumbnailUrl ?? existing.thumbnailUrl,
-        patch.notesSummary ?? existing.notesSummary,
-        patch.publishStatus ?? existing.publishStatus,
-        patch.accessMode ? this.normalizeLmsAccessMode(patch.accessMode) : existing.accessMode,
+        nextTitle,
+        nextBranchId,
+        nextBatchId,
+        nextClassLevel,
+        nextBoard,
+        nextSubject,
+        nextChapter,
+        nextTopic,
+        nextTeacherName,
+        nextDuration,
+        nextVideoUrl,
+        nextThumbnailUrl,
+        JSON.stringify(nextObjectives),
+        nextSummary,
+        nextPublishStatus,
+        nextAccessMode,
+        nextArchived,
         now,
         videoId
       );
@@ -7259,6 +7733,11 @@ export class EriServerStore {
 
   deleteVideoLecture(videoId: string): boolean {
     const res = this.db.prepare('UPDATE video_lectures_v2 SET archived = 1, updated_at = ? WHERE video_id = ?').run(this.nowIso(), videoId);
+    return Number(res.changes || 0) > 0;
+  }
+
+  restoreVideoLecture(videoId: string): boolean {
+    const res = this.db.prepare('UPDATE video_lectures_v2 SET archived = 0, updated_at = ? WHERE video_id = ? AND COALESCE(archived, 0) = 1').run(this.nowIso(), videoId);
     return Number(res.changes || 0) > 0;
   }
 
